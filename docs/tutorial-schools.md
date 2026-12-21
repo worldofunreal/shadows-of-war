@@ -1,12 +1,30 @@
-# Upgrade school: systems analysis and build plan
+# Tutorial schools: systems and plans
 
-Status: plan, awaiting owner approval. When the school ships, fold the surviving facts into `campaign-authoring.md` and delete this file (one source of truth).
+Status: working plan. Handling rules live in the `sow-campaign-flow` skill; this file holds the audit and the per-school plans. When a school ships, fold its surviving facts into `campaign-authoring.md` and remove its section here (one source of truth).
+
+## 0. What a school is
+
+A school is one lesson group of `deploy_ffa`: an entry of `objectives` in the trigger file, which the runtime counts and celebrates (`onSchoolComplete` → `celebrateSchool`). Steps join a school through their `objective` field. Every school uses the same three presentation channels (camera on the subject, hand with its label, Six Sky sprite hint) and the same cuadro de diálogo for explanation, as the skill defines. The upgrade school below is the first school written under that rule.
+
+## 0b. Inconsistencies found (audit of `deploy_ffa.triggers.json`)
+
+Measured by script over the graph and the English copy. The ten unreachable steps (older betrayal order, emote help/threat, one tribe hunt) were deleted with their unique copy. Fixing any of these changes player-facing text or structure, so each needs the owner's pick first.
+
+1. **About 50 sprite hints are longer than four words** (the owner's rule: three, four at most). Examples: `inbox_open`, `city_to_nuclear`, `betrayal_attack_offering`, `rankings_close`.
+2. **School tags are loose**: 14 steps have no `objective`, `automator` (4) and `dominate` (2) are not in `objectives`, and `victory` is listed but unused.
+3. **Host side**: the guide rule is `auto` (she stands away from the target), but 10 guide steps and 8 objective steps use `left` or `right`.
+4. **Hand labels**: 52 tap steps rely on the generic hand text ("Tap here") instead of their own action label. Decide which steps must name their action.
+5. **`dominate` points at `assault` with no marker and no camera**, unlike every other faction-targeting step.
+6. **Camera scheduler in `main_menu.tutorial.ts` still uses separate competing blocks** (`dialogueActive`, `currentStepCue`, `passedStepCue`, `preciseAttack`, `expansionAction`, `marker:`, `guideAutoFocus`) with separate keys and early `return`s (radial-menu races were mitigated, but unifying into one per-step scheduler remains open).
+7. **Dead CSS keyframe reference**: `main_menu.hud.css:8251` references `animation: sow-building-card-in`, which is not defined.
+8. **Leftover `[tap-debug]` logs** remain in `sow-client/src/sim/turn.rs`, `sow-client/src/input/intents.rs`, `sow-client/src/input/map_click.rs`, and `sow-web/shell/campaign/runtime.ts`.
+9. **UI-guided steps with `camera` shots** (`deploy_ffa_ask_transfer`, `deploy_ffa_offer_accept`, `deploy_ffa_ally_request`, `deploy_ffa_resource_decision`) are now flagged as advisory warnings by `validateFlow()`; radial-menu targets already skip the shot when `targetMapMenuOpen` is true.
 
 Every claim below is marked **confirmed** (read in code) or **to verify** (needs a check before it is built on).
 
 ## 1. Goal
 
-Turn the long upgrade waits of `deploy_ffa` into lessons. The player learns how to raise districts and cities, which upgrade to pick for gold or troops, and how Towers become SAMs, while the clock runs and without new waiting UI.
+Upgrade school: turn the long upgrade waits of `deploy_ffa` into lessons. The player learns how to raise districts and cities, which upgrade to pick for gold or troops, and how Towers become SAMs, while the clock runs and without new waiting UI.
 
 Non-goals: a new planner, a new waiting widget (the old status text was deleted on purpose), new tests or checks (`sow-dist` and the test suites are deletion-only), anything that freezes or locks the flow.
 
@@ -53,7 +71,7 @@ Only the last two are long. Both steps already run unpaused and `city_to_nuclear
 Two mechanisms exist, both **confirmed**:
 
 1. **Fixed grant** — `grant_gold_on_enter` on a step. Once per step (`runtime.rewardedCues`).
-2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). The client now sends the price on screen, and the server covers the larger of that and its own quote. Checked at most every 1.5 s.
+2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). When an upgrade card is open, the client sends its displayed price on entry and rechecks it after 1.5 s; the server covers the larger of that price and its own quote.
 
 Gap: the dynamic loan does not cover **Upgrade All / MAX ALL** (a plan over many buildings, not one quote). Plan: for those lessons use `grant_gold_on_enter`, sized from the cost the card displays, and keep the loan for single upgrades. **Decision needed from the owner** if he wants the loan voice (the four lines) on plan purchases too; that would be a new loan kind.
 

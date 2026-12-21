@@ -13,7 +13,7 @@ Map source and presentation are separate from the roster. `assets/maps/SOURCES.t
 
 ## World FFA
 
-`deploy_ffa` lists ten objectives. Its steps are reusable cues without `next` links. The selector in `sow-web/shell/campaign/ffa-objectives.ts` evaluates the current HUD, manual orders and confirmed lessons on each update. The opening scene grants access to the mechanics so the player and Council can act early.
+`deploy_ffa` uses the explicit graph (`"flow": "graph"` in `assets/campaign/deploy_ffa.triggers.json`) with `next`, `branch` nodes, and top-level `interrupts` (`runtime.ts`). `sow-web/shell/campaign/ffa-objectives.ts` is legacy and unused when `flow === "graph"`. The opening scene grants access to the mechanics so the player and Council can act early.
 
 While the deployment clock runs, the `map_canvas` guide keeps pointing at free land (`deploy_spots` in `sow-client/src/web_menu.rs`), so the player can still relocate. The server re-spawns on each tap until the clock ends.
 
@@ -30,6 +30,8 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 - Six Sky's sprite (`host.side`): use `"auto"` on guide steps so she stands away from the target, and `"left"` or `"right"` only on dialogue steps. A side change between steps slides her across the screen.
 - A guided HUD action uses a `ui` trigger and `guide.kind: "ui"`. Add its selector to `UI_TARGETS` in `sow-web/shell/campaign/rules.ts`; the trigger action and guide target must match that key.
 - `unlocks` grants campaign actions/buildings from that step onward. This lets a scenario give the Council a City unlock while the player focuses on the map or manual combat.
+- A faction with `answers_requests: true` in the roster never answers the player's alliance or resource requests by itself. The step that waits for the answer carries `campaign_answer_request: {faction_id, kind: "alliance"|"resource", answer: "accept"|"reject", after_ms}`; the shell waits `after_ms` and sends one `answer_campaign_request`, and the engine applies the real intent as that faction. The delay lives in the step, never in Rust.
+- `skip_when` (a condition like a branch `when`) ends an objective or guide the player can no longer do, by the same path as a target that vanished, and the step's `next` follows. Use it on any step that can become impossible, such as a hunt after its target is cut off from the player's border. `eliminated` accepts `targets` with a `value` of how many must fall, so a hunt follows whichever tribe touches the border instead of a pinned role.
 - `deploy_ffa_expand` needs three tap orders on free land. It counts them from the step's start (`manual_expansions` in `sow-web/shell/campaign/runtime.ts`), and its hand moves along the frontier in the direction of the last tap. The camera does not chase the hand.
 
 `deploy_ffa` is the only published episode; restore retired episodes from git history if needed. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.

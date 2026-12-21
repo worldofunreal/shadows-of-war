@@ -652,8 +652,8 @@ impl SowEngine {
             if let Some(can_request) = role.can_request_alliance {
                 self.campaign_can_request_alliance.insert(id, can_request);
             }
-            if role.accepts_alliance_requests {
-                self.campaign_accepts_alliance_requests_ids.insert(id);
+            if role.answers_requests {
+                self.campaign_answers_requests_ids.insert(id);
             }
             if let Some(gold) = role.gold_loot_override.filter(|gold| *gold <= 1_000_000) {
                 self.campaign_gold_loot_override.insert(id, gold);
@@ -763,8 +763,8 @@ impl SowEngine {
             if s.campaign_hold_structures_until_contact {
                 self.campaign_structure_hold_ids.insert(bot_id);
             }
-            if s.campaign_accepts_alliance_requests {
-                self.campaign_accepts_alliance_requests_ids.insert(bot_id);
+            if s.campaign_answers_requests {
+                self.campaign_answers_requests_ids.insert(bot_id);
             }
             if let Some(relation) = s.campaign_relation {
                 self.campaign_relations.insert(bot_id, relation);

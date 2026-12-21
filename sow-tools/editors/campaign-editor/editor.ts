@@ -747,14 +747,14 @@
         },
       ),
     );
-    if (step.campaign_accept_alliance_on_enter)
+    if (step.campaign_answer_request)
       host.appendChild(
         selectField(
-          "Faction accepting a pending player request",
-          step.campaign_accept_alliance_on_enter.faction_id,
+          "Faction answering a pending player request",
+          step.campaign_answer_request.faction_id,
           factionOptions(),
           function (value) {
-            step.campaign_accept_alliance_on_enter.faction_id = value;
+            step.campaign_answer_request.faction_id = value;
             markDirty();
           },
         ),
@@ -1270,7 +1270,7 @@
         if (step.lines && value !== "scene") discarded.push("dialogue lines");
         if (step.exchange && !keepsExchange) discarded.push("timed emote exchange");
         if (step.unavailable_next && !keepsFlow) discarded.push("partner-unavailable fallback");
-        if (step.campaign_accept_alliance_on_enter && !keepsMechanics)
+        if (step.campaign_answer_request && !keepsMechanics)
           discarded.push("alliance response action");
         if (step.choices && value !== "choice") discarded.push("decision answers");
         if (step.trigger && (!keepsMechanics || (value === "guide" && step.trigger.type === "elapsed")))
@@ -1325,8 +1325,8 @@
           replacement.presentation = step.presentation || "dialogue";
         if (keepsExchange && step.exchange) replacement.exchange = step.exchange;
         if (keepsFlow && step.unavailable_next) replacement.unavailable_next = step.unavailable_next;
-        if (keepsMechanics && step.campaign_accept_alliance_on_enter)
-          replacement.campaign_accept_alliance_on_enter = step.campaign_accept_alliance_on_enter;
+        if (keepsMechanics && step.campaign_answer_request)
+          replacement.campaign_answer_request = step.campaign_answer_request;
         if (value === "scene") {
           if (Array.isArray(step.lines)) replacement.lines = step.lines;
           if (next) replacement.next = next;
@@ -4564,8 +4564,22 @@
       $("#previewStatus").textContent = "Preview unavailable: " + error.message;
       return;
     }
-    const acceptance = model.step.campaign_accept_alliance_on_enter;
-    if (acceptance && (state.facts.alliance_request_faction_ids || []).includes(acceptance.faction_id)) {
+    const acceptance = model.step.campaign_answer_request;
+    if (
+      acceptance &&
+      acceptance.kind === "resource" &&
+      acceptance.answer === "reject" &&
+      !(state.facts.resource_requests_rejected_faction_ids || []).includes(acceptance.faction_id)
+    ) {
+      state.facts.resource_requests_rejected_faction_ids = (
+        state.facts.resource_requests_rejected_faction_ids || []
+      ).concat(acceptance.faction_id);
+      model = state.machine.update(state.facts, state.ui);
+    } else if (
+      acceptance &&
+      acceptance.kind === "alliance" &&
+      (state.facts.alliance_request_faction_ids || []).includes(acceptance.faction_id)
+    ) {
       state.facts.alliance_faction_ids = Array.from(
         new Set((state.facts.alliance_faction_ids || []).concat(acceptance.faction_id)),
       );

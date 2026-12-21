@@ -243,5 +243,16 @@ export function validateFlow(context: CampaignValidationContext) {
                 });
             }
         });
+        reached.forEach((key) => {
+            const step = byId.get(key)!;
+            if (step.guide?.kind === "ui" && step.camera) {
+                warnings.push({
+                    step: step.id,
+                    field: "camera",
+                    message:
+                        "UI-guided step also declares a camera shot; verify it skips when the target menu/panel is already open.",
+                });
+            }
+        });
     }
 }

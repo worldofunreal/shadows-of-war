@@ -1072,6 +1072,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
+        if (guide.kind === "world" && guide.target === "assault" && tutorial.landing) {
+            // Naval chase: follow a boat in flight; with no border on the target, offer the next boat's shore.
+            const boat = Number(tutorial.facts?.boats_in_flight || 0) > 0 ? boatAnchor(tutorial, step) : null;
+            if (boat) return boat;
+            const role = markerTargetFor(step);
+            const touching = Boolean(role) && (tutorial.facts?.bordering_faction_ids || []).includes(role);
+            const shore = !touching && mapGuideAnchor(tutorial.landing);
+            if (shore) return { ...shore, instruction: tr("tutorial.campaign_deploy_ffa_cross_finish_boat_action") };
+        }
         if (guide.kind === "world" && guide.target === "assault") {
             // Boudica pattern: always point at the enemy's nameplate, never a corner of its border.
             const plate = enemyNameplate(tutorial, hud);
@@ -1122,8 +1131,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
             }
             if (Number(tutorial.facts?.boats_in_flight || 0) > 0 && tutorial.active_boat) {
-                const boat = mapGuideAnchor(tutorial.active_boat);
-                if (boat) return { ...boat, instruction: tr(step.title_key) };
+                const boat = boatAnchor(tutorial, step);
+                if (boat) return boat;
             }
             return mapGuideAnchor(tutorial.landing) || fallbackAnchor(step, tutorial);
         }
@@ -1710,6 +1719,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         );
     }
 
+    // The hand rides the boat in flight and says how long the crossing takes.
+    function boatAnchor(tutorial: CampaignRecord, step: CampaignStep) {
+        const boat = tutorial.active_boat ? mapGuideAnchor(tutorial.active_boat) : null;
+        if (!boat) return null;
+        const eta = Number(tutorial.facts?.boat_eta_seconds);
+        return {
+            ...boat,
+            instruction:
+                Number.isFinite(eta) && eta > 0
+                    ? metricText("tutorial.campaign_deploy_ffa_cross_eta", { seconds: eta })
+                    : tr(step.title_key),
+        };
+    }
+
     function syncCameraShot(step: CampaignStep, hud: CampaignRecord) {
         const camera = step.camera;
         const ownerStepId = String((runtime.machine && runtime.machine.state.id) || step.id);
@@ -1718,28 +1741,28 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (!onMap(to)) return;
         let from = campaignPlayer(hud, camera.from || "player");
         if (!onMap(from)) from = to;
-        if (
-            scheduleCameraMove(
-                "shot:" + ownerStepId,
-                ownerStepId,
-                {
-                    x: Number(to.centroid_x) + 0.5,
-                    y: Number(to.centroid_y) + 0.5,
-                    shot: {
-                        kind: camera.shot,
-                        from_x: Number(from.centroid_x) + 0.5,
-                        from_y: Number(from.centroid_y) + 0.5,
-                        seconds: Number.isFinite(camera.seconds) ? camera.seconds : 3,
-                        ...(camera.machinima === true ? { machinima: true } : {}),
-                    },
+        // Mark the shot done only when the move really runs: a move dropped by
+        // user input or a step change stays unmarked, so the cue retries it.
+        scheduleCameraMove(
+            "shot:" + ownerStepId,
+            ownerStepId,
+            {
+                x: Number(to.centroid_x) + 0.5,
+                y: Number(to.centroid_y) + 0.5,
+                shot: {
+                    kind: camera.shot,
+                    from_x: Number(from.centroid_x) + 0.5,
+                    from_y: Number(from.centroid_y) + 0.5,
+                    seconds: Number.isFinite(camera.seconds) ? camera.seconds : 3,
+                    ...(camera.machinima === true ? { machinima: true } : {}),
                 },
-                function () {
-                    return onMap(campaignPlayer(runtime.latestHud, camera.to));
-                },
-            )
-        ) {
-            runtime.cameraShotStepId = ownerStepId;
-        }
+            },
+            function () {
+                if (!onMap(campaignPlayer(runtime.latestHud, camera.to))) return false;
+                runtime.cameraShotStepId = ownerStepId;
+                return true;
+            },
+        );
     }
 
     function markerTargetFor(step: CampaignStep) {

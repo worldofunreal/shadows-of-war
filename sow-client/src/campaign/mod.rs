@@ -133,8 +133,8 @@ pub struct Faction {
     pub assault_force: bool,
     /// Builds nothing until the player's contact response is decided.
     pub hold_structures_until_contact: bool,
-    /// Accepts every alliance request from the player without AI thresholds.
-    pub accepts_alliance_requests: bool,
+    /// The campaign answers this faction's alliance and resource requests; the bot never answers them itself.
+    pub answers_requests: bool,
 }
 
 // Rosters are authored only as JSON (assets/campaign/*.json) and parsed through this module.
@@ -213,7 +213,7 @@ pub fn to_scripted(factions: &[Faction]) -> Vec<ScriptedSpawn> {
             campaign_can_attack_player: f.can_attack_player,
             campaign_assault_force: f.assault_force,
             campaign_hold_structures_until_contact: f.hold_structures_until_contact,
-            campaign_accepts_alliance_requests: f.accepts_alliance_requests,
+            campaign_answers_requests: f.answers_requests,
             campaign_troop_loot_bonus: f.troop_loot_bonus,
             prebuilt_buildings: f.prebuilt_buildings.clone(),
         })
@@ -261,7 +261,7 @@ struct RosterEntry {
     #[serde(default)]
     hold_structures_until_contact: bool,
     #[serde(default)]
-    accepts_alliance_requests: bool,
+    answers_requests: bool,
     #[serde(default)]
     troop_loot_bonus: Option<u32>,
     #[serde(default)]
@@ -447,7 +447,7 @@ pub fn parse_roster(text: &str) -> Option<(Vec<Faction>, (u32, u32), [f32; 3])> 
             can_attack_player: e.can_attack_player,
             assault_force: e.assault_force,
             hold_structures_until_contact: e.hold_structures_until_contact,
-            accepts_alliance_requests: e.accepts_alliance_requests,
+            answers_requests: e.answers_requests,
         });
     }
     let player_color = match rf.player_color.as_deref() {

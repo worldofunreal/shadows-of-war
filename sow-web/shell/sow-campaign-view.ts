@@ -2241,6 +2241,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gesture.classList.toggle("is-construction-waiting", anchor?.waiting === true);
         gesture.classList.toggle("is-status", statusDrawable);
         gesture.classList.toggle("is-compact", compactViewport);
+        const placementControl = Boolean(
+            anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
+        );
         const showFocus = Boolean(guideVisible && anchor.width && !context.deferFocus);
         if (showFocus) {
             focusCompletedStepId = "";
@@ -2260,7 +2263,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 pad: 6,
                 radius: anchor.round ? undefined : 8,
                 round: anchor.round === true,
-                ...(anchor.cameraTracked ? { retarget: false } : {}),
+                ...(anchor.cameraTracked || placementControl ? { retarget: false } : {}),
                 // `dim_outside: false` keeps the map lit while the player still acts on it.
                 dim:
                     step.dim_outside !== false &&
@@ -2279,9 +2282,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         // The build panel's Build/Cancel buttons must stay free: Six Sky stays behind the HUD (not
         // above the dim) and her bubble steps aside while the guide points inside that panel.
-        const underPanel = Boolean(
-            anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
-        );
+        const underPanel = placementControl;
         hostBox.dataset.hostUnder = String(underPanel);
         setHostFront(!underPanel && focusPanel.isDimmed);
         guideSkip.hidden = !(

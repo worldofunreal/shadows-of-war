@@ -152,28 +152,6 @@ impl SowEngine {
         );
     }
 
-    /// Milliseconds a campaign ally takes to answer an alliance request.
-    const CAMPAIGN_ALLIANCE_REPLY_MS: f64 = 3000.0;
-
-    fn campaign_alliance_reply_due_for(&self, bot_id: u16, proposer: u16) -> bool {
-        let tick_ms = f64::from(self.state.config.tick_rate_ms.max(1.0));
-        let wait = (Self::CAMPAIGN_ALLIANCE_REPLY_MS / tick_ms).ceil() as u32;
-        let now = self.current_tick_u32();
-        self.alliances_proposed.iter().any(|prop| {
-            prop.target == bot_id
-                && prop.proposer == proposer
-                && now >= prop.created_tick.saturating_add(wait)
-        })
-    }
-
-    /// True once any request to this campaign ally has waited out the reply time.
-    pub(super) fn campaign_alliance_reply_due(&self, bot_id: u16) -> bool {
-        self.campaign_accepts_alliance_requests_ids.contains(&bot_id)
-            && self.alliances_proposed.iter().any(|prop| {
-                prop.target == bot_id && self.campaign_alliance_reply_due_for(bot_id, prop.proposer)
-            })
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn nation_run_diplomacy_for_slot_indexed(
         &mut self,
@@ -224,13 +202,7 @@ impl SowEngine {
                 if is_teammate {
                     continue;
                 }
-                if self
-                    .campaign_accepts_alliance_requests_ids
-                    .contains(&bot_id)
-                {
-                    if self.campaign_alliance_reply_due_for(bot_id, proposer) {
-                        proposals_to_accept.push(proposer);
-                    }
+                if self.campaign_answers_requests_ids.contains(&bot_id) {
                     continue;
                 }
                 let current_points = self.state.player(bot_id).unwrap().iq_points;
@@ -328,9 +300,8 @@ impl SowEngine {
             if target != bot_id || !self.resources_can_move(bot_id, caller) {
                 continue;
             }
-            let campaign_auto_accept = self
-                .campaign_accepts_alliance_requests_ids
-                .contains(&bot_id)
+            // Help calls stay automatic for campaign allies; only alliance and resource requests are held.
+            let campaign_auto_accept = self.campaign_answers_requests_ids.contains(&bot_id)
                 || (self.state.config.tutorial
                     && self.campaign_relations.get(&bot_id)
                         == Some(&crate::protocol::CampaignRelation::Allied));
@@ -483,13 +454,13 @@ impl SowEngine {
                     continue;
                 }
 
+                if !req.is_trade() && self.campaign_answers_requests_ids.contains(&bot_id) {
+                    continue;
+                }
                 let campaign_auto_accept = !req.is_trade()
-                    && (self
-                        .campaign_accepts_alliance_requests_ids
-                        .contains(&bot_id)
-                        || (self.state.config.tutorial
-                            && self.campaign_relations.get(&bot_id)
-                                == Some(&crate::protocol::CampaignRelation::Allied)));
+                    && self.state.config.tutorial
+                    && self.campaign_relations.get(&bot_id)
+                        == Some(&crate::protocol::CampaignRelation::Allied);
                 if !campaign_auto_accept
                     && uses_probabilistic_diplomacy
                     && !(req.is_trade() && !self.trade_settles(req))

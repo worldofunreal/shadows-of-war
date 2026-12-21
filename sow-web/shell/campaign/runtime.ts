@@ -81,6 +81,18 @@ export function create(
     // Each run owns its definition; editor changes cannot mutate an active game.
     definition = copy(definition);
     const byId = new Map<string, CampaignStep>(definition.steps.map((step) => [step.id, step]));
+    // Steps aimed at whoever the player's boats sailed at: the role is only known once a boat has left.
+    const boatTargetStepIds = new Set(
+        definition.steps
+            .filter((step) => step.trigger?.target === "boat_target" || step.marker?.target === "boat_target")
+            .map((step) => step.id),
+    );
+    function bindBoatTarget(step: CampaignStep) {
+        const role = facts.boat_target_faction_id;
+        if (typeof role !== "string" || !role) return;
+        if (step.trigger) step.trigger.target = role;
+        if (step.marker) step.marker.target = role;
+    }
     const allianceOfferFactionIds = new Set(
         ((roster && roster.factions) || [])
             .filter((faction) => faction.can_request_alliance === true)
@@ -161,6 +173,7 @@ export function create(
         waitKind = waitUntilMs !== null ? "before" : null;
         reactionTimerStartedAtMs = currentTimeMs;
         const step = byId.get(key)!;
+        if (boatTargetStepIds.has(key)) bindBoatTarget(step);
         if (step.camera)
             emitCameraCue({
                 id: "step:" + key,
@@ -221,6 +234,8 @@ export function create(
             boxed_in:
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
                 !f.can_expand,
+            boat_target_alive:
+                typeof f.boat_target_faction_id === "string" && !dead(f.boat_target_faction_id),
             tribe_bordering: aliveTribes.some((r) => bordering.includes(r)),
             tribe_1_alive: !dead("tribe"),
             tribe_2_alive: !dead("tribe_2"),
@@ -255,7 +270,6 @@ export function create(
                         u.hud_council_nukes_on ||
                         f.council_configured,
                 ),
-            can_betray_offering: !dead("offering_ally") && liveAllies.includes("offering_ally"),
             can_betray_requested: !dead("requested_ally") && liveAllies.includes("requested_ally"),
             rankings_second: Boolean(u.rankings_second),
         };
@@ -362,7 +376,10 @@ export function create(
                         !(reference[field] || []).includes(factionId),
                 ).length;
                 target = Number(trigger.value || 1);
-            } else if (trigger.type === "defeated" && Array.isArray(trigger.targets)) {
+            } else if (
+                (trigger.type === "defeated" || trigger.type === "eliminated") &&
+                Array.isArray(trigger.targets)
+            ) {
                 current = trigger.targets.filter(
                     (factionId: string) =>
                         (facts[field] || []).includes(factionId) &&
@@ -582,6 +599,8 @@ export function create(
     function targetUnavailable(step: CampaignStep, result: { current: number; target: number }) {
         const trigger = step.trigger;
         if (!trigger || !["objective", "guide"].includes(step.type)) return false;
+        // `skip_when` ends a step the player can no longer do (an isolated target): same path as a vanished target.
+        if (step.skip_when != null && matches(step.skip_when)) return true;
         const eliminated = facts.eliminated_faction_ids || [];
         const targets = Array.isArray(trigger.targets)
             ? trigger.targets

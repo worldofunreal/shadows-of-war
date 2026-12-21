@@ -59,7 +59,7 @@
         "team": "Red",
         "can_attack_player": false,
         "can_request_alliance": false,
-        "accepts_alliance_requests": true,
+        "answers_requests": true,
         "gold_loot_override": 2500
       },
       {
@@ -68,7 +68,7 @@
         "relation": "neutral",
         "can_attack_player": false,
         "can_request_alliance": false,
-        "accepts_alliance_requests": true,
+        "answers_requests": true,
         "gold_loot_override": 4000,
         "team": "Blue"
       }
@@ -640,8 +640,12 @@
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_conquer_hint",
       "trigger": {
         "type": "eliminated",
-        "scope": "total",
-        "target": "tribe",
+        "scope": "step",
+        "targets": [
+          "tribe",
+          "tribe_2",
+          "tribe_3"
+        ],
         "value": 1
       },
       "show_progress": false,
@@ -657,11 +661,14 @@
         "target": "assault",
         "gesture": "tap"
       },
-      "marker": {
-        "target": "tribe"
-      },
       "next": "br_player_defeated_tribe",
-      "objective": "tribes"
+      "objective": "tribes",
+      "skip_when": {
+        "not": {
+          "fact": "tribe_bordering",
+          "truthy": true
+        }
+      }
     },
     {
       "id": "deploy_ffa_tribe_return_intro",
@@ -682,37 +689,6 @@
       "objective": "tribes"
     },
     {
-      "id": "deploy_ffa_tribe_hunt",
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
-      "trigger": {
-        "type": "eliminated",
-        "scope": "total",
-        "target": "tribe",
-        "value": 1
-      },
-      "show_progress": false,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "assault",
-        "gesture": "tap"
-      },
-      "marker": {
-        "target": "tribe"
-      },
-      "next": "br_tribe_2_alive",
-      "objective": "tribes"
-    },
-    {
       "id": "deploy_ffa_tribe_hunt_2",
       "type": "objective",
       "speaker": "six_sky",
@@ -720,8 +696,12 @@
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
         "type": "eliminated",
-        "scope": "total",
-        "target": "tribe_2",
+        "scope": "step",
+        "targets": [
+          "tribe",
+          "tribe_2",
+          "tribe_3"
+        ],
         "value": 1
       },
       "show_progress": false,
@@ -737,11 +717,14 @@
         "target": "assault",
         "gesture": "tap"
       },
-      "marker": {
-        "target": "tribe_2"
-      },
       "next": "br_tribe_3_alive",
-      "objective": "tribes"
+      "objective": "tribes",
+      "skip_when": {
+        "not": {
+          "fact": "tribe_bordering",
+          "truthy": true
+        }
+      }
     },
     {
       "id": "deploy_ffa_tribe_hunt_3",
@@ -751,8 +734,12 @@
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
         "type": "eliminated",
-        "scope": "total",
-        "target": "tribe_3",
+        "scope": "step",
+        "targets": [
+          "tribe",
+          "tribe_2",
+          "tribe_3"
+        ],
         "value": 1
       },
       "show_progress": false,
@@ -768,11 +755,14 @@
         "target": "assault",
         "gesture": "tap"
       },
-      "marker": {
-        "target": "tribe_3"
-      },
       "next": "deploy_ffa_tribe_eaten",
-      "objective": "tribes"
+      "objective": "tribes",
+      "skip_when": {
+        "not": {
+          "fact": "tribe_bordering",
+          "truthy": true
+        }
+      }
     },
     {
       "id": "deploy_ffa_tribe_eaten",
@@ -1101,7 +1091,6 @@
       "marker": {
         "target": "player"
       },
-      "grant_gold_on_enter": 450,
       "next": "deploy_ffa_city_era2_ready",
       "objective": "development"
     },
@@ -1352,7 +1341,39 @@
       "marker": {
         "target": "offering_ally"
       },
-      "next": "br_city_lv3",
+      "next": "deploy_ffa_ask_waiting",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_ask_waiting",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_ask_waiting_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_ask_waiting_hint",
+      "trigger": {
+        "type": "resource_request_rejected",
+        "scope": "step",
+        "target": "offering_ally",
+        "value": 1
+      },
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "marker": {
+        "target": "offering_ally"
+      },
+      "campaign_answer_request": {
+        "faction_id": "offering_ally",
+        "kind": "resource",
+        "answer": "reject",
+        "after_ms": 3000
+      },
+      "unavailable_next": "br_city_lv3",
+      "next": "deploy_ffa_betrayal_intro",
       "objective": "diplomacy"
     },
     {
@@ -1840,7 +1861,13 @@
         "target": "requested_ally"
       },
       "next": "deploy_ffa_ally_sealed",
-      "objective": "diplomacy"
+      "objective": "diplomacy",
+      "campaign_answer_request": {
+        "faction_id": "requested_ally",
+        "kind": "alliance",
+        "answer": "accept",
+        "after_ms": 3000
+      }
     },
     {
       "id": "deploy_ffa_ally_sealed",
@@ -1976,8 +2003,8 @@
       "show_title": true,
       "speaker": "six_sky",
       "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_betrayal_player_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_betrayal_player_intro_body",
+      "title_key": "tutorial.campaign_deploy_ffa_betrayal_refused_title",
+      "body_key": "tutorial.campaign_deploy_ffa_betrayal_refused_body",
       "camera": {
         "shot": "link",
         "to": "offering_ally",
@@ -1991,108 +2018,6 @@
       },
       "next": "deploy_ffa_betrayal_attack_offering",
       "objective": "diplomacy"
-    },
-    {
-      "id": "deploy_ffa_betray_requested_intro",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_betray_requested_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_betray_requested_intro_body",
-      "camera": {
-        "shot": "threat",
-        "to": "requested_ally",
-        "seconds": 2
-      },
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      },
-      "campaign_assault_on_enter": {
-        "attacker_faction_id": "requested_ally",
-        "target": "player",
-        "preserve_relation": false
-      }
-    },
-    {
-      "id": "deploy_ffa_betray_offering_intro",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_betray_offering_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_betray_offering_intro_body",
-      "camera": {
-        "shot": "threat",
-        "to": "offering_ally",
-        "seconds": 2
-      },
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      },
-      "campaign_assault_on_enter": {
-        "attacker_faction_id": "offering_ally",
-        "target": "player",
-        "preserve_relation": false
-      }
-    },
-    {
-      "id": "deploy_ffa_betrayal_help_intro",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_betrayal_help_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_betrayal_help_intro_body",
-      "camera": {
-        "shot": "link",
-        "to": "requested_ally",
-        "seconds": 2
-      },
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      }
-    },
-    {
-      "id": "deploy_ffa_betrayal_reach_offering",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_betrayal_reach_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_betrayal_reach_hint",
-      "trigger": {
-        "type": "alliance_broken",
-        "scope": "total",
-        "target": "offering_ally",
-        "value": 1
-      },
-      "guide": {
-        "kind": "world",
-        "target": "target_action",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "marker": {
-        "target": "offering_ally"
-      }
     },
     {
       "id": "deploy_ffa_betrayal_attack_offering",
@@ -2122,27 +2047,21 @@
       "marker": {
         "target": "offering_ally"
       },
-      "next": "deploy_ffa_allies_turn_offering",
+      "next": "deploy_ffa_betrayal_hits",
       "objective": "diplomacy"
     },
     {
-      "id": "deploy_ffa_betrayal_reach_requested",
-      "type": "guide",
+      "id": "deploy_ffa_betrayal_hits",
+      "type": "objective",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_betrayal_reach_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_betrayal_reach_hint",
+      "title_key": "tutorial.campaign_deploy_ffa_betrayal_hits_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_betrayal_hits_hint",
       "trigger": {
-        "type": "alliance_broken",
-        "scope": "total",
-        "target": "requested_ally",
-        "value": 1
+        "type": "attack",
+        "scope": "step",
+        "value": 3
       },
-      "guide": {
-        "kind": "world",
-        "target": "target_action",
-        "gesture": "tap"
-      },
-      "show_progress": true,
+      "show_progress": false,
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -2150,38 +2069,16 @@
         "side": "auto"
       },
       "pause_game": false,
-      "marker": {
-        "target": "requested_ally"
-      }
-    },
-    {
-      "id": "deploy_ffa_betrayal_attack_requested",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_betrayal_attack_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_betrayal_attack_hint",
-      "trigger": {
-        "type": "alliance_broken",
-        "scope": "total",
-        "target": "requested_ally",
-        "value": 1
-      },
       "guide": {
         "kind": "world",
-        "target": "target_action",
+        "target": "assault",
         "gesture": "tap"
       },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": false,
       "marker": {
-        "target": "requested_ally"
-      }
+        "target": "offering_ally"
+      },
+      "next": "deploy_ffa_allies_turn_offering",
+      "objective": "diplomacy"
     },
     {
       "id": "deploy_ffa_allies_turn_offering",
@@ -2191,35 +2088,7 @@
       "speaker": "six_sky",
       "pause_game": true,
       "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
-      "body_key": "tutorial.campaign_deploy_ffa_allies_turn_offering_body",
-      "camera": {
-        "shot": "threat",
-        "to": "offering_ally",
-        "seconds": 2
-      },
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      },
-      "campaign_assault_on_enter": {
-        "attacker_faction_id": "offering_ally",
-        "target": "player",
-        "preserve_relation": false
-      },
-      "next": "deploy_ffa_dominate_intro",
-      "objective": "diplomacy"
-    },
-    {
-      "id": "deploy_ffa_allies_turn_requested",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
-      "body_key": "tutorial.campaign_deploy_ffa_allies_turn_requested_body",
+      "body_key": "tutorial.campaign_deploy_ffa_allies_turn_body",
       "camera": {
         "shot": "threat",
         "to": "requested_ally",
@@ -2235,7 +2104,9 @@
         "attacker_faction_id": "requested_ally",
         "target": "player",
         "preserve_relation": false
-      }
+      },
+      "next": "br_city_lv3",
+      "objective": "diplomacy"
     },
     {
       "id": "deploy_ffa_coast_city_intro",
@@ -3482,7 +3353,7 @@
       },
       "next": "deploy_ffa_cross_menu_intro",
       "objective": "navigation",
-      "hold_after_complete_ms": 600
+      "hold_after_complete_ms": 1500
     },
     {
       "id": "deploy_ffa_cross_menu_intro",
@@ -3525,6 +3396,66 @@
       "guide": {
         "kind": "world",
         "target": "landing",
+        "gesture": "tap"
+      },
+      "next": "br_boat_target",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600
+    },
+    {
+      "id": "br_boat_target",
+      "type": "branch",
+      "when": {
+        "fact": "boat_target_alive",
+        "truthy": true
+      },
+      "then": "deploy_ffa_cross_finish_intro",
+      "else": "br_has_factory",
+      "objective": "navigation"
+    },
+    {
+      "id": "deploy_ffa_cross_finish_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_cross_finish_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_cross_finish_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_cross_finish",
+      "objective": "navigation"
+    },
+    {
+      "id": "deploy_ffa_cross_finish",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_cross_finish_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_cross_finish_hint",
+      "trigger": {
+        "type": "eliminated",
+        "scope": "step",
+        "target": "boat_target"
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "marker": {
+        "target": "boat_target"
+      },
+      "guide": {
+        "kind": "world",
+        "target": "assault",
         "gesture": "tap"
       },
       "next": "br_has_factory",
@@ -3633,7 +3564,7 @@
       },
       "pause_game": false,
       "dim_outside": false,
-      "next": "br_can_betray_offering",
+      "next": "deploy_ffa_dominate_intro",
       "objective": "automator"
     },
     {
@@ -3812,63 +3743,6 @@
       "hold_after_complete_ms": 1100
     },
     {
-      "id": "deploy_ffa_emote_help",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_emote_help_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_emote_help_hint",
-      "trigger": {
-        "type": "emote",
-        "scope": "step",
-        "kind": "help",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "emote_help",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true
-    },
-    {
-      "id": "deploy_ffa_emote_threat",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_emote_threat_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_emote_threat_hint",
-      "trigger": {
-        "type": "emote",
-        "scope": "step",
-        "kind": "threat",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "emote_threat",
-        "gesture": "tap"
-      },
-      "camera": {
-        "shot": "link",
-        "to": "player",
-        "seconds": 2
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_pointing",
-        "enter": "swap_pop",
-        "idle": "point_bob",
-        "side": "auto"
-      },
-      "pause_game": true
-    },
-    {
       "id": "br_boxed_in",
       "type": "branch",
       "when": {
@@ -3905,7 +3779,7 @@
       "id": "br_tribe_2_alive",
       "type": "branch",
       "when": {
-        "fact": "tribe_2_alive",
+        "fact": "tribe_bordering",
         "truthy": true
       },
       "then": "deploy_ffa_tribe_hunt_2",
@@ -3916,7 +3790,7 @@
       "id": "br_tribe_3_alive",
       "type": "branch",
       "when": {
-        "fact": "tribe_3_alive",
+        "fact": "tribe_bordering",
         "truthy": true
       },
       "then": "deploy_ffa_tribe_hunt_3",
@@ -3999,17 +3873,6 @@
       "then": "br_coast_city_building",
       "else": "br_city_lv8",
       "objective": "naval"
-    },
-    {
-      "id": "br_can_betray_offering",
-      "type": "branch",
-      "when": {
-        "fact": "can_betray_offering",
-        "truthy": true
-      },
-      "then": "deploy_ffa_betrayal_intro",
-      "else": "deploy_ffa_dominate_intro",
-      "objective": "diplomacy"
     },
     {
       "id": "br_city_building",
@@ -4669,6 +4532,18 @@
       "x": 2540,
       "y": 2310
     },
+    "br_boat_target": {
+      "x": 2820,
+      "y": 2310
+    },
+    "deploy_ffa_cross_finish_intro": {
+      "x": 3100,
+      "y": 2310
+    },
+    "deploy_ffa_cross_finish": {
+      "x": 3380,
+      "y": 2310
+    },
     "deploy_ffa_factory_intro": {
       "x": 60,
       "y": 2560
@@ -4901,21 +4776,17 @@
       "x": 990,
       "y": 3560
     },
-    "br_can_betray_offering": {
-      "x": 1300,
-      "y": 3560
-    },
     "deploy_ffa_betrayal_intro": {
-      "x": 1610,
-      "y": 3560
+      "x": 4710,
+      "y": 2060
     },
     "deploy_ffa_betrayal_attack_offering": {
-      "x": 1920,
-      "y": 3560
+      "x": 5020,
+      "y": 2060
     },
     "deploy_ffa_allies_turn_offering": {
-      "x": 2230,
-      "y": 3560
+      "x": 5640,
+      "y": 2060
     },
     "deploy_ffa_dominate_intro": {
       "x": 2540,
@@ -4928,46 +4799,6 @@
     "deploy_ffa_end": {
       "x": 3160,
       "y": 3560
-    },
-    "deploy_ffa_tribe_hunt": {
-      "x": 60,
-      "y": 3810
-    },
-    "deploy_ffa_betray_requested_intro": {
-      "x": 370,
-      "y": 3810
-    },
-    "deploy_ffa_betray_offering_intro": {
-      "x": 680,
-      "y": 3810
-    },
-    "deploy_ffa_betrayal_help_intro": {
-      "x": 990,
-      "y": 3810
-    },
-    "deploy_ffa_betrayal_reach_offering": {
-      "x": 1300,
-      "y": 3810
-    },
-    "deploy_ffa_betrayal_reach_requested": {
-      "x": 1610,
-      "y": 3810
-    },
-    "deploy_ffa_betrayal_attack_requested": {
-      "x": 1920,
-      "y": 3810
-    },
-    "deploy_ffa_allies_turn_requested": {
-      "x": 2230,
-      "y": 3810
-    },
-    "deploy_ffa_emote_help": {
-      "x": 2540,
-      "y": 3810
-    },
-    "deploy_ffa_emote_threat": {
-      "x": 2850,
-      "y": 3810
     },
     "deploy_ffa_tribe_attack_last": {
       "x": 1300,
@@ -5108,6 +4939,14 @@
     "br_coast_ready_site": {
       "x": 1930,
       "y": 2810
+    },
+    "deploy_ffa_ask_waiting": {
+      "x": 4400,
+      "y": 2060
+    },
+    "deploy_ffa_betrayal_hits": {
+      "x": 5330,
+      "y": 2060
     }
   }
 }

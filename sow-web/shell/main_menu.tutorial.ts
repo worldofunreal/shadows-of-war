@@ -85,11 +85,13 @@ const TUTORIAL_NUKE_GOLD_STEPS: Record<
 };
 
 // Attacks on whichever tribe or hero touches the border: the marker follows that border.
-// The hunts stay pinned to tribe, tribe_2 and tribe_3 on purpose, so they are not listed.
+// The hunts follow the border too: any tribe that touches it counts, and the step skips when none does.
 const TUTORIAL_BORDER_ATTACK_STEPS = [
     "deploy_ffa_attack_tribe",
     "deploy_ffa_tribe_attack",
     "deploy_ffa_tribe_conquer",
+    "deploy_ffa_tribe_hunt_2",
+    "deploy_ffa_tribe_hunt_3",
     "deploy_ffa_dominate",
 ];
 
@@ -163,6 +165,7 @@ interface TutorialRuntime {
     lastAllianceOfferAt: number;
     lastResourceOfferAt: number;
     resourceDecisionEnteredAt: number;
+    answerRequestDueAt: number;
     sawResourceOffer: boolean;
     resourceOfferDisappearedAt: number;
     expiredResourceOffers: Set<string>;
@@ -267,6 +270,7 @@ interface TutorialRuntime {
         lastAllianceOfferAt: 0,
         lastResourceOfferAt: 0,
         resourceDecisionEnteredAt: 0,
+        answerRequestDueAt: 0,
         sawResourceOffer: false,
         resourceOfferDisappearedAt: 0,
         expiredResourceOffers: new Set(),
@@ -339,6 +343,7 @@ interface TutorialRuntime {
         runtime.goldLoanCount = 0;
         runtime.lastResourceOfferAt = 0;
         runtime.resourceDecisionEnteredAt = 0;
+        runtime.answerRequestDueAt = 0;
         runtime.sawResourceOffer = false;
         runtime.resourceOfferDisappearedAt = 0;
         runtime.expiredResourceOffers.clear();
@@ -1840,14 +1845,39 @@ interface TutorialRuntime {
             (cue) => cue.kind === "step" && cue.stepId === stepId && cue.camera,
         );
         if (currentStepCue?.camera) {
-            if (!inputBusy) syncCameraShot({ ...targetStep, camera: currentStepCue.camera }, hud);
-            // A shot that could not start yet (menu open, hero not placed) is tried again next pass.
-            if (runtime.cameraShotStepId !== stepId && runtime.cueRetries++ < 60) runtime.cameraCues.push(currentStepCue);
-            else runtime.cueRetries = 0;
-            runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-            runtime.expandFocusStepId = null;
-            runtime.guideAutoFocusKey = null;
-            return;
+            const radialTarget = [
+                "map_request",
+                "map_transfer",
+                "map_alliance",
+                "map_attack",
+                "map_fleet",
+                "emote_help",
+                "emote_threat",
+            ].includes(String(targetStep.guide?.target || ""));
+            const shotAlreadyOpen = radialTarget ? targetMapMenuOpen(targetStep, hud) : false;
+            if (!shotAlreadyOpen) {
+                const shotPending =
+                    runtime.cameraFocusTimer !== null &&
+                    runtime.cameraFocusOwnerStepId === stepId &&
+                    Boolean(runtime.cameraFocusKey?.startsWith("shot:"));
+                if (!inputBusy && !shotPending) {
+                    syncCameraShot({ ...targetStep, camera: currentStepCue.camera }, hud);
+                }
+                if (runtime.cameraShotStepId === stepId) {
+                    runtime.cueRetries = 0;
+                    runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
+                    runtime.expandFocusStepId = null;
+                    runtime.guideAutoFocusKey = null;
+                    return;
+                }
+                if (shotPending || runtime.cueRetries++ < 60) {
+                    runtime.cameraCues.push(currentStepCue);
+                    return;
+                }
+                // Retries exhausted: fall through to marker/guide auto-focus instead of
+                // dropping the camera move and stamping cameraTargetKey.
+                runtime.cueRetries = 0;
+            }
         }
 
         const passedStepCue = currentCues.find(
@@ -2488,12 +2518,10 @@ interface TutorialRuntime {
             if (machineView.step.campaign_halt_on_enter) {
                 send("halt_campaign_faction", machineView.step.campaign_halt_on_enter);
             }
-            if (machineView.step.campaign_accept_alliance_on_enter) {
-                send("accept_campaign_alliance", {
-                    faction_id: machineView.step.campaign_accept_alliance_on_enter.faction_id,
-                    campaign_session_id: Number(tutorial.campaign_session_id),
-                });
-            }
+            // The faction answers the player's request after the delay the step sets, never on its own.
+            const answer = machineView.step.campaign_answer_request;
+            runtime.answerRequestDueAt = answer ? Date.now() + answer.after_ms : 0;
+            if (answer) scheduleCampaignWake(machineView.step.id, answer.after_ms);
             if (machineView.step.campaign_offer_alliance_on_enter) runtime.lastAllianceOfferAt = 0;
             if (machineView.step.campaign_offer_resource_request_on_enter) {
                 runtime.lastResourceOfferAt = 0;
@@ -2518,6 +2546,12 @@ interface TutorialRuntime {
             if (goldSpec) {
                 runtime.lastNukeGoldTopUpAt = Date.now();
                 runtime.lastGoldTopUpAt = Date.now();
+                const shownUpgradePrice =
+                    goldSpec.upgradeKind &&
+                    hud.map_menu?.open &&
+                    hud.map_menu.view === "building_details"
+                        ? Number(hud.map_menu.upgrade?.cost)
+                        : NaN;
                 send("grant_campaign_gold", {
                     ...(goldSpec.nuclearKind ? { nuclear_kind: goldSpec.nuclearKind } : {}),
                     ...(goldSpec.buildingKind ? { building_kind: goldSpec.buildingKind } : {}),
@@ -2527,8 +2561,12 @@ interface TutorialRuntime {
                               ...(goldSpec.targetLevel ? { target_level: goldSpec.targetLevel } : {}),
                           }
                         : {}),
+                    ...(Number.isFinite(shownUpgradePrice) && shownUpgradePrice > 0
+                        ? { price: shownUpgradePrice }
+                        : {}),
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
+                scheduleCampaignWake(machineView.step.id, 1500);
             }
             const goldGrant = Number(machineView.step.grant_gold_on_enter);
             if (Number.isFinite(goldGrant) && goldGrant > 0 && !runtime.rewardedCues.has(machineView.step.id)) {
@@ -2552,6 +2590,18 @@ interface TutorialRuntime {
                 faction_id: offer.faction_id,
                 campaign_session_id: Number(tutorial.campaign_session_id),
             });
+        }
+        const answerRequest = machineView.step.campaign_answer_request;
+        if (answerRequest && runtime.answerRequestDueAt > 0) {
+            if (Date.now() >= runtime.answerRequestDueAt) {
+                runtime.answerRequestDueAt = 0;
+                send("answer_campaign_request", {
+                    faction_id: answerRequest.faction_id,
+                    kind: answerRequest.kind,
+                    accept: answerRequest.answer === "accept",
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            } else scheduleCampaignWake(machineView.step.id, runtime.answerRequestDueAt - Date.now());
         }
         const resourceOffer = machineView.step.campaign_offer_resource_request_on_enter;
         if (
@@ -3107,7 +3157,7 @@ interface TutorialRuntime {
             if (
                 anchor &&
                 !anchor.control &&
-                (motionActive || cameraMovePending || cameraMoveAwaitingStart || anchor.offscreen)
+                (motionActive || cameraMovePending || cameraMoveAwaitingStart)
             ) {
                 context.deferFocus = true;
             }

@@ -531,7 +531,7 @@ export const FACTION_FIELDS: readonly string[] = Object.freeze([
     "alliance_group",
     "assault_force",
     "hold_structures_until_contact",
-    "accepts_alliance_requests",
+    "answers_requests",
 ]);
 export const MENU_GUIDE_OUTCOMES: Record<string, CampaignRecord> = Object.freeze({
     heroes_ready: Object.freeze({ control: "menu_heroes", kind: "screen", screen: "heroes" }),
@@ -696,8 +696,7 @@ export function factionReferenceIds(definition: CampaignDefinition): Set<string>
         }
         if (object(step.campaign_attack_on_enter)) add(step.campaign_attack_on_enter.faction_id);
         if (object(step.campaign_halt_on_enter)) add(step.campaign_halt_on_enter.faction_id);
-        if (object(step.campaign_accept_alliance_on_enter))
-            add(step.campaign_accept_alliance_on_enter.faction_id);
+        if (object(step.campaign_answer_request)) add(step.campaign_answer_request.faction_id);
         if (object(step.campaign_offer_alliance_on_enter))
             add(step.campaign_offer_alliance_on_enter.faction_id);
         if (object(step.campaign_offer_resource_request_on_enter))
@@ -802,11 +801,8 @@ export function removeFactionReferences(
         if (object(step.campaign_halt_on_enter) && removed.has(step.campaign_halt_on_enter.faction_id)) {
             delete step.campaign_halt_on_enter;
         }
-        if (
-            object(step.campaign_accept_alliance_on_enter) &&
-            removed.has(step.campaign_accept_alliance_on_enter.faction_id)
-        )
-            delete step.campaign_accept_alliance_on_enter;
+        if (object(step.campaign_answer_request) && removed.has(step.campaign_answer_request.faction_id))
+            delete step.campaign_answer_request;
         if (
             object(step.campaign_offer_alliance_on_enter) &&
             removed.has(step.campaign_offer_alliance_on_enter.faction_id)

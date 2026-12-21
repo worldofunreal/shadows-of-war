@@ -106,6 +106,8 @@ pub struct TutorialObservation {
     pub manual_emotes_by_kind: std::collections::BTreeMap<String, u64>,
     pub guide_focus: String,
     pub guide_landing: Option<(u64, Option<u32>)>,
+    /// The entity the crossing lesson's boats last sailed at; later boats keep aiming at it until it falls.
+    pub boat_target: Option<u16>,
     pub seen_attacks: std::collections::HashSet<u64>,
     pub attacks_by_faction_id: std::collections::BTreeMap<String, u64>,
     pub incoming_attack_faction_ids: std::collections::BTreeSet<String>,

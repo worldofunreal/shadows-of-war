@@ -80,8 +80,11 @@ enum WebMenuCommand {
         #[serde(default)]
         hold_last_tile: bool,
     },
-    AcceptCampaignAlliance {
+    AnswerCampaignRequest {
         faction_id: String,
+        /// `alliance` or `resource`: which of the human's pending requests the faction answers.
+        kind: String,
+        accept: bool,
         campaign_session_id: u32,
     },
     OfferCampaignAlliance {
@@ -1300,8 +1303,10 @@ impl SowApp {
                         log::warn!("[CAMPAIGN] halt target is missing: {faction_id}");
                     }
                 }
-                WebMenuCommand::AcceptCampaignAlliance {
+                WebMenuCommand::AnswerCampaignRequest {
                     faction_id,
+                    kind,
+                    accept,
                     campaign_session_id,
                 } => {
                     if !self.ui.tutorial_active
@@ -1314,18 +1319,32 @@ impl SowApp {
                         continue;
                     };
                     let actor = self.sim.engine.as_ref().and_then(|engine| {
-                        let actor = engine.campaign_player_id(&faction_id)?;
-                        (engine.state.config.tutorial && engine.has_alliance_proposal(human, actor))
-                            .then_some(actor)
+                        engine
+                            .state
+                            .config
+                            .tutorial
+                            .then(|| engine.campaign_player_id(&faction_id))
+                            .flatten()
                     });
-                    if let Some(actor) = actor {
-                        self.apply_paused_tutorial_intent_as(
-                            actor,
-                            sow_core::protocol::GameplayIntent::AcceptAlliance {
-                                target_player: human,
-                            },
-                        );
-                    }
+                    let Some(actor) = actor else {
+                        continue;
+                    };
+                    use sow_core::protocol::GameplayIntent as Intent;
+                    let intent = match (kind.as_str(), accept) {
+                        ("alliance", true)
+                            if self
+                                .sim
+                                .engine
+                                .as_ref()
+                                .is_some_and(|engine| engine.has_alliance_proposal(human, actor)) =>
+                        {
+                            Intent::AcceptAlliance { target_player: human }
+                        }
+                        ("resource", true) => Intent::AcceptResourceRequest { target_player: human },
+                        ("resource", false) => Intent::RejectResourceRequest { target_player: human },
+                        _ => continue,
+                    };
+                    self.apply_paused_tutorial_intent_as(actor, intent);
                 }
                 WebMenuCommand::OfferCampaignAlliance {
                     faction_id,
@@ -4666,6 +4685,12 @@ fn tutorial_transport_destination(
     if engine.state.map.width == 0 || engine.state.map.height == 0 {
         return None;
     }
+    // Later boats chase the entity the first boat sailed at, while it lives.
+    let sticky_target = app
+        .sim
+        .tutorial_observation
+        .boat_target
+        .filter(|id| snapshot.players.iter().any(|p| p.id == *id && p.alive && p.tile_count > 0));
     if let Some((tick, result)) = app.sim.tutorial_observation.guide_landing
         && snapshot.tick.saturating_sub(tick) < 10
         && result.is_none_or(|tile| {
@@ -4673,7 +4698,9 @@ fn tutorial_transport_destination(
                 .state
                 .map
                 .owner_id(tile % engine.state.map.width, tile / engine.state.map.width);
-            owner != 0 && tutorial_owner_is_attackable(owner, my_pid, me, &snapshot.players)
+            owner != 0
+                && sticky_target.is_none_or(|target| owner == target)
+                && tutorial_owner_is_attackable(owner, my_pid, me, &snapshot.players)
         })
     {
         return result;
@@ -4711,8 +4738,12 @@ fn tutorial_transport_destination(
                 other.id != my_pid
                     && other.alive
                     && other.tile_count > 0
-                    && !neighbours.contains(&other.id)
-                    && !me.alliances.contains(&other.id)
+                    && match sticky_target {
+                        Some(target) => other.id == target,
+                        None => {
+                            !neighbours.contains(&other.id) && !me.alliances.contains(&other.id)
+                        }
+                    }
             })
             .collect();
         candidates.sort_by_key(|other| {
@@ -4749,7 +4780,7 @@ fn tutorial_transport_destination(
                 Some(&other_player.border_tiles),
             ) {
                 let steps = route.path.len().saturating_sub(1);
-                if steps <= max_sea_steps
+                if (sticky_target.is_some() || steps <= max_sea_steps)
                     && best.is_none_or(|(best_steps, _)| steps < best_steps)
                 {
                     best = Some((steps, route.landing_tile));
@@ -6389,6 +6420,26 @@ fn tutorial_snapshot_payload(
             app.input.camera_focus_target = Some((wx, wy));
         }
         facts["boats_in_flight"] = serde_json::json!(boats_in_flight);
+        // Boats sail at one entity; it stays the lesson's target after they land.
+        let boat_target = app.sim.tutorial_observation.boat_target;
+        facts["boat_target_player_id"] = serde_json::json!(boat_target);
+        facts["boat_target_faction_id"] = serde_json::json!(boat_target.and_then(|id| {
+            app.sim
+                .engine
+                .as_ref()
+                .and_then(|engine| engine.campaign_faction_ids.get(&id).cloned())
+        }));
+        // Seconds until the soonest own boat lands, so the hand can say how long the wait is.
+        let boat_eta_seconds = snapshot
+            .fleets
+            .iter()
+            .filter(|fleet| {
+                fleet.unit_type == sow_core::game::UnitType::TransportShip
+                    && fleet.owner_id == my_pid
+            })
+            .filter_map(|fleet| fleet.eta_seconds)
+            .fold(None, |best: Option<f32>, eta| Some(best.map_or(eta, |b| b.min(eta))));
+        facts["boat_eta_seconds"] = serde_json::json!(boat_eta_seconds.map(|eta| eta.ceil() as u32));
         facts["manual_transports"] = serde_json::json!(observation.manual_transports);
         facts["manual_nukes"] = serde_json::json!(observation.manual_nukes);
         facts["has_shore"] = serde_json::json!(observation.has_shore);

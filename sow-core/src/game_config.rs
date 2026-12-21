@@ -182,7 +182,7 @@ pub struct CampaignBoundFaction {
     #[serde(default)]
     pub can_request_alliance: Option<bool>,
     #[serde(default)]
-    pub accepts_alliance_requests: bool,
+    pub answers_requests: bool,
     #[serde(default)]
     pub gold_loot_override: Option<u32>,
 }
@@ -234,9 +234,9 @@ pub struct ScriptedSpawn {
     /// Holds this faction's construction until the player decides its contact response.
     #[serde(default)]
     pub campaign_hold_structures_until_contact: bool,
-    /// Accepts every alliance request from the human without troop, territory or IQ-point checks.
+    /// The campaign answers this faction's alliance and resource requests (a step command, after the delay the step sets); the bot never answers them itself.
     #[serde(default)]
-    pub campaign_accepts_alliance_requests: bool,
+    pub campaign_answers_requests: bool,
     /// Optional player kind override (`None` defaults to `PlayerType::Bot`, `Some(PlayerType::Nation)` spawns a Bot Hero).
     #[serde(default)]
     pub player_type: Option<crate::player::PlayerType>,

@@ -314,10 +314,7 @@ impl SowEngine {
                         ghost_retaliation.is_some_and(|retaliation| retaliation.is_ready_at(tick));
                     let landing_due = tier != profile::AiTier::Tribe
                         && landing_followup_owners.contains(&bot_id);
-                    // A campaign ally answers on a fixed beat, not on its random think rhythm.
-                    let campaign_reply_due = self.campaign_alliance_reply_due(bot_id);
-                    let do_attack =
-                        scheduled_attack || retaliation_due || landing_due || campaign_reply_due;
+                    let do_attack = scheduled_attack || retaliation_due || landing_due;
 
                     let do_structures = !self.campaign_structures_held(bot_id)
                         && if iq >= 100 {

@@ -69,7 +69,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "camera",
             "exchange",
             "unavailable_next",
-            "campaign_accept_alliance_on_enter",
+            "campaign_answer_request",
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
@@ -125,7 +125,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "unlocks",
             "exchange",
             "unavailable_next",
-            "campaign_accept_alliance_on_enter",
+            "campaign_answer_request",
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
@@ -133,6 +133,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "objective",
             "focus",
             "wait_for_camera_settle",
+            "skip_when",
         ],
         guide: [
             "id",
@@ -162,7 +163,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "unlocks",
             "exchange",
             "unavailable_next",
-            "campaign_accept_alliance_on_enter",
+            "campaign_answer_request",
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
@@ -170,6 +171,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "objective",
             "focus",
             "wait_for_camera_settle",
+            "skip_when",
         ],
         branch: ["id", "type", "when", "then", "else", "objective", "focus"],
         end: [
@@ -420,25 +422,19 @@ export function validateSteps(context: CampaignValidationContext) {
             if (!allowMissingFactionReferences && roster && !rosterFactions.has(action && action.faction_id))
                 issue(step, "campaign_attack_on_enter.faction_id", "Choose an existing campaign faction.");
         }
-        if (own(step, "campaign_accept_alliance_on_enter")) {
-            const action = step.campaign_accept_alliance_on_enter;
-            knownFields(action, ["faction_id"], step, "campaign_accept_alliance_on_enter");
+        if (own(step, "campaign_answer_request")) {
+            const action = step.campaign_answer_request;
+            knownFields(action, ["faction_id", "kind", "answer", "after_ms"], step, "campaign_answer_request");
             if (!object(action) || !rosterFactions.has(action.faction_id))
-                issue(
-                    step,
-                    "campaign_accept_alliance_on_enter",
-                    "Choose the faction answering a real alliance request.",
-                );
-            if (
-                !step.trigger ||
-                step.trigger.type !== "alliance" ||
-                step.trigger.target !== (action && action.faction_id)
-            )
-                issue(
-                    step,
-                    "campaign_accept_alliance_on_enter",
-                    "Wait for this faction's confirmed alliance.",
-                );
+                issue(step, "campaign_answer_request", "Choose the faction answering a real request.");
+            else {
+                if (!["alliance", "resource"].includes(action.kind))
+                    issue(step, "campaign_answer_request.kind", "Choose an alliance or a resource request.");
+                if (!["accept", "reject"].includes(action.answer) || (action.kind === "alliance" && action.answer !== "accept"))
+                    issue(step, "campaign_answer_request.answer", "Choose accept (or reject for a resource request).");
+                if (!Number.isSafeInteger(action.after_ms) || action.after_ms < 0 || action.after_ms > 30000)
+                    issue(step, "campaign_answer_request.after_ms", "Set the answer delay from 0 to 30000 ms.");
+            }
         }
         if (own(step, "campaign_offer_alliance_on_enter")) {
             const action = step.campaign_offer_alliance_on_enter;
@@ -896,11 +892,11 @@ export function validateSteps(context: CampaignValidationContext) {
                         "trigger.comparison",
                         "Only total territory objectives can use an at-most comparison.",
                     );
-                if (trigger.targets != null && !["contact", "defeated"].includes(trigger.type))
+                if (trigger.targets != null && !["contact", "defeated", "eliminated"].includes(trigger.type))
                     issue(
                         step,
                         "trigger.targets",
-                        "Only contact and defeat objectives can list multiple factions.",
+                        "Only contact, defeat and elimination objectives can list multiple factions.",
                     );
                 if (trigger.type === "contact") {
                     if (trigger.targets != null) {
@@ -958,11 +954,29 @@ export function validateSteps(context: CampaignValidationContext) {
                     )
                         issue(step, "trigger.target", "Choose an existing faction.");
                 } else if (trigger.type === "eliminated") {
-                    if (trigger.targets != null)
-                        issue(step, "trigger.targets", "Choose one faction to track for elimination.");
-                    if (
+                    if (trigger.targets != null) {
+                        if (
+                            !Array.isArray(trigger.targets) ||
+                            !trigger.targets.length ||
+                            new Set(trigger.targets).size !== trigger.targets.length ||
+                            trigger.targets.some(
+                                (target) =>
+                                    typeof target !== "string" ||
+                                    (!rosterFactions.has(target) && !allowMissingFactionReferences),
+                            )
+                        )
+                            issue(step, "trigger.targets", "Choose one or more distinct existing factions.");
+                        if (
+                            trigger.value != null &&
+                            (!Number.isInteger(trigger.value) ||
+                                trigger.value < 1 ||
+                                trigger.value > trigger.targets.length)
+                        )
+                            issue(step, "trigger.value", "Choose how many of the selected factions must fall.");
+                    } else if (
                         !trigger.target ||
                         (trigger.target !== "player" &&
+                            trigger.target !== "boat_target" &&
                             roster &&
                             !rosterFactions.has(trigger.target) &&
                             !allowMissingFactionReferences)
@@ -1142,7 +1156,7 @@ export function validateSteps(context: CampaignValidationContext) {
                         ["attack", "contact", "alliance", "alliance_broken", "resource_request_resolved", "defeated", "fleet"].includes(trigger.type) &&
                         !expandsToContact &&
                         !launchesFromMenu &&
-                        !step.campaign_accept_alliance_on_enter &&
+                        !step.campaign_answer_request &&
                         // An already-sealed alliance beat watches the camera/emote; there is nothing to tap.
                         !(trigger.type === "alliance" && step.id.endsWith("_sealed")) &&
                         // The faction asks; the hand points at its request card.

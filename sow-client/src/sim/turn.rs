@@ -293,6 +293,13 @@ impl TutorialObservation {
                 .or_default();
             *count = count.saturating_add(1);
             if fleet.unit_type == sow_core::game::UnitType::TransportShip
+                && fleet.target_owner != 0
+                && fleet.target_owner != my_id
+            {
+                // The crossing lesson keeps pointing at whoever the boats sail at.
+                self.boat_target = Some(fleet.target_owner);
+            }
+            if fleet.unit_type == sow_core::game::UnitType::TransportShip
                 && let Some(target) = engine.state.player(fleet.target_owner)
                 && let Some(faction_id) = engine.campaign_faction_ids.get(&target.id)
             {

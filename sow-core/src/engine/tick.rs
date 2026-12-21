@@ -1416,7 +1416,7 @@ mod tests {
             campaign_can_attack_player: Some(false),
             campaign_assault_force: false,
             campaign_hold_structures_until_contact: false,
-            campaign_accepts_alliance_requests: false,
+            campaign_answers_requests: false,
             player_type: None,
             campaign_troop_loot_bonus: Some(900),
             prebuilt_buildings: vec![(crate::game::BuildingKind::MilitaryCamp, 1)],

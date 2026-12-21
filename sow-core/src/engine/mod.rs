@@ -704,8 +704,8 @@ pub struct SowEngine {
     pub campaign_contact_resolved: std::collections::HashSet<PlayerId>,
     /// Campaign factions that build nothing until their contact response is decided.
     pub campaign_structure_hold_ids: std::collections::HashSet<PlayerId>,
-    /// Campaign factions that accept every alliance request from the human (scripted, no AI thresholds).
-    pub campaign_accepts_alliance_requests_ids: std::collections::HashSet<PlayerId>,
+    /// Campaign factions whose alliance and resource requests are answered by a campaign step command, never by the bot.
+    pub campaign_answers_requests_ids: std::collections::HashSet<PlayerId>,
     /// Next campaign-support send tick for each eligible ally.
     pub campaign_support_next_tick: std::collections::HashMap<PlayerId, u64>,
     /// Campaign factions that stop all AI actions and support for the rest of the match.
@@ -1598,7 +1598,7 @@ impl SowEngine {
             campaign_can_request_alliance: std::collections::HashMap::new(),
             campaign_contact_resolved: std::collections::HashSet::new(),
             campaign_structure_hold_ids: std::collections::HashSet::new(),
-            campaign_accepts_alliance_requests_ids: std::collections::HashSet::new(),
+            campaign_answers_requests_ids: std::collections::HashSet::new(),
             campaign_support_next_tick: std::collections::HashMap::new(),
             campaign_halted_ids: std::collections::HashSet::new(),
             campaign_pre_defeat_targets: std::collections::HashSet::new(),

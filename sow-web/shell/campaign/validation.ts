@@ -209,7 +209,7 @@ export function validate(
         if (!expectedDeploymentPractice && settings.deployment_practice != null)
             issue(null, "settings.deployment_practice", "Only deployment practice episodes use this setting.");
     }
-    const factions = new Set<string>(["player"]),
+    const factions = new Set<string>(["player", "boat_target"]),
         factionNames = new Set<string>(),
         rosterFactions = new Set<string>();
     if (roster) {
@@ -326,13 +326,13 @@ export function validate(
                     "Choose whether this faction waits for your decision before building.",
                 );
             if (
-                faction.accepts_alliance_requests != null &&
-                typeof faction.accepts_alliance_requests !== "boolean"
+                faction.answers_requests != null &&
+                typeof faction.answers_requests !== "boolean"
             )
                 issue(
                     null,
-                    "roster.factions.accepts_alliance_requests",
-                    "Choose whether this faction always accepts alliance requests.",
+                    "roster.factions.answers_requests",
+                    "Choose whether the campaign answers this faction's requests instead of the bot.",
                 );
             if (
                 faction.color != null &&
@@ -457,7 +457,7 @@ export function validate(
                         "team",
                         "can_attack_player",
                         "can_request_alliance",
-                        "accepts_alliance_requests",
+                        "answers_requests",
                         "gold_loot_override",
                     ],
                     null,
@@ -469,7 +469,7 @@ export function validate(
                     issue(null, "settings.bound_factions.relation", "Bind a neutral or enemy opponent.");
                 if (role.player_type != null && !["Nation", "Bot"].includes(role.player_type))
                     issue(null, "settings.bound_factions.player_type", "Bind a Nation or a Bot.");
-                ["can_attack_player", "can_request_alliance", "accepts_alliance_requests"].forEach(
+                ["can_attack_player", "can_request_alliance", "answers_requests"].forEach(
                     (field) => {
                         if (role[field] != null && typeof role[field] !== "boolean")
                             issue(null, "settings.bound_factions." + field, field + " must be true or false.");
