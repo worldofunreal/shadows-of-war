@@ -75,6 +75,7 @@ interface TutorialGuideDependencies {
     hasText(key: string): boolean;
     stepTextKey(step: CampaignStep, suffix: string): string;
     zoomMode(): "pinch" | "trackpad" | "wheel";
+    scheduleWake?(stepId: string, delayMs: number): void;
 }
 
 // Markers that name whoever the game picks, not a campaign faction.
@@ -84,10 +85,13 @@ const PICKED_PLAYER_FACTS: Record<string, string> = {
 };
 
 export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
-    const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode } =
+    const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode, scheduleWake } =
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
+    const CITY_MOVE_SETTLE_MS = 300;
     let cityPreviewOrigin: { x: number; y: number } | null = null;
+    let cityPreviewLastPos: { x: number; y: number } | null = null;
+    let cityPreviewMovedAt = 0;
     let cityPreviewStage: "drag" | "nudge" | "confirm" = "drag";
     let cityPreviewNudgeClicked = false;
     let cityPreviewListenerAttached = false;
@@ -100,6 +104,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const target = event.target as Element | null;
                 if (target?.closest?.("#sow-hud-placement-overlay [data-placement-nudge]")) {
                     cityPreviewNudgeClicked = true;
+                    cityPreviewMovedAt = Date.now();
                 }
             },
             true,
@@ -107,6 +112,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     };
     const resetCityPreviewState = () => {
         cityPreviewOrigin = null;
+        cityPreviewLastPos = null;
+        cityPreviewMovedAt = 0;
         cityPreviewStage = "drag";
         cityPreviewNudgeClicked = false;
     };
@@ -277,26 +284,37 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     ensureCityNudgeListener();
                     const ax = Number(placement.anchor_x);
                     const ay = Number(placement.anchor_y);
+                    const now = Date.now();
+                    const validPos = Number.isFinite(ax) && Number.isFinite(ay);
+                    if (validPos) {
+                        if (!cityPreviewOrigin) {
+                            cityPreviewOrigin = { x: ax, y: ay };
+                            cityPreviewLastPos = { x: ax, y: ay };
+                        } else if (!cityPreviewLastPos || ax !== cityPreviewLastPos.x || ay !== cityPreviewLastPos.y) {
+                            cityPreviewLastPos = { x: ax, y: ay };
+                            cityPreviewMovedAt = now;
+                        }
+                    }
                     const moved =
-                        Number.isFinite(ax) &&
-                        Number.isFinite(ay) &&
+                        validPos &&
                         cityPreviewOrigin !== null &&
                         (ax !== cityPreviewOrigin.x || ay !== cityPreviewOrigin.y);
-                    if (Number.isFinite(ax) && Number.isFinite(ay) && !cityPreviewOrigin) {
-                        cityPreviewOrigin = { x: ax, y: ay };
-                    }
-                    if (cityPreviewStage === "drag") {
-                        if (cityPreviewNudgeClicked) {
-                            cityPreviewStage = "confirm";
-                            cityPreviewNudgeClicked = false;
-                        } else if (moved) {
-                            cityPreviewStage = "nudge";
-                            cityPreviewOrigin = { x: ax, y: ay };
-                        }
-                    } else if (cityPreviewStage === "nudge") {
-                        if (cityPreviewNudgeClicked || moved) {
-                            cityPreviewStage = "confirm";
-                            cityPreviewNudgeClicked = false;
+                    const pendingMove = cityPreviewNudgeClicked || moved;
+                    if (cityPreviewStage === "drag" || cityPreviewStage === "nudge") {
+                        if (pendingMove) {
+                            const elapsed = cityPreviewMovedAt > 0 ? now - cityPreviewMovedAt : 0;
+                            if (elapsed >= CITY_MOVE_SETTLE_MS) {
+                                if (cityPreviewStage === "drag" && !cityPreviewNudgeClicked) {
+                                    cityPreviewStage = "nudge";
+                                    cityPreviewOrigin = { x: ax, y: ay };
+                                } else {
+                                    cityPreviewStage = "confirm";
+                                }
+                                cityPreviewNudgeClicked = false;
+                                cityPreviewMovedAt = 0;
+                            } else {
+                                scheduleWake?.(step.id, CITY_MOVE_SETTLE_MS - elapsed + 16);
+                            }
                         }
                     }
                     if (cityPreviewStage === "drag") {

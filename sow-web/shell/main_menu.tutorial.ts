@@ -407,6 +407,7 @@ interface TutorialRuntime {
         hasText,
         stepTextKey,
         zoomMode: browserZoomInputMode,
+        scheduleWake: scheduleCampaignWake,
     });
 
     function clearStepRevealTimer() {

@@ -639,8 +639,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_conquer_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_conquer_hint",
       "trigger": {
-        "type": "territory",
-        "scope": "step",
+        "type": "eliminated",
+        "scope": "total",
+        "target": "tribe",
         "value": 1
       },
       "show_progress": false,
@@ -687,8 +688,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
-        "type": "territory",
-        "scope": "step",
+        "type": "eliminated",
+        "scope": "total",
+        "target": "tribe",
         "value": 1
       },
       "show_progress": false,
@@ -717,8 +719,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
-        "type": "territory",
-        "scope": "step",
+        "type": "eliminated",
+        "scope": "total",
+        "target": "tribe_2",
         "value": 1
       },
       "show_progress": false,
@@ -747,8 +750,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
-        "type": "territory",
-        "scope": "step",
+        "type": "eliminated",
+        "scope": "total",
+        "target": "tribe_3",
         "value": 1
       },
       "show_progress": false,
