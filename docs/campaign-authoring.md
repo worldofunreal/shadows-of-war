@@ -38,7 +38,7 @@ Manual lessons keep the Council disabled and give credit for confirmed actions, 
 
 ## Hero reactions
 
-Tutorial map heroes (Ghost or Nation, never Tribes) answer the player with the normal game's emotes, only when `config.tutorial` is on. `ai_emote_tutorial_react` in `sow-core/src/intent/nation/emote_personality.rs` sends each beat once per player and hero, privately, with no dice roll: first border contact and an alliance request send Greet, the player's attack sends Threat, an attack that has taken a tenth of the hero's peak land sends Help (the sad face), and a sealed alliance sends Celebrate. `TutorialBeat` in `sow-core/src/engine/mod.rs` lists the beats; a new one needs a case there and a call at the event.
+Tutorial map heroes (Ghost or Nation, never Tribes) answer the player with the normal game's emotes, only when `config.tutorial` is on. `ai_emote_tutorial_react` in `sow-core/src/intent/nation/emote_personality.rs` sends each beat once per player and hero, publicly (every viewer sees the bubble), with no dice roll: first border contact and an alliance request send Greet, the player's attack sends Threat, an attack that has taken a tenth of the hero's peak land sends Help (the sad face), and a sealed alliance sends Celebrate. `TutorialBeat` in `sow-core/src/engine/mod.rs` lists the beats; a new one needs a case there and a call at the event.
 
 ## Tutorial camera
 

@@ -1841,20 +1841,14 @@ impl SowEngine {
         let tick = self.current_tick_u32();
         let mut expired = Vec::new();
         let tutorial = self.state.config.tutorial;
-        let human_targets: Vec<PlayerId> = if tutorial {
-            self.state
-                .players
-                .iter()
-                .filter(|p| p.is_live_human())
-                .map(|p| p.id)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let players = &self.state.players;
         self.alliances_proposed.retain(|p| {
             // Tutorial: an offer to the player waits in the inbox until it is answered.
             let alive = tick.saturating_sub(p.created_tick) <= ALLIANCE_REQUEST_TTL_TICKS
-                || human_targets.contains(&p.target);
+                || (tutorial
+                    && players
+                        .iter()
+                        .any(|player| player.id == p.target && player.is_live_human()));
             if !alive {
                 expired.push(*p);
             }

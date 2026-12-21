@@ -432,7 +432,6 @@ impl SowEngine {
 
     fn auto_emote_tile_capture_reactions(&mut self) {
         let mut helping_players = std::collections::BTreeSet::new();
-        let mut threatening_players = std::collections::BTreeMap::new();
         for event in &self.state.events {
             let Some(capture) = event.tile_capture_summary() else {
                 continue;
@@ -454,29 +453,14 @@ impl SowEngine {
             {
                 helping_players.insert(previous_owner);
             }
-            if new_owner != 0
-                && self
-                    .state
-                    .player(new_owner)
-                    .is_some_and(|player| player.is_live_human())
-            {
-                threatening_players
-                    .entry(new_owner)
-                    .or_insert(previous_owner);
-            }
         }
 
-        for (&attacker, &defender) in &threatening_players {
-            if !helping_players.contains(&attacker) {
-                self.automatic_human_emote(
-                    attacker,
-                    crate::emote::EmoteKind::Threat,
-                    Some(defender),
-                );
-            }
-        }
         for defender in helping_players {
-            self.automatic_human_emote(defender, crate::emote::EmoteKind::Help, None);
+            self.trigger_auto_emote(
+                defender,
+                crate::emote::AutoEmoteEvent::TerritoryLost,
+                None,
+            );
         }
     }
 

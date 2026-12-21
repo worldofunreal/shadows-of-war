@@ -9,12 +9,13 @@ use crate::player::PlayerType;
 use crate::protocol::{GameplayIntent, StampedIntent};
 
 impl SowEngine {
-    pub(crate) fn automatic_human_emote(
+    pub(crate) fn trigger_auto_emote(
         &mut self,
         player_id: u16,
-        kind: crate::emote::EmoteKind,
+        event: crate::emote::AutoEmoteEvent,
         directed_to: Option<u16>,
     ) -> bool {
+        let kind = crate::emote::auto_emote_rule(event).emote;
         if kind == crate::emote::EmoteKind::Help && !self.can_trigger_help_call(player_id) {
             return false;
         }
@@ -23,9 +24,9 @@ impl SowEngine {
         let tick_rate_ms = self.state.config.tick_rate_ms;
         let seed = self.state.seed;
         let emitted = self.state.player_mut(player_id).is_some_and(|player| {
-            crate::emote::express_automatic_human(
+            crate::emote::express_auto_rule(
                 player,
-                kind,
+                event,
                 directed_to,
                 &phase,
                 tick,
@@ -44,8 +45,8 @@ impl SowEngine {
     }
 
     fn celebrate_human_alliance(&mut self, a: u16, b: u16) {
-        self.automatic_human_emote(a, crate::emote::EmoteKind::Celebrate, Some(b));
-        self.automatic_human_emote(b, crate::emote::EmoteKind::Celebrate, Some(a));
+        self.trigger_auto_emote(a, crate::emote::AutoEmoteEvent::AllianceFormed, Some(b));
+        self.trigger_auto_emote(b, crate::emote::AutoEmoteEvent::AllianceFormed, Some(a));
     }
 
     fn alliance_request_allowed(&self, proposer: u16, target: u16) -> bool {
@@ -901,6 +902,14 @@ impl SowEngine {
                         self.apply_attack_intent(stamped.player_id, attack, intent_index);
                     if let Some(out) = committed_troops {
                         *out = committed;
+                    }
+                    // Unit-bark style: Threat fires only when the player clicks/taps to attack an opponent.
+                    if committed > 0.0 && owner != 0 {
+                        self.trigger_auto_emote(
+                            stamped.player_id,
+                            crate::emote::AutoEmoteEvent::AttackOrdered,
+                            Some(owner),
+                        );
                     }
                     // Tutorial: the attacked hero answers with a Threat (once per pair).
                     self.ai_emote_tutorial_react(

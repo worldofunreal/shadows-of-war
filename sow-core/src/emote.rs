@@ -116,6 +116,64 @@ impl EmoteKind {
 }
 
 /// Per-player, serialized emote cooldown and independent shuffled line cycles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum AutoEmoteEvent {
+    /// Player clicked/tapped to attack another player or tribe (not wilderness).
+    AttackOrdered = 0,
+    /// Player lost territory tiles to a non-allied enemy.
+    TerritoryLost = 1,
+    /// Two players formed an alliance.
+    AllianceFormed = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoEmoteRule {
+    pub event: AutoEmoteEvent,
+    pub emote: EmoteKind,
+    /// Higher priority may replace a lower-priority active automatic emote.
+    pub priority: u8,
+    /// Minimum seconds before the same event can re-trigger for this player.
+    pub cooldown_secs: f32,
+    /// Whether the emote records `directed_to`.
+    pub directed: bool,
+    /// If true (unit-bark style), repeated clicks rotate hero lines and escalate to annoyed lines.
+    pub escalates_on_repeat: bool,
+}
+
+pub const AUTO_EMOTE_RULES: [AutoEmoteRule; 3] = [
+    AutoEmoteRule {
+        event: AutoEmoteEvent::AttackOrdered,
+        emote: EmoteKind::Threat,
+        priority: 2,
+        cooldown_secs: 0.9,
+        directed: true,
+        escalates_on_repeat: true,
+    },
+    AutoEmoteRule {
+        event: AutoEmoteEvent::TerritoryLost,
+        emote: EmoteKind::Help,
+        priority: 3,
+        cooldown_secs: 6.0,
+        directed: false,
+        escalates_on_repeat: false,
+    },
+    AutoEmoteRule {
+        event: AutoEmoteEvent::AllianceFormed,
+        emote: EmoteKind::Celebrate,
+        priority: 4,
+        cooldown_secs: 1.0,
+        directed: true,
+        escalates_on_repeat: false,
+    },
+];
+
+pub const fn auto_emote_rule(event: AutoEmoteEvent) -> &'static AutoEmoteRule {
+    &AUTO_EMOTE_RULES[event as usize]
+}
+
+const AUTO_EMOTE_BURST_WINDOW_SECS: f32 = 6.0;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EmotePlayerState {
@@ -124,6 +182,9 @@ pub struct EmotePlayerState {
     variant_order: [[u8; EMOTE_VARIANT_COUNT]; 4],
     variant_cursor: [u8; 4],
     variant_cycle: [u32; 4],
+    auto_last_tick: [u64; 3],
+    auto_priority: u8,
+    auto_burst_count: u8,
 }
 
 impl Default for EmotePlayerState {
@@ -134,6 +195,9 @@ impl Default for EmotePlayerState {
             variant_order: [[0, 1, 2]; 4],
             variant_cursor: [EMOTE_VARIANT_COUNT as u8; 4],
             variant_cycle: [0; 4],
+            auto_last_tick: [0; 3],
+            auto_priority: 0,
+            auto_burst_count: 0,
         }
     }
 }
@@ -191,7 +255,7 @@ pub struct ActiveEmote {
     /// Broadcast AI personality emotes: every viewer of the nameplate sees them.
     #[serde(default)]
     pub public: bool,
-    /// Directed AI emotes are private notices for one live human (`None` = broadcast).
+    /// Who the emote answers (`None` = nobody in particular). Never limits who sees it.
     #[serde(default)]
     pub directed_to: Option<u16>,
     pub started_tick: u64,
@@ -293,6 +357,74 @@ pub fn express_human(
     };
     let cooldown_ticks = (f64::from(seconds) * 1000.0 / tick_rate_ms).ceil().max(1.0) as u64;
     player.emote_state.cooldown_until_tick = tick.saturating_add(cooldown_ticks);
+    player.emote_state.auto_priority = 0;
+    true
+}
+
+/// Evaluates the centralized auto-emote rule table for a human player event.
+/// Preserves pinned/scripted campaign lines and manual emotes, rotates the hero's
+/// three unique variants, and escalates to annoyed lines on rapid repeated orders.
+pub fn express_auto_rule(
+    player: &mut crate::player::Player,
+    event: AutoEmoteEvent,
+    directed_to: Option<u16>,
+    phase: &crate::game::GamePhase,
+    tick: u64,
+    tick_rate_ms: f32,
+    seed: u64,
+) -> bool {
+    if !can_express(player, phase) {
+        return false;
+    }
+    let rule = auto_emote_rule(event);
+    let idx = event as usize;
+    let tick_ms = if tick_rate_ms.is_finite() && tick_rate_ms > 0.0 {
+        tick_rate_ms
+    } else {
+        100.0
+    };
+    let last_tick = player.emote_state.auto_last_tick[idx];
+    let elapsed_secs = tick.saturating_sub(last_tick) as f32 * tick_ms / 1000.0;
+    if last_tick > 0 && elapsed_secs < rule.cooldown_secs {
+        return false;
+    }
+    if let Some(active) = player.active_emote {
+        if active.pinned || active.scripted {
+            return false;
+        }
+        if !active.expired(tick, tick_ms) {
+            let current_priority = player.emote_state.auto_priority;
+            if current_priority == 0 || rule.priority < current_priority {
+                return false;
+            }
+            if rule.priority == current_priority && !rule.escalates_on_repeat {
+                return false;
+            }
+        }
+    }
+    let annoyed_variant = if rule.escalates_on_repeat {
+        if last_tick > 0 && elapsed_secs <= AUTO_EMOTE_BURST_WINDOW_SECS {
+            player.emote_state.auto_burst_count =
+                (player.emote_state.auto_burst_count + 1) % EMOTE_CYCLE_SIZE;
+        } else {
+            player.emote_state.auto_burst_count = 0;
+        }
+        player
+            .emote_state
+            .auto_burst_count
+            .checked_sub(EMOTE_VARIANT_COUNT as u8)
+            .filter(|variant| *variant < EMOTE_VARIANT_COUNT as u8)
+    } else {
+        None
+    };
+    let variant_seed = seed ^ u64::from(player.id).rotate_left(32) ^ tick ^ player.emote_event_id;
+    express_with_seed(player, Some(rule.emote), false, false, tick, variant_seed);
+    if let Some(active) = player.active_emote.as_mut() {
+        active.directed_to = if rule.directed { directed_to } else { None };
+        active.annoyed_variant = annoyed_variant;
+    }
+    player.emote_state.auto_last_tick[idx] = tick;
+    player.emote_state.auto_priority = rule.priority;
     true
 }
 
@@ -358,9 +490,10 @@ pub fn express_ai(
     }
 }
 
-/// Starts a directed personality emote for an AI-controlled player: a private notice
-/// for `target` instead of a public bubble. The caller must verify `target` is a live
-/// human (this function only sees the sender); interpersonal AI emotes never target bots.
+/// Starts a personality emote for an AI-controlled player aimed at `target`. It is as public
+/// as any AI emote: `directed_to` only records who it answers, never who may see it. The
+/// caller must verify `target` is a live human (this function only sees the sender);
+/// interpersonal AI emotes never target bots.
 pub fn express_ai_directed(
     player: &mut crate::player::Player,
     kind: EmoteKind,
@@ -374,15 +507,15 @@ pub fn express_ai_directed(
     }
     express_with_seed(player, Some(kind), false, false, tick, seed);
     if let Some(emote) = player.active_emote.as_mut() {
-        emote.public = false;
+        emote.public = true;
         emote.directed_to = Some(target);
     }
 }
 
 /// The same audience is used by map bubbles and HUD notices; camera visibility is separate.
 /// Whether `viewer` sees `sender`'s emote: scripted campaign lines and broadcast AI emotes
-/// are for everyone, directed AI emotes for their target and sender, human player emotes
-/// for allies and team.
+/// and every AI emote (aimed at someone or not) are for everyone, human player emotes for
+/// allies and team (and for whoever they are aimed at).
 pub fn is_visible(
     players: &[crate::protocol::PlayerSnapshot],
     sender: &crate::protocol::PlayerSnapshot,

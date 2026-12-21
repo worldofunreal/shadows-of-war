@@ -3,8 +3,8 @@
 //! Maps the openfrontio `NationEmojiBehavior` feel onto SoW's four emotes: periodic
 //! probabilistic checks plus hooks on the bot's own actions, reactions to player
 //! actions (alliance proposals, donations, insults) and reciprocity to fresh human
-//! emotes. Interpersonal emotes are always bot→human and private (directed notices
-//! only the recipient sees); broadcasts are reserved for the bot's own moments
+//! emotes. Interpersonal emotes are always bot→human (aimed at one human, public like
+//! every AI emote); unaimed ones are the bot's own moments
 //! (brag, victory, idle, overwhelmed). Every roll is seeded from
 //! `engine.seed + bot_id + tick` (replay-safe) and both anti-spam cooldowns live in
 //! the serialized engine state, never in per-think scratch. Emotes only: no relation,
@@ -83,8 +83,8 @@ impl SowEngine {
     }
 
     /// Starts one personality emote and marks both anti-spam layers, without checking
-    /// any cooldown (the caller gates). `directed_to = Some(human)` sends a private
-    /// notice via `express_ai_directed`; `None` broadcasts via `express_ai`.
+    /// any cooldown (the caller gates). `directed_to = Some(human)` aims the emote at that
+    /// human via `express_ai_directed`; `None` has no addressee (`express_ai`). Both are public.
     fn ai_emote_start(&mut self, bot_id: u16, kind: EmoteKind, directed_to: Option<u16>) -> bool {
         if let Some(target) = directed_to
             && !self
@@ -125,8 +125,8 @@ impl SowEngine {
         self.ai_emote_emit_inner(bot_id, kind, None, soft_gate)
     }
 
-    /// Emits one directed personality emote: a private notice only the live-human
-    /// target sees (plus the sender). Same anti-spam layers as the broadcast path.
+    /// Emits one personality emote aimed at a live human. Public like any AI emote.
+    /// Same anti-spam layers as the broadcast path.
     pub(crate) fn ai_emote_emit_directed(
         &mut self,
         bot_id: u16,
@@ -271,7 +271,7 @@ impl SowEngine {
             return;
         }
 
-        // Mock a human traitor — only the most hostile bot, no pile-on. Private notice.
+        // Mock a human traitor — only the most hostile bot, no pile-on. Aimed at that human.
         if !active_human_traitors.is_empty()
             && emote_roll_one_in(
                 self.state.seed,
@@ -287,7 +287,7 @@ impl SowEngine {
             return;
         }
 
-        // Early-game greeting to a nearby human. Private notice.
+        // Early-game greeting to a nearby human. Aimed at that human.
         if self.playing_ticks <= cfg.early_greet_ticks
             && emote_roll_one_in(self.state.seed, bot_id, tick, SALT_GREET, cfg.greet_chance)
             && let Some(neighbor_id) = self.ai_emote_nearby_human(bot_id)
@@ -296,7 +296,7 @@ impl SowEngine {
             return;
         }
 
-        // Charm a human ally. Private notice.
+        // Charm a human ally. Aimed at that human.
         if emote_roll_one_in(self.state.seed, bot_id, tick, SALT_CHARM, cfg.charm_chance)
             && let Some(ally_id) = self.ai_emote_human_ally(bot_id)
             && self.ai_emote_emit_directed(bot_id, EmoteKind::Greet, ally_id, true)
@@ -316,8 +316,8 @@ impl SowEngine {
         }
     }
 
-    /// Answers a fresh emote from a nearby or allied live human with a private notice
-    /// back to that human: Threat→Threat, Greet→Greet, Celebrate→Celebrate, Help→Greet.
+    /// Answers a fresh emote from a nearby or allied live human aimed
+    /// back at that human: Threat→Threat, Greet→Greet, Celebrate→Celebrate, Help→Greet.
     /// Emote only, no relation changes. The freshness window (< hard window) guarantees
     /// one answer per human emote event.
     fn ai_emote_reciprocity(
@@ -451,8 +451,8 @@ impl SowEngine {
     }
 
     /// Action hooks at the single decision-apply choke point of `execute_ai_think`:
-    /// attacking a live human Threatens them privately (unprovoked more often than
-    /// retaliation); betraying a human ally Threatens them privately, otherwise the
+    /// attacking a live human Threatens them (unprovoked more often than
+    /// retaliation); betraying a human ally Threatens them, otherwise the
     /// bot's own betrayal moment broadcasts. Alliance formation Greets from
     /// `form_campaign_alliance`.
     pub(crate) fn ai_emote_on_action(&mut self, bot_id: u16, intent: &GameplayIntent) {
@@ -519,7 +519,7 @@ impl SowEngine {
     }
 
     /// Tutorial-only: a map hero (Ghost/Nation, never Tribes) answers the player once per
-    /// `beat` with the emote that fits it, privately to that player. Same emote, text and
+    /// `beat` with the emote that fits it, aimed at that player. Same emote, text and
     /// avatar face as the normal game; no roll, so every lesson action gets its reaction.
     /// Returns whether the beat is settled.
     pub(crate) fn ai_emote_tutorial_react(
@@ -595,7 +595,7 @@ impl SowEngine {
     }
 
     /// Greet on a freshly formed alliance (canonical formation point, both directions):
-    /// a private handshake notice to the live-human party. Bot↔bot alliances stay silent.
+    /// a public Greet aimed at the live-human party. Bot↔bot alliances stay silent.
     /// In tutorial matches, map heroes celebrate (`EmoteKind::Celebrate`) without being
     /// gated by prior greeting cooldowns.
     pub(crate) fn ai_emote_alliance_formed(&mut self, a: u16, b: u16) {
@@ -620,7 +620,7 @@ impl SowEngine {
     }
 
     /// R3: react to a live human's alliance proposal at the bot's accept/reject decision
-    /// point, privately to the proposer. Rejection (traitor or too weak relative to us)
+    /// point, aimed at the proposer. Rejection (traitor or too weak relative to us)
     /// mocks with a Threat; accepting a proposer who is attacking us or dwarfs us cries
     /// Help. Friendly acceptance Greets at formation (`ai_emote_alliance_formed`).
     /// Emote only: no relation, diplomacy or balance side effects.
@@ -680,7 +680,7 @@ impl SowEngine {
         }
     }
 
-    /// R3: thank (or mock) a live human's donation/assist, privately to the giver.
+    /// R3: thank (or mock) a live human's donation/assist, aimed at the giver.
     /// Generous aid Celebrates, ordinary aid Greets, a laughable amount Threatens.
     /// Emote only: no relation, diplomacy or balance side effects.
     pub(crate) fn ai_emote_on_human_aid(
@@ -777,7 +777,7 @@ impl SowEngine {
             } else if winner_is_human {
                 let congratulate = team_game || largest.is_some_and(|(id, _)| id == bot_id);
                 if congratulate {
-                    // Interpersonal congratulations → private notice to the human winner.
+                    // Interpersonal congratulations → aimed at the human winner.
                     self.ai_emote_start(bot_id, EmoteKind::Celebrate, Some(winner_id));
                 }
             }

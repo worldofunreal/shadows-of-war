@@ -1858,6 +1858,7 @@ pub(super) fn render_nameplates(
     zoom_scaled: f32,
     now: Instant,
     my_id: u16,
+    deploy_progress: f32,
     leaderboard_top_three: [Option<u16>; 3],
     tutorial_target_player: Option<u16>,
     tutorial_active: bool,
@@ -1986,6 +1987,10 @@ pub(super) fn render_nameplates(
             continue;
         }
         let is_me = player.id == my_id;
+        // Keep sampling the home and metrics, but omit the whole plan (including emotes).
+        if is_me && deploy_progress <= 0.0 {
+            continue;
+        }
         let has_human_priority =
             matches!(player.player_type, PlayerType::Human | PlayerType::Nation)
                 || system.campaign_emotes.contains_key(&player.id);
@@ -1995,12 +2000,16 @@ pub(super) fn render_nameplates(
         };
         let center_world = state.to_center;
         let land_bounds = state.land_bounds;
-        let center = ScreenPoint(world_to_screen(
+        let mut center = ScreenPoint(world_to_screen(
             center_world.0[0],
             center_world.0[1],
             input,
             sf,
         ));
+        if is_me && deploy_progress < 1.0 {
+            let lift = spring_overshoot(deploy_progress) * (1.0 - deploy_progress) + deploy_progress;
+            center.0[1] += 9.0 * (1.0 - lift);
+        }
         let [x0, y0, x1, y1] = land_bounds.0;
         let y_bounds = input
             .tabletop
@@ -2315,6 +2324,7 @@ pub(super) fn render_nameplates(
         {
             tutorial_target_hit_bounds = plan.tutorial_hit_bounds.map(|bounds| (player.id, bounds));
         }
+        let plate_start = text.instance_count();
         match plan.presentation {
             NameplatePresentation::Full => {
                 let mut full = plan
@@ -2398,6 +2408,9 @@ pub(super) fn render_nameplates(
             NameplatePresentation::Compact => paint_lod_marker(text, plan.marker, sf),
             NameplatePresentation::Hidden => {}
         }
+        if player.id == my_id && deploy_progress < 1.0 {
+            text.fade_nameplate_since(plate_start, smoothstep(deploy_progress * 1.6));
+        }
     }
     system.tutorial_target_hit_bounds = tutorial_target_hit_bounds;
 }
@@ -2431,12 +2444,6 @@ pub(super) fn render_emote_bubbles(
                 || plan.has_human_priority
                 || is_campaign;
             if !allow_macro || !sow_core::emote::is_visible(&snapshot.players, player, my_id) {
-                return None;
-            }
-            if player
-                .active_emote
-                .is_some_and(|e| e.directed_to.is_some() && !e.public && !e.scripted)
-            {
                 return None;
             }
             let emote = system.emote_visuals.get(&player.id)?;
