@@ -307,6 +307,18 @@ export class AudioEngine implements SowAudioPublicApi {
         this.applyBusGains();
     }
 
+    /** True when the master bus is muted (user setting, hidden tab, or portal mute). */
+    isMuted(): boolean {
+        return this.effectiveMasterGain() <= 0.001;
+    }
+
+    /** Shared audio context and SFX bus for lazy-loaded hero voice clips. */
+    getVoiceBus(): { ctx: AudioContext; destination: AudioNode } | null {
+        const ctx = this.ensureContext();
+        if (!ctx || !this.sfxBus) return null;
+        return { ctx, destination: this.sfxBus };
+    }
+
     syncSettings(settings: AudioSettingsSnapshot | null | undefined): void {
         if (!settings) return;
         if (typeof settings.haptics === "boolean") {

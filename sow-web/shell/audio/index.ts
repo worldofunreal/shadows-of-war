@@ -48,6 +48,12 @@ export {
     type SowAudioPublicApi,
 } from "./types.ts";
 
+export {
+    heroVoices,
+    type HeroVoiceEmote,
+    type HeroVoiceManifest,
+    type PlayVoiceOptions,
+} from "./voices.ts";
 export { audioEngine, AudioEngine, VoiceBudgetGate } from "./engine.ts";
 export { hapticsSupported } from "./haptics.ts";
 export {

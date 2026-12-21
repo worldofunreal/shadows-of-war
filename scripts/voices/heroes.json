@@ -1,0 +1,554 @@
+{
+  "_meta": {
+    "model_id": "eleven_v4",
+    "codec": "opus",
+    "bitrate": "24k",
+    "channels": 1,
+    "loudness_lufs": -16,
+    "default_voice_settings": {
+      "stability": 0.28,
+      "similarity_boost": 0.78,
+      "style": 0.85,
+      "use_speaker_boost": true
+    },
+    "note": "Replace REPLACE_WITH_VOICE_ID with curated game/character voice IDs from ElevenLabs Voice Design or Voice Library. Disabled heroes in assets/geo_entities.json are skipped automatically by generate.py."
+  },
+  "archetypes": {
+    "commander_male": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Adult male military commander, resonant baritone, firm articulation",
+      "lines": {
+        "select": "[confident, warm] Ready for command. Lead the way!",
+        "greet": [
+          "[warmly, confident] Well met, strategist.",
+          "[chuckles softly] A worthy rival approaches.",
+          "[calm, respectful] May the boldest plan win."
+        ],
+        "threat": [
+          "[low, threatening] Stand down... or break.",
+          "[shouting fiercely] Forward! Crush their line!",
+          "[sarcastic] [chuckles] You dare challenge me?"
+        ],
+        "celebrate": [
+          "[laughs triumphantly] Glorious victory!",
+          "[proud, booming] History remembers this day!",
+          "[excited] That's how empires are forged!"
+        ],
+        "help": [
+          "[urgent, breathless] Reinforcements! Now!",
+          "[groans] [tense] They're breaking through!",
+          "[shouting] Hold the flank! Back me up!"
+        ],
+        "annoyed": [
+          "[heavy sigh] Yes, I heard you the first time.",
+          "[irritated] Stop tapping and let me fight!",
+          "[sarcastic] [chuckles] Oh, brilliant. Click again."
+        ],
+        "death": "[gasps] [deathrattle] No... the line... has fallen..."
+      }
+    },
+    "commander_female": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Adult female commander, clear projection, fierce poise",
+      "lines": {
+        "select": "[confident, inspiring] Stand with me—we take this map!",
+        "greet": [
+          "[warmly] Greetings, commander.",
+          "[confident] Shall we make history?",
+          "[chuckles softly] Good to see a sharp mind."
+        ],
+        "threat": [
+          "[low, fierce] Cross that border and regret it.",
+          "[shouting fiercely] Strike now! No mercy!",
+          "[cold, defiant] You picked the wrong fight."
+        ],
+        "celebrate": [
+          "[laughs triumphantly] Ha! Flawless!",
+          "[proud, warm] Victory belongs to us!",
+          "[excited] Nobody stops our march!"
+        ],
+        "help": [
+          "[urgent] I need support on this front!",
+          "[breathless] Heavy pressure—hold fast!",
+          "[shouting] Allies, to my banner!"
+        ],
+        "annoyed": [
+          "[sighs] I'm moving as fast as I can!",
+          "[irritated] One order at a time, please.",
+          "[sarcastic] [chuckles] Keep poking. See what happens."
+        ],
+        "death": "[gasps] [deathrattle] Hold the line... without me..."
+      }
+    },
+    "young_warrior_f": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Young female warrior, agile, energetic, fiery",
+      "lines": {
+        "select": "[excited, bright] Pick me! Let's shake up the whole board!",
+        "greet": [
+          "[cheerful] Hey! Ready to clash?",
+          "[playful] Let's see what you've got!",
+          "[chuckles] Nice border you got there."
+        ],
+        "threat": [
+          "[fierce battle cry] Out of my way!",
+          "[shouting fiercely] Charge! Right through them!",
+          "[taunting] Too slow! Come catch me!"
+        ],
+        "celebrate": [
+          "[laughs excitedly] Yes! We crushed it!",
+          "[cheering] Boom! What a play!",
+          "[proud, bright] Nobody moves faster than us!"
+        ],
+        "help": [
+          "[panicked, breathless] Need backup! Fast!",
+          "[urgent] Hey, little help over here!",
+          "[tense] They're swarming me!"
+        ],
+        "annoyed": [
+          "[exasperated] Yeah, yeah, I'm going!",
+          "[irritated] Quit clicking me like a drum!",
+          "[groans] Seriously? Again?!"
+        ],
+        "death": "[gasps] [deathrattle] Ugh... almost... had them..."
+      }
+    },
+    "young_warrior_m": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Young male warrior, eager, bold, energetic",
+      "lines": {
+        "select": "[eager, bold] Point at the enemy—I'll do the rest!",
+        "greet": [
+          "[friendly] Hail, rival!",
+          "[chuckles] Ready for a real battle?",
+          "[confident] Good luck. You'll need it."
+        ],
+        "threat": [
+          "[shouting] For glory! Attack!",
+          "[fierce] Your land is mine now!",
+          "[taunting] Bring everything you've got!"
+        ],
+        "celebrate": [
+          "[laughs] Ha! Easy win!",
+          "[triumphant] Onward to the next!",
+          "[excited] Unstoppable!"
+        ],
+        "help": [
+          "[urgent] Back me up, hurry!",
+          "[breathless] Holding on... barely!",
+          "[shouting] Need troops right now!"
+        ],
+        "annoyed": [
+          "[sighs] Okay, okay, I got it!",
+          "[irritated] Let me catch my breath!",
+          "[sarcastic] Oh yeah, pressing harder helps."
+        ],
+        "death": "[gasps] [deathrattle] Tell them... I fought well..."
+      }
+    },
+    "sage_elder": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Older wise strategist, calm, weathered, slight rasp",
+      "lines": {
+        "select": "[calm, wise] Wisdom defeats brute force. Shall we begin?",
+        "greet": [
+          "[calm, gravelly] Greetings, young commander.",
+          "[chuckles softly] Patience shapes empires.",
+          "[measured] Observe carefully before you strike."
+        ],
+        "threat": [
+          "[low, ominous] Your mistake was already made.",
+          "[calm, cold] Fall back while you still can.",
+          "[measured, fierce] Strike swiftly—end it now."
+        ],
+        "celebrate": [
+          "[chuckles warmly] Just as foreseen.",
+          "[satisfied] Effortless triumph.",
+          "[proud, calm] A lesson well taught."
+        ],
+        "help": [
+          "[tense, measured] Aid is required at the border.",
+          "[urgent] Even the wise need shields.",
+          "[breathless] Reinforce this flank at once."
+        ],
+        "annoyed": [
+          "[heavy sigh] Impatience is a poor general.",
+          "[dry, calm] My hearing has not failed me yet.",
+          "[chuckles softly] Still clicking, reckless child?"
+        ],
+        "death": "[sighs] [deathrattle] The board... turns..."
+      }
+    },
+    "regal_queen": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Adult regal queen, silky, commanding, aristocratic",
+      "lines": {
+        "select": "[regal, alluring] Rule with elegance—and let them kneel.",
+        "greet": [
+          "[poised] Welcome to my court.",
+          "[warm, regal] A fine alliance awaits.",
+          "[chuckles softly] Impress me, commander."
+        ],
+        "threat": [
+          "[low, menacing] Kneel... or vanish.",
+          "[cold, commanding] Seize their lands at once!",
+          "[haughty] How charmingly foolish."
+        ],
+        "celebrate": [
+          "[laughs softly] Worthy of a crown.",
+          "[proud, regal] Naturally, I prevail.",
+          "[satisfied] Magnificently played."
+        ],
+        "help": [
+          "[urgent, regal] Defend the throne!",
+          "[sharp] My guards require aid—now!",
+          "[tense] Do not let them touch the capital!"
+        ],
+        "annoyed": [
+          "[sighs] You test a queen's patience.",
+          "[cold] One touch is quite enough.",
+          "[irritated] Really... such dreadful manners."
+        ],
+        "death": "[gasps] [deathrattle] My crown... never..."
+      }
+    },
+    "fierce_brute": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Deep gravelly warlord, raw battle ferocity",
+      "lines": {
+        "select": "[deep, roaring] Let's tear this world apart!",
+        "greet": [
+          "[deep, gravelly] Stand strong... or fall.",
+          "[grunt] Hmph. Fight well.",
+          "[chuckles darkly] Fresh prey."
+        ],
+        "threat": [
+          "[roaring] Crush them all!",
+          "[deep, menacing] Nothing remains!",
+          "[shouting fiercely] Burn their borders!"
+        ],
+        "celebrate": [
+          "[booming laugh] Ha ha! Ours!",
+          "[roaring] Unbroken! Undefeated!",
+          "[fierce] Take everything!"
+        ],
+        "help": [
+          "[growling] Shields up! Hold!",
+          "[shouting] Send steel now!",
+          "[breathless] Not done yet—help!"
+        ],
+        "annoyed": [
+          "[growling] Stop poking me!",
+          "[heavy sigh] I heard! Move!",
+          "[dark chuckle] Keep clicking. I dare you."
+        ],
+        "death": "[groans] [deathrattle] Fight... without... mercy..."
+      }
+    },
+    "mystic_diplomat": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Calm, charismatic diplomat, velvet tone",
+      "lines": {
+        "select": "[warm, persuasive] Together, we'll outsmart every empire here.",
+        "greet": [
+          "[warmly] Peace favors the clever.",
+          "[gentle] Shall we talk before swords?",
+          "[soft chuckle] Always a pleasure."
+        ],
+        "threat": [
+          "[calm, sharp] Diplomacy has ended.",
+          "[low, firm] You forced my hand.",
+          "[cool] Advance—swiftly and cleanly."
+        ],
+        "celebrate": [
+          "[warm laugh] A masterstroke!",
+          "[pleased] Every piece fell into place.",
+          "[proud] Grace and victory."
+        ],
+        "help": [
+          "[urgent] Friends, now is the hour!",
+          "[tense] I require immediate aid.",
+          "[breathless] Do not break our pact!"
+        ],
+        "annoyed": [
+          "[sighs] Please, composure.",
+          "[dry] That button does not work faster.",
+          "[soft chuckle] Yes, yes—message received."
+        ],
+        "death": "[whispers] [deathrattle] Remember... our pact..."
+      }
+    },
+    "fast_tactician_f": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Sharp, quick-witted female tactician",
+      "lines": {
+        "select": "[sharp, crisp] Three moves ahead—let's go!",
+        "greet": [
+          "[crisp] Good eye. Watch the map.",
+          "[light] Ready to trade moves?",
+          "[sly] Interesting position."
+        ],
+        "threat": [
+          "[sharp] Opening found—strike!",
+          "[fierce] Cut them off now!",
+          "[sarcastic] Left that flank wide open."
+        ],
+        "celebrate": [
+          "[laughs] Calculated!",
+          "[crisp, excited] Clean sweep!",
+          "[satisfied] Ahead of schedule."
+        ],
+        "help": [
+          "[urgent] Flank collapsing—reinforce!",
+          "[fast, tense] Need cover immediately!",
+          "[sharp] Plug that gap!"
+        ],
+        "annoyed": [
+          "[sighs] Still executing!",
+          "[fast, irritated] Noted! Twice! Three times!",
+          "[dry] Spamming won't speed up troops."
+        ],
+        "death": "[gasps] [deathrattle] Miscalculated... damn..."
+      }
+    },
+    "stern_monarch_m": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "en",
+      "description": "Authoritative older monarch, deep formal delivery",
+      "lines": {
+        "select": "[booming, regal] Claim the throne that is rightfully ours.",
+        "greet": [
+          "[formal] You stand before a sovereign.",
+          "[measured] Respect the crown.",
+          "[calm] State your terms."
+        ],
+        "threat": [
+          "[cold, booming] Kneel before the realm!",
+          "[commanding] Bring ruin upon them!",
+          "[stern] Treason ends in ash."
+        ],
+        "celebrate": [
+          "[booming] Long live our rule!",
+          "[proud] The realm expands!",
+          "[regal laugh] As it should be."
+        ],
+        "help": [
+          "[urgent, booming] Guards! To the walls!",
+          "[stern] Defend the kingdom at once!",
+          "[tense] Hold every province!"
+        ],
+        "annoyed": [
+          "[heavy sigh] Silence, I am thinking!",
+          "[stern] Do not test royal patience.",
+          "[irritated] Enough of this insolence!"
+        ],
+        "death": "[gasps] [deathrattle] The crown... endures..."
+      }
+    }
+  },
+  "heroes": {
+    "lady_six_sky": {
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "lang": "es/maya",
+      "fallback_archetype": "young_warrior_f",
+      "voice_settings": {
+        "stability": 0.25,
+        "similarity_boost": 0.78,
+        "style": 0.88,
+        "use_speaker_boost": true
+      },
+      "lines": {
+        "select": "[warmly, fierce] Wak Chanil Ajaw! ¡Vamos a conquistar el mundo!",
+        "greet": [
+          "[bright, proud] ¡Ma'alob! ¡Saludos, jefe!",
+          "[chuckles softly] ¿Listo para hacer historia?",
+          "[confident] ¡Tu reino se ve bien!"
+        ],
+        "threat": [
+          "[fierce battle cry] Wak Chanil Ajaw! ¡Al ataque!",
+          "[shouting fiercely] ¡Aquí mando yo!",
+          "[taunting] ¡K'uhul ajaw! ¡Defiéndete!"
+        ],
+        "celebrate": [
+          "[laughs excitedly] ¡Jaja! ¡Así se gana!",
+          "[cheering] ¡Naranjo no cae jamás!",
+          "[proud, bright] ¡Otra tierra para nosotros!"
+        ],
+        "help": [
+          "[urgent, breathless] ¡Necesito refuerzos ya!",
+          "[panicked] ¡Defiendan la frontera!",
+          "[shouting] ¡Rápido, ayúdame aquí!"
+        ],
+        "annoyed": [
+          "[sighs] ¡Sí, sí, ya voy!",
+          "[irritated] ¡Deja de picarme como tambor!",
+          "[playful groan] ¿Otra vez? ¡Ya entendí!"
+        ],
+        "death": "[gasps] [deathrattle] El cielo... volverá... a brillar..."
+      }
+    },
+    "napoleon": {
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "lang": "fr",
+      "fallback_archetype": "commander_male",
+      "voice_settings": {
+        "stability": 0.26,
+        "similarity_boost": 0.78,
+        "style": 0.85,
+        "use_speaker_boost": true
+      },
+      "lines": {
+        "select": "[inspiring, commanding] En avant ! Offrons l'Europe à notre bannière !",
+        "greet": [
+          "[warmly, confident] Honneur et stratégie.",
+          "[chuckles softly] Un rival digne de ce nom.",
+          "[calm] La gloire attend."
+        ],
+        "threat": [
+          "[shouting fiercely] Avancez les canons ! Feu !",
+          "[low, threatening] Reculez... ou goûtez au fer.",
+          "[sarcastic] [chuckles] Vous osez m'attaquer ?"
+        ],
+        "celebrate": [
+          "[laughs triumphantly] Magnifique ! La victoire est nôtre !",
+          "[proud, booming] L'histoire s'en souviendra !",
+          "[excited] Pour l'Empire !"
+        ],
+        "help": [
+          "[urgent, breathless] La Garde, à moi ! Maintenant !",
+          "[groans] [tense] Ils percent nos lignes !",
+          "[shouting] Renforts sur le flanc !"
+        ],
+        "annoyed": [
+          "[heavy sigh] Oui, oui ! J'ai compris vos ordres !",
+          "[irritated] Laissez-moi réfléchir une seconde !",
+          "[sarcastic] [chuckles] Encore un clic, vraiment ?"
+        ],
+        "death": "[gasps] [deathrattle] Non... impossible... [weak whisper] l'Empire..."
+      }
+    },
+    "caesar": {
+      "voice_id": "REPLACE_WITH_VOICE_ID",
+      "lang": "la",
+      "fallback_archetype": "commander_male",
+      "lines": {
+        "select": "[commanding, dramatic] Alea iacta est! Come, let Rome rise!",
+        "greet": [
+          "[warmly, regal] Salve, imperator.",
+          "[calm] Ave! Fortune favors the bold.",
+          "[chuckles softly] Roma remembers its friends."
+        ],
+        "threat": [
+          "[shouting fiercely] Alea iacta est! Charge!",
+          "[low, menacing] Carthago... falls today.",
+          "[commanding] Legions, advance!"
+        ],
+        "celebrate": [
+          "[triumphant] Veni, vidi, vici!",
+          "[laughs warmly] Gloria Romae!",
+          "[proud, booming] Victory is ours!"
+        ],
+        "help": [
+          "[urgent] Legions, to my standard!",
+          "[tense] Hold the line for Rome!",
+          "[shouting] Reinforcements—now!"
+        ],
+        "annoyed": [
+          "[heavy sigh] Et tu... still clicking?",
+          "[irritated] Patience, senator!",
+          "[sarcastic] Yes, yes, march faster."
+        ],
+        "death": "[gasps] [deathrattle] Et tu... Brute..."
+      }
+    },
+    "sun_tzu": {
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "lang": "zh/en",
+      "fallback_archetype": "sage_elder",
+      "voice_settings": {
+        "stability": 0.34,
+        "similarity_boost": 0.78,
+        "style": 0.78,
+        "use_speaker_boost": true
+      },
+      "lines": {
+        "select": "[calm, gravelly whisper] 知己知彼... Conoce a tu enemigo, y venceremos.",
+        "greet": [
+          "[calm, wise] Know yourself. Know your enemy.",
+          "[chuckles softly] Stillness defeats haste.",
+          "[measured] A wise mind sees the outcome."
+        ],
+        "threat": [
+          "[low, ominous] Your defeat is already written.",
+          "[calm, sharp] Strike where they are unprepared.",
+          "[measured] Advance like fire."
+        ],
+        "celebrate": [
+          "[chuckles warmly] Victory without waste.",
+          "[calm, satisfied] Just as planned.",
+          "[wise] Perfect harmony."
+        ],
+        "help": [
+          "[tense, measured] Aid is needed on this front.",
+          "[calm, urgent] Hold like the mountain.",
+          "[breathless] Reinforce before the storm breaks."
+        ],
+        "annoyed": [
+          "[heavy sigh] Impatience loses wars.",
+          "[dry] One command suffices.",
+          "[chuckles softly] Still clicking, young one?"
+        ],
+        "death": "[sighs] [deathrattle] Even the river... finds the sea..."
+      }
+    },
+    "shaka": {
+      "voice_id": "N2lVS1w4EtoT3dr4eOWO",
+      "lang": "zu/en",
+      "fallback_archetype": "fierce_brute",
+      "voice_settings": {
+        "stability": 0.24,
+        "similarity_boost": 0.78,
+        "style": 0.90,
+        "use_speaker_boost": true
+      },
+      "lines": {
+        "select": "[fierce, deep] Bayede! Amandla! Stand with me and conquer!",
+        "greet": [
+          "[deep, proud] Sawubona, warrior.",
+          "[gravelly] Strength and honor.",
+          "[chuckles darkly] Let us test our steel."
+        ],
+        "threat": [
+          "[shouting fiercely] Bayede! Siyayinqoba!",
+          "[roaring] Charge! Crush them all!",
+          "[low, menacing] None shall stand!"
+        ],
+        "celebrate": [
+          "[booming laugh] Ha ha! Victory!",
+          "[fierce, proud] Unstoppable!",
+          "[shouting] The horns rise higher!"
+        ],
+        "help": [
+          "[urgent, roaring] Shields forward! Hold!",
+          "[shouting] Reinforcements—fast!",
+          "[breathless] Stand firm beside me!"
+        ],
+        "annoyed": [
+          "[growling] Stop poking the lion!",
+          "[heavy sigh] I heard your command!",
+          "[dark chuckle] Keep tapping—I dare you."
+        ],
+        "death": "[groans] [deathrattle] Never... surrender... the field..."
+      }
+    }
+  }
+}
