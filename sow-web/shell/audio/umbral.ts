@@ -297,7 +297,7 @@ function warpFreq(hz: number, profile: EraModalProfile): number {
     return hz * base * (1 + profile.inharmonicity * Math.min(norm, 3.0));
 }
 
-function addDampedPartial(
+export function addDampedPartial(
     left: Float32Array,
     right: Float32Array,
     length: number,
@@ -333,7 +333,7 @@ function addDampedPartial(
     }
 }
 
-function addFilteredNoiseBurst(
+export function addFilteredNoiseBurst(
     left: Float32Array,
     right: Float32Array,
     length: number,
