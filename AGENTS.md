@@ -28,6 +28,7 @@ Workspace rules: `../AGENTS.md`. This file holds only what is specific to this g
 ## Prototyping
 
 - The game evolves constantly. Do not add design patterns, rules or constraints that hinder prototyping or changes: they cost creativity and the paths to solve problems.
+- Never freeze, lock, or add blocking design checks or tests to tutorial/campaign flows. Reordering or changing steps must always stay frictionless. Before editing tutorial/campaign flow, read the `sow-campaign-flow` skill (`/home/bizkit/Github/.agents/skills/sow-campaign-flow/SKILL.md`).
 - For a behavior that already exists, reuse its code path (for example, the command a HUD button already sends) instead of writing a parallel one.
 
 ## Game invariants
