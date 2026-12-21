@@ -991,7 +991,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 hostNudgeFired && hostConfig.nudge_key
                     ? hostConfig.nudge_key
                     : step.hint_key || step.body_key || step.title_key;
-            const calloutText = context.hintOverride || t(calloutKey);
+            const calloutText = context.hintOverride || t(calloutKey, context.hintValues);
             const enterKind = firstAppearance
                 ? hostConfig.enter || "slide_left"
                 : hostConfig.enter || "swap_pop";
@@ -1037,7 +1037,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     hostNudgeTimer = 0;
                     if (destroyed || root.hidden || !model || model.step.id !== step.id) return;
                     hostNudgeFired = true;
-                    const nudgeText = t(hostConfig.nudge_key);
+                    const nudgeText = t(hostConfig.nudge_key, context.hintValues);
                     if (nudgeText) {
                         updateBubble({
                             bubble: hostCallout,
@@ -1837,7 +1837,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const speakerName = [roleName, factionName].filter(Boolean).join(" · ");
         const copyTitle = showTitle ? t(line.title_key || step.title_key) : "",
             copyBody =
-                t(line.body_key || step.body_key) || (modal ? context.hintOverride || t(step.hint_key) : "");
+                t(line.body_key || step.body_key) ||
+                (modal ? context.hintOverride || t(step.hint_key, context.hintValues) : "");
         const faction = character.faction || "player";
         const actor = (context.players || []).find((player: CampaignRecord) =>
             faction === "player" ? player.is_me : player.campaign_faction_id === faction,
