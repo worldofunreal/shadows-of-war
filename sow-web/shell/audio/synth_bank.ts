@@ -16,9 +16,9 @@ export function clamp(value: number, min: number, max: number): number {
     return value < min ? min : value > max ? max : value;
 }
 
-// Micelio. Generate the source material once, independent of the hardware
-// sample rate. Web Audio resamples it at playback. No PCM loops or delay taps.
-const SR = 24000;
+// Micelio. Generate the source material once at 48 kHz for clean air above 12 kHz.
+// No PCM loops or delay taps.
+const SR = 48000;
 const TAU = Math.PI * 2;
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const pcm = (seconds: number) => new Float32Array(Math.round(SR * seconds));
@@ -35,7 +35,7 @@ class Resonator {
     }
 
     tune(freq: number): void {
-        this.g = Math.tan((Math.PI / SR) * Math.min(9500, freq));
+        this.g = Math.tan((Math.PI / SR) * Math.min(18000, freq));
         this.inv = 1 / (1 + this.g * (this.g + this.damping));
     }
 
@@ -59,15 +59,16 @@ function balance(x: Float32Array): void {
         energy = 0,
         loudest = 0;
     const window = Math.min(x.length, Math.round(SR * 0.022));
-    const edge = Math.min(120, Math.floor(x.length / 5));
+    const fadeIn = Math.max(1, Math.round(SR * 0.0005));
+    const edge = Math.min(Math.round(SR * 0.005), Math.floor(x.length / 5));
     for (let i = 0; i < x.length; i++) {
-        x[i] *= Math.min(1, i / 12, (x.length - 1 - i) / edge);
+        x[i] *= Math.min(1, i / fadeIn, (x.length - 1 - i) / edge);
         peak = Math.max(peak, Math.abs(x[i]));
         energy += x[i] * x[i];
         if (i >= window) energy -= x[i - window] * x[i - window];
         loudest = Math.max(loudest, energy);
     }
-    const scale = 0.32 / Math.max(0.32 * peak, 0.75 * Math.sqrt(loudest / window) + 0.088 * peak, 0.0001);
+    const scale = 0.28 / Math.max(0.28 * peak, 0.72 * Math.sqrt(loudest / window) + 0.08 * peak, 0.0001);
     for (let i = 0; i < x.length; i++) x[i] *= scale;
 }
 
@@ -82,8 +83,8 @@ function pod(freq: number, seconds: number): Float32Array {
         const u = i / x.length;
         main += step * (1 - 0.48 * Math.exp(-8 * u) + 0.33 * u * u);
         sub += step * 0.69 * (1 + 0.12 * Math.sin(u * 6));
-        const body = 0.69 * Math.sin(main + 1.32 * Math.exp(-5 * u) * Math.sin(sub)) + 0.37 * Math.sin(sub);
-        x[i] = Math.tanh(1.76 * (body + 0.28 * noise(rng) * Math.exp(-32 * u))) * Math.exp(-5.7 * u);
+        const body = 0.69 * Math.sin(main + 1.1 * Math.exp(-5 * u) * Math.sin(sub)) + 0.35 * Math.sin(sub);
+        x[i] = Math.tanh(0.95 * (body + 0.22 * noise(rng) * Math.exp(-32 * u))) * Math.exp(-6.1 * u);
     }
     return x;
 }
@@ -92,6 +93,8 @@ function pod(freq: number, seconds: number): Float32Array {
 function spores(seconds: number, lo: number, hi: number, count: number): Float32Array[] {
     const pair = [pcm(seconds), pcm(seconds)];
     const rng = createRng(lo * 41 + count);
+    const grainFadeIn = Math.max(1, SR * 0.0004);
+    const grainFadeOut = Math.max(1, SR * 0.003);
     for (let k = 0; k < count; k++) {
         const pos = rng() ** 1.51;
         const freq = lo * (hi / lo) ** pos * (0.52 + 1.07 * rng());
@@ -108,9 +111,9 @@ function spores(seconds: number, lo: number, hi: number, count: number): Float32
         for (let i = 0; i < length; i++) {
             phase += (TAU / SR) * freq * (1 + (bend * i) / length);
             const sample =
-                Math.sin(phase + 0.34 * Math.sin(1.7 * phase)) *
+                Math.sin(phase + 0.3 * Math.sin(1.7 * phase)) *
                 env *
-                Math.min(1, i / 9, (length - 1 - i) / 72);
+                Math.min(1, i / grainFadeIn, (length - 1 - i) / grainFadeOut);
             pair[0][start + i] += sample * left;
             pair[1][start + i] += sample * right;
             env *= decay;
@@ -122,14 +125,17 @@ function spores(seconds: number, lo: number, hi: number, count: number): Float32
 /** Sliding reed with independent mouth and throat resonances. */
 function call(from: number, to: number, seconds: number, vowel: number): Float32Array {
     const x = pcm(seconds);
-    const mouth = new Resonator(1 / 3.6),
-        throat = new Resonator(0.2),
-        body = new Resonator(1 / 0.87);
+    const mouth = new Resonator(1 / 2.2),
+        throat = new Resonator(0.32),
+        body = new Resonator(1 / 0.72);
     const rng = createRng(487 * from + to);
+    const tuneStep = Math.max(1, Math.round(SR / 2000));
+    const fadeIn = Math.max(1, SR * 0.002);
+    const fadeOut = Math.max(1, SR * 0.0225);
     let phase = 0;
     for (let i = 0; i < x.length; i++) {
         const u = i / x.length;
-        if (i % 12 === 0) {
+        if (i % tuneStep === 0) {
             const f =
                 vowel *
                 (u < 0.065
@@ -149,31 +155,33 @@ function call(from: number, to: number, seconds: number, vowel: number): Float32
         }
         phase += hz(from + (to - from) * (1 - Math.exp(-6 * u)) ** 3 + 0.13 * Math.sin((21 * i) / SR)) / SR;
         phase -= Math.floor(phase);
-        const input = 2 * phase - 1 + 0.33 * Math.sign(Math.sin(2 * TAU * phase) + 0.1) + 0.14 * noise(rng);
-        const tone = mouth.process(input) + 0.46 * throat.process(input) + 0.28 * body.process(input, true);
+        const input = 2 * phase - 1 + 0.28 * Math.sign(Math.sin(2 * TAU * phase) + 0.1) + 0.14 * noise(rng);
+        const tone = mouth.process(input) + 0.42 * throat.process(input) + 0.28 * body.process(input, true);
         x[i] =
-            (0.8 * Math.tanh(1.86 * tone) + 0.51 * Math.sin(TAU * phase)) *
-            Math.exp(-3.6 * u) *
-            Math.min(1, i / 48, (x.length - i) / 540);
+            (0.75 * Math.tanh(1.05 * tone) + 0.51 * Math.sin(TAU * phase)) *
+            Math.exp(-3.8 * u) *
+            Math.min(1, i / fadeIn, (x.length - i) / fadeOut);
     }
     return x;
 }
 
 function root(note: number, bend: number, seconds: number): Float32Array {
     const x = pcm(seconds);
-    const filter = new Resonator(1 / 1.46);
+    const filter = new Resonator(1 / 1.15);
+    const tuneStep = Math.max(1, Math.round(SR / 1500));
+    const fadeIn = Math.max(1, SR * 0.0023);
     let phase = 0;
     for (let i = 0; i < x.length; i++) {
         const u = i / x.length;
-        if (i % 16 === 0) filter.tune(240 + 560 * Math.exp(-8 * u));
+        if (i % tuneStep === 0) filter.tune(240 + 560 * Math.exp(-8 * u));
         phase +=
             (hz(note + clamp((u - 0.51) * 8, 0, 1) * bend + 0.16 * Math.sin((21 * i) / SR)) *
                 (1 + 0.81 * Math.exp(-i / (0.012 * SR)))) /
             SR;
         const v = TAU * phase;
-        const bass = Math.sin(v + 0.45 * Math.sin(2 * v + 0.66) + 0.84 * Math.sin(v) * Math.sin(5 * u));
+        const bass = Math.sin(v + 0.38 * Math.sin(2 * v + 0.66) + 0.65 * Math.sin(v) * Math.sin(5 * u));
         const rasp = filter.process(2 * (phase % 1) - 1, true);
-        x[i] = (bass + 0.71 * Math.tanh(2 * rasp)) * Math.exp(-1.4 * u) * Math.min(1, i / 55, (1 - u) / 0.65);
+        x[i] = (bass + 0.62 * Math.tanh(1.0 * rasp)) * Math.exp(-1.55 * u) * Math.min(1, i / fadeIn, (1 - u) / 0.65);
     }
     return x;
 }
@@ -202,19 +210,20 @@ function trill(): Float32Array {
     return x;
 }
 
-/** Two independent noise excitations through a bank of narrow resonances. */
+/** Two independent noise excitations through open, gentle resonances (avoids hollow pipe ringing). */
 function canopy(seed: number): Float32Array {
     const rng = createRng(seed);
-    const x = pcm(1.38);
+    const x = pcm(1.22);
     const input = x.map(() => noise(rng));
     const intervals = [0, 7, 14, 15, 22, 26, 31, 34, 38];
+    const modStep = Math.max(1, Math.round(SR / 94));
     for (const [j, step] of intervals.entries()) {
-        const filter = new Resonator(1 / (44 + 11 * j));
+        const filter = new Resonator(1 / (12 + 3 * j));
         const freq = hz(38 + step);
         const weight = 1 / ((1 + 0.19 * j) * Math.sqrt(freq));
         let level = 0;
         for (let i = 0; i < x.length; i++) {
-            if (i % 256 === 0) {
+            if (i % modStep === 0) {
                 filter.tune(freq * (1 + (rng() - 0.5) * 0.009));
                 level = weight * (0.42 + 0.58 * rng());
             }
@@ -223,28 +232,30 @@ function canopy(seed: number): Float32Array {
     }
     for (let i = 0; i < x.length; i++) {
         const u = i / x.length;
-        x[i] *= Math.sin((Math.PI / 2) * Math.min(1, u / 0.23, (1 - u) / 0.69)) ** 2;
+        x[i] *= Math.sin((Math.PI / 2) * Math.min(1, u / 0.2, (1 - u) / 0.68)) ** 2;
     }
     return x;
 }
 
 function texture(kind: "cicada" | "surf" | "rupture"): Float32Array {
-    const x = pcm(kind === "cicada" ? 0.27 : kind === "surf" ? 0.54 : 0.83);
-    const rng = createRng(x.length);
-    const filter = new Resonator(kind === "cicada" ? 1 / 6 : 1.18);
+    const x = pcm(kind === "cicada" ? 0.27 : kind === "surf" ? 0.54 : 0.78);
+    const rng = createRng(Math.round(x.length * (24000 / SR)));
+    const filter = new Resonator(kind === "cicada" ? 1 / 4 : 1.35);
+    const tuneStep = Math.max(1, Math.round(SR / 1500));
+    const crackProb = 0.008 * (24000 / SR);
     for (let i = 0; i < x.length; i++) {
         const u = i / x.length;
         if (kind === "cicada") {
-            if (i % 16 === 0) filter.tune(2800 + 1700 * Math.sin(u * 4));
+            if (i % tuneStep === 0) filter.tune(2800 + 1700 * Math.sin(u * 4));
             const pulse = Math.max(0, Math.sin(((TAU * 48 * i) / SR) * (1 - 0.25 * u))) ** 3;
             x[i] = filter.process(noise(rng)) * pulse * Math.min(1, u / 0.03, (1 - u) / 0.6);
         } else if (kind === "surf") {
-            if (i % 16 === 0) filter.tune(320 + 1290 * Math.sin(Math.PI * u));
+            if (i % tuneStep === 0) filter.tune(320 + 1290 * Math.sin(Math.PI * u));
             x[i] = filter.process(noise(rng)) * Math.sin(Math.PI * u ** 0.58) ** 2;
         } else {
-            if (i % 16 === 0) filter.tune(137 + 1820 * Math.exp(-u * 12));
-            const crack = rng() < 0.008 ? noise(rng) * 0.38 : 0;
-            x[i] = Math.tanh(3 * filter.process(noise(rng)) + crack) * Math.exp(-5 * u);
+            if (i % tuneStep === 0) filter.tune(137 + 1820 * Math.exp(-u * 12));
+            const crack = rng() < crackProb ? noise(rng) * 0.34 : 0;
+            x[i] = Math.tanh(1.25 * filter.process(noise(rng)) + crack) * Math.exp(-5.4 * u);
         }
     }
     return x;
@@ -295,11 +306,11 @@ export class AudioResourceBank {
         for (let i = 0; i < curveLen; i++) {
             const x = (i / (curveLen - 1)) * 2 - 1;
             const ax = Math.abs(x);
-            if (ax <= 0.72) {
+            if (ax <= 0.86) {
                 this.softLimiterCurve[i] = x;
             } else {
-                const excess = (ax - 0.72) / 0.28;
-                const shaped = 0.72 + 0.24 * Math.tanh(excess * 1.45);
+                const excess = (ax - 0.86) / 0.14;
+                const shaped = 0.86 + 0.12 * Math.tanh(excess * 1.35);
                 this.softLimiterCurve[i] = x < 0 ? -shaped : shaped;
             }
         }

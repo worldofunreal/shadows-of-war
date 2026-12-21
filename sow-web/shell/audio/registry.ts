@@ -500,7 +500,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 32,
-        gain: 0.74,
+        gain: 0.5,
     },
     [AudioCue.UiTabSwitch]: {
         synth: synthUiTabSwitch,
@@ -508,7 +508,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 50,
-        gain: 0.72,
+        gain: 0.48,
     },
     [AudioCue.UiModalOpen]: {
         synth: synthUiModalOpen,
@@ -516,7 +516,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 65,
-        gain: 0.76,
+        gain: 0.48,
     },
     [AudioCue.UiModalClose]: {
         synth: synthUiModalClose,
@@ -524,7 +524,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 65,
-        gain: 0.72,
+        gain: 0.46,
     },
     [AudioCue.UiRadialOpen]: {
         synth: synthUiRadialOpen,
@@ -532,7 +532,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 60,
-        gain: 0.76,
+        gain: 0.48,
     },
     [AudioCue.UiRadialClose]: {
         synth: synthUiRadialClose,
@@ -540,7 +540,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 60,
-        gain: 0.7,
+        gain: 0.44,
     },
     [AudioCue.UiSliderTick]: {
         synth: synthUiSliderTick,
@@ -548,7 +548,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 28,
-        gain: 0.66,
+        gain: 0.44,
     },
     [AudioCue.UiToast]: {
         synth: synthUiToast,
@@ -556,7 +556,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 240,
-        gain: 0.76,
+        gain: 0.52,
     },
     [AudioCue.UiMatchFound]: {
         synth: synthUiMatchFound,
@@ -564,7 +564,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 850,
-        gain: 0.92,
+        gain: 0.68,
     },
     [AudioCue.UiPurchaseSuccess]: {
         synth: synthUiPurchaseSuccess,
@@ -572,7 +572,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 380,
-        gain: 0.92,
+        gain: 0.64,
     },
     [AudioCue.UiHeroEquip]: {
         synth: synthUiHeroEquip,
@@ -580,7 +580,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 110,
-        gain: 0.82,
+        gain: 0.52,
     },
     [AudioCue.UiCampaignStep]: {
         synth: synthUiCampaignStep,
@@ -588,7 +588,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 85,
-        gain: 0.64,
+        gain: 0.4,
     },
     [AudioCue.UiCelebrationFanfare]: {
         synth: synthUiCelebrationFanfare,
@@ -596,7 +596,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 340,
-        gain: 0.94,
+        gain: 0.68,
     },
     [AudioCue.UiCelebrationFly]: {
         synth: synthUiCelebrationFly,
@@ -604,7 +604,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 50,
-        gain: 0.78,
+        gain: 0.52,
     },
     [AudioCue.UiCelebrationImpact]: {
         synth: synthUiCelebrationImpact,
@@ -612,7 +612,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 40,
-        gain: 0.88,
+        gain: 0.56,
     },
     [AudioCue.BuildingUpgradeProgress]: {
         synth: synthBuildingUpgradeProgress,
@@ -620,7 +620,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: true,
         cooldownMs: 850,
-        gain: 0.56,
+        gain: 0.48,
     },
     [AudioCue.BuildingModeEnter]: {
         synth: synthBuildingModeEnter,
@@ -628,7 +628,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 80,
-        gain: 0.78,
+        gain: 0.52,
     },
     [AudioCue.BuildingSelect]: {
         synth: synthBuildingSelect,
@@ -636,7 +636,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: true,
         cooldownMs: 90,
-        gain: 0.8,
+        gain: 0.56,
     },
 
     // ── Subtle AAA Menu, Battle & Hero Micro-Interactions (60–65) ──────
@@ -646,7 +646,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 42,
-        gain: 0.68,
+        gain: 0.42,
     },
     [AudioCue.UiPress]: {
         synth: synthUiPress,
@@ -654,7 +654,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "background",
         spatial: false,
         cooldownMs: 28,
-        gain: 0.74,
+        gain: 0.48,
     },
     [AudioCue.UiHeroBrowse]: {
         synth: synthUiHeroBrowse,
@@ -662,7 +662,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 55,
-        gain: 0.72,
+        gain: 0.46,
     },
     [AudioCue.UiInfoTab]: {
         synth: synthUiInfoTab,
@@ -670,7 +670,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 45,
-        gain: 0.68,
+        gain: 0.46,
     },
     [AudioCue.UiPurchaseAction]: {
         synth: synthUiPurchaseAction,
@@ -678,7 +678,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 75,
-        gain: 0.82,
+        gain: 0.54,
     },
     [AudioCue.UiBattleLaunch]: {
         synth: synthUiBattleLaunch,
@@ -686,7 +686,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 75,
-        gain: 0.64,
+        gain: 0.52,
     },
     [AudioCue.UiEraAdvance]: {
         synth: synthUiEraAdvance,

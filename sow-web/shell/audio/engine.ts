@@ -236,13 +236,13 @@ export class AudioEngine implements SowAudioPublicApi {
 
         const bank = new AudioResourceBank(ctx);
 
-        // Master broadcast glue compressor
+        // Master protective glue compressor (kept open and transparent so transients breathe)
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -12;
-        compressor.knee.value = 12;
-        compressor.ratio.value = 3.6;
-        compressor.attack.value = 0.003;
-        compressor.release.value = 0.115;
+        compressor.threshold.value = -5;
+        compressor.knee.value = 18;
+        compressor.ratio.value = 1.6;
+        compressor.attack.value = 0.015;
+        compressor.release.value = 0.18;
 
         // Protective warm soft-ceiling limiter (prevents harsh digital clip on stacked climaxes)
         const softLimiter = ctx.createWaveShaper();
@@ -252,20 +252,14 @@ export class AudioEngine implements SowAudioPublicApi {
         const masterGain = ctx.createGain();
         masterGain.gain.value = this.effectiveMasterGain();
 
-        // Bus 1: Gameplay SFX -> EQ -> Compressor
+        // Bus 1: Gameplay SFX -> clean transparent EQ -> Compressor
         const sfxBus = ctx.createGain();
         sfxBus.gain.value = this.sfxVolume;
         const sfxEqStages = this.isMobile
-            ? [
-                  { type: "highpass" as const, freq: 35, q: 0.7 },
-                  { type: "highshelf" as const, freq: 8500, gain: -1.2 },
-              ]
+            ? [{ type: "highpass" as const, freq: 34, q: 0.7 }]
             : [
                   { type: "highpass" as const, freq: 32, q: 0.7 },
-                  { type: "peaking" as const, freq: 110, q: 0.85, gain: 1.8 },
-                  { type: "peaking" as const, freq: 340, q: 1.0, gain: -1.4 },
-                  { type: "peaking" as const, freq: 2900, q: 0.85, gain: -2.0 },
-                  { type: "highshelf" as const, freq: 8500, gain: -1.2 },
+                  { type: "highshelf" as const, freq: 10000, gain: 0.5 },
               ];
         const sfxEqIn = this.buildEqStrip(ctx, sfxEqStages, compressor);
         sfxBus.connect(sfxEqIn);
@@ -273,19 +267,14 @@ export class AudioEngine implements SowAudioPublicApi {
         criticalBus.gain.value = this.sfxVolume;
         criticalBus.connect(sfxEqIn);
 
-        // Bus 2: UI / UX -> Tactile Wood & Glass Velvet EQ -> Compressor
+        // Bus 2: UI / UX -> clean open EQ -> Compressor
         const uiBus = ctx.createGain();
         uiBus.gain.value = this.sfxVolume;
         const uiEqStages = this.isMobile
-            ? [
-                  { type: "highpass" as const, freq: 65, q: 0.7 },
-                  { type: "highshelf" as const, freq: 8000, gain: -1.6 },
-              ]
+            ? [{ type: "highpass" as const, freq: 65, q: 0.7 }]
             : [
                   { type: "highpass" as const, freq: 65, q: 0.7 },
-                  { type: "peaking" as const, freq: 240, q: 0.8, gain: 1.2 },
-                  { type: "peaking" as const, freq: 3200, q: 0.9, gain: -2.2 },
-                  { type: "highshelf" as const, freq: 8000, gain: -1.6 },
+                  { type: "peaking" as const, freq: 4500, q: 0.7, gain: 0.4 },
               ];
         const uiEqIn = this.buildEqStrip(ctx, uiEqStages, compressor);
         uiBus.connect(uiEqIn);
