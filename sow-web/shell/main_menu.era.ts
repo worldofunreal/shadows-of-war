@@ -1198,6 +1198,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         current.era !== lastAnnouncedEra &&
         !(current.offer && current.offer.era === current.era)
       ) {
+        onPanelOpen?.();
         announceEra(current.era, index, null);
       }
     }
@@ -1258,6 +1259,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const freshAdvance = offer.remaining_ms >= total - 4500;
     const offerIndex = ERA_INDEX[offer.era] ?? offer.index;
     if (freshAdvance && offer.era !== lastAnnouncedEra) {
+      onPanelOpen?.();
       announceEra(offer.era, offerIndex, offer.level);
       if (isReducedMotion()) {
         show();

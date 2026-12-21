@@ -335,7 +335,6 @@ hand_click_home = "انقر على الرئيسية"
 hand_tap_home = "المس على الرئيسية"
 hand_click_return = "انقر للعودة"
 hand_tap_return = "المس للعودة"
-hand_upgrade_progress = "الترقية قيد التنفيذ"
 
 
 campaign_school_complete_kicker = "اكتمل الدرس"

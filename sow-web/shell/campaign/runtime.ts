@@ -213,6 +213,10 @@ export function create(
             has_port: Boolean(ready.Port),
             port_building: Boolean(busy.Port),
             port_queued: Boolean(ready.Port?.queued),
+            port_site_ready: Boolean(f.port_site_ready),
+            has_warship: Number(f.warships_owned || 0) > 0,
+            has_camp_cap8: Number(camp?.cap || 0) >= 8,
+            camp_cap8_building: Number(busy.MilitaryCamp?.cap || 0) >= 8,
             coastal_site: Boolean(f.has_shore || f.port_site_ready || f.coast_city_needed),
             boxed_in:
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
@@ -1461,9 +1465,11 @@ export function create(
                     curStep.hold_after_complete_ms > 0 &&
                     curProg &&
                     curProg.target > 0 &&
-                    curProg.current >= curProg.target,
+                    curProg.current >= curProg.target &&
+                    (waitUntilMs === null || currentTimeMs < waitUntilMs),
             );
-            if (hit && waitUntilMs === null && !holdPending) {
+            const waitActive = waitUntilMs !== null && currentTimeMs < waitUntilMs;
+            if (hit && !waitActive && !holdPending) {
                 interruptsFired.add(hit.id);
                 activeInterrupts.add(hit.id);
                 interruptReturnStack.push(state.id);

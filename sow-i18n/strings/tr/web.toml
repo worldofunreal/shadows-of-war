@@ -335,7 +335,6 @@ hand_click_return = "Geri dönmek için tıkla"
 hand_tap_return = "Geri dönmek için dokun"
 hand_click_nuke = "Bombayı buraya at"
 hand_tap_nuke = "Bombayı buraya atmak için dokun"
-hand_upgrade_progress = "Yükseltme sürüyor"
 
 
 campaign_school_complete_kicker = "Eğitim Tamamlandı"

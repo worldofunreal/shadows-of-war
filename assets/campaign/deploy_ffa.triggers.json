@@ -567,7 +567,7 @@
       },
       "pause_game": true,
       "paused_action": "cancel_attack_then_resume",
-      "next": "deploy_ffa_city_intro",
+      "next": "br_has_city",
       "objective": "tribes",
       "hold_after_complete_ms": 500
     },
@@ -820,7 +820,7 @@
         "target": "tribe"
       },
       "paused_action": "expand_once_then_resume",
-      "next": "deploy_ffa_city_intro",
+      "next": "br_has_city",
       "objective": "expansion"
     },
     {
@@ -915,11 +915,11 @@
       "id": "br_has_tower",
       "type": "branch",
       "when": {
-        "fact": "towers",
+        "fact": "has_tower",
         "truthy": true
       },
       "then": "br_has_farm",
-      "else": "deploy_ffa_tower_intro",
+      "else": "br_tower_building",
       "objective": "development"
     },
     {
@@ -1019,7 +1019,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_era2_intro",
+      "next": "br_city_lv2",
       "objective": "development"
     },
     {
@@ -1037,7 +1037,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_city_select_era2",
+      "next": "br_city_lv2_selected",
       "objective": "development"
     },
     {
@@ -1141,11 +1141,11 @@
       "id": "br_has_farm",
       "type": "branch",
       "when": {
-        "fact": "farms",
+        "fact": "has_farm",
         "truthy": true
       },
       "then": "deploy_ffa_ask_intro",
-      "else": "deploy_ffa_farm_intro",
+      "else": "br_farm_building",
       "objective": "development"
     },
     {
@@ -1352,18 +1352,18 @@
       "marker": {
         "target": "offering_ally"
       },
-      "next": "deploy_ffa_era3_intro",
+      "next": "br_city_lv3",
       "objective": "diplomacy"
     },
     {
       "id": "br_has_factory",
       "type": "branch",
       "when": {
-        "fact": "factories",
+        "fact": "has_factory",
         "truthy": true
       },
       "then": "br_has_trading",
-      "else": "deploy_ffa_factory_intro",
+      "else": "br_factory_building",
       "objective": "development"
     },
     {
@@ -1453,11 +1453,11 @@
       "id": "br_has_trading",
       "type": "branch",
       "when": {
-        "fact": "trading_posts",
+        "fact": "has_trading",
         "truthy": true
       },
       "then": "br_has_camp",
-      "else": "deploy_ffa_trading_intro",
+      "else": "br_trading_building",
       "objective": "development"
     },
     {
@@ -1546,11 +1546,11 @@
       "id": "br_has_camp",
       "type": "branch",
       "when": {
-        "fact": "military_camps",
+        "fact": "has_camp",
         "truthy": true
       },
-      "then": "br_coastal_site",
-      "else": "deploy_ffa_camp_school_intro",
+      "then": "br_has_port",
+      "else": "br_camp_building",
       "objective": "development"
     },
     {
@@ -1632,7 +1632,7 @@
         "target": "player"
       },
       "objective": "development",
-      "next": "br_coastal_site",
+      "next": "br_has_port",
       "hold_after_complete_ms": 1100
     },
     {
@@ -2309,7 +2309,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_port_place",
+      "next": "br_coast_ready_port",
       "objective": "naval",
       "hold_after_complete_ms": 1100
     },
@@ -2328,7 +2328,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "br_coast_city_needed",
+      "next": "br_port_site_ready",
       "objective": "naval"
     },
     {
@@ -2392,7 +2392,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_warship_intro",
+      "next": "br_has_warship",
       "objective": "naval",
       "hold_after_complete_ms": 1100
     },
@@ -2619,7 +2619,7 @@
       },
       "pause_game": true,
       "paused_action": "patrol_warships_then_resume",
-      "next": "deploy_ffa_nuclear_era_intro",
+      "next": "br_city_lv8",
       "objective": "naval",
       "focus": "fleet"
     },
@@ -2638,7 +2638,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_city_select_nuclear",
+      "next": "br_city_lv8_selected",
       "objective": "nuclear"
     },
     {
@@ -2702,7 +2702,7 @@
         "target": "player"
       },
       "grant_gold_on_enter": 85000,
-      "next": "deploy_ffa_nuclear_camp_intro",
+      "next": "br_has_camp_cap8",
       "objective": "nuclear",
       "hold_after_complete_ms": 600
     },
@@ -2784,7 +2784,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_camp_select_era6",
+      "next": "br_camp_lv6",
       "objective": "nuclear",
       "hold_after_complete_ms": 1100
     },
@@ -3059,7 +3059,7 @@
         "side": "auto"
       },
       "pause_game": false,
-      "next": "deploy_ffa_camp_select_hydrogen",
+      "next": "br_camp_lv7",
       "objective": "nuclear",
       "focus": "strike",
       "hold_after_complete_ms": 1000
@@ -3231,7 +3231,7 @@
         "side": "auto"
       },
       "pause_game": false,
-      "next": "deploy_ffa_camp_select_mirv",
+      "next": "br_camp_lv8",
       "objective": "nuclear",
       "focus": "strike",
       "hold_after_complete_ms": 1000
@@ -3711,7 +3711,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_city_select_era3",
+      "next": "br_city_lv3_selected",
       "objective": "development"
     },
     {
@@ -3887,7 +3887,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_tribe_recall",
-      "else": "deploy_ffa_city_intro",
+      "else": "br_has_city",
       "objective": "tribes"
     },
     {
@@ -3986,7 +3986,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_naval_intro",
-      "else": "deploy_ffa_nuclear_era_intro",
+      "else": "br_city_lv8",
       "objective": "naval"
     },
     {
@@ -3996,8 +3996,8 @@
         "fact": "coast_city_needed",
         "truthy": true
       },
-      "then": "deploy_ffa_coast_city_intro",
-      "else": "deploy_ffa_port_place",
+      "then": "br_coast_city_building",
+      "else": "br_city_lv8",
       "objective": "naval"
     },
     {
@@ -4010,6 +4010,325 @@
       "then": "deploy_ffa_betrayal_intro",
       "else": "deploy_ffa_dominate_intro",
       "objective": "diplomacy"
+    },
+    {
+      "id": "br_city_building",
+      "type": "branch",
+      "when": {
+        "fact": "city_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_ready",
+      "else": "deploy_ffa_city_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_has_city",
+      "type": "branch",
+      "when": {
+        "fact": "has_city",
+        "truthy": true
+      },
+      "then": "br_tribe_bordering",
+      "else": "br_city_building",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_lv2_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_era2",
+      "else": "deploy_ffa_city_select_era2",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_lv2",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 2
+      },
+      "then": "br_req_aid_pending",
+      "else": "deploy_ffa_era2_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_tower_building",
+      "type": "branch",
+      "when": {
+        "fact": "tower_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_tower_ready",
+      "else": "deploy_ffa_tower_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_farm_building",
+      "type": "branch",
+      "when": {
+        "fact": "farm_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_farm_ready",
+      "else": "deploy_ffa_farm_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_lv3_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_era3",
+      "else": "deploy_ffa_city_select_era3",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_lv3",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 3
+      },
+      "then": "br_has_shore",
+      "else": "deploy_ffa_era3_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_factory_building",
+      "type": "branch",
+      "when": {
+        "fact": "factory_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_factory_ready",
+      "else": "deploy_ffa_factory_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_trading_building",
+      "type": "branch",
+      "when": {
+        "fact": "trading_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_trading_ready",
+      "else": "deploy_ffa_trading_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_camp_building",
+      "type": "branch",
+      "when": {
+        "fact": "camp_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_school_ready",
+      "else": "deploy_ffa_camp_school_intro",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_lv8_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_to_nuclear",
+      "else": "deploy_ffa_city_select_nuclear",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_city_lv8",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 8
+      },
+      "then": "br_has_camp_cap8",
+      "else": "deploy_ffa_nuclear_era_intro",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_port_queued",
+      "type": "branch",
+      "when": {
+        "fact": "port_queued",
+        "truthy": true
+      },
+      "then": "deploy_ffa_warship_ready",
+      "else": "deploy_ffa_warship_intro",
+      "objective": "naval"
+    },
+    {
+      "id": "br_has_warship",
+      "type": "branch",
+      "when": {
+        "fact": "has_warship",
+        "truthy": true
+      },
+      "then": "deploy_ffa_warship_select",
+      "else": "br_port_queued",
+      "objective": "naval"
+    },
+    {
+      "id": "br_coast_city_building",
+      "type": "branch",
+      "when": {
+        "fact": "city_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_coast_city_ready",
+      "else": "deploy_ffa_coast_city_intro",
+      "objective": "naval"
+    },
+    {
+      "id": "br_port_site_ready",
+      "type": "branch",
+      "when": {
+        "fact": "port_site_ready",
+        "truthy": true
+      },
+      "then": "deploy_ffa_port_place",
+      "else": "br_coast_city_needed",
+      "objective": "naval"
+    },
+    {
+      "id": "br_coast_ready_port",
+      "type": "branch",
+      "when": {
+        "fact": "has_port",
+        "truthy": true
+      },
+      "then": "br_has_warship",
+      "else": "br_coast_ready_site",
+      "objective": "naval"
+    },
+    {
+      "id": "br_port_building",
+      "type": "branch",
+      "when": {
+        "fact": "port_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_port_ready",
+      "else": "br_coastal_site",
+      "objective": "naval"
+    },
+    {
+      "id": "br_has_port",
+      "type": "branch",
+      "when": {
+        "fact": "has_port",
+        "truthy": true
+      },
+      "then": "br_has_warship",
+      "else": "br_port_building",
+      "objective": "naval"
+    },
+    {
+      "id": "br_camp_cap8_building",
+      "type": "branch",
+      "when": {
+        "fact": "camp_cap8_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_ready",
+      "else": "deploy_ffa_nuclear_camp_intro",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_has_camp_cap8",
+      "type": "branch",
+      "when": {
+        "fact": "has_camp_cap8",
+        "truthy": true
+      },
+      "then": "br_camp_lv6",
+      "else": "br_camp_cap8_building",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv6_selected",
+      "type": "branch",
+      "when": {
+        "fact": "camp_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_to_atom",
+      "else": "deploy_ffa_camp_select_era6",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv6",
+      "type": "branch",
+      "when": {
+        "fact": "camp_level",
+        "gte": 6
+      },
+      "then": "deploy_ffa_rankings_intro",
+      "else": "br_camp_lv6_selected",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv7_selected",
+      "type": "branch",
+      "when": {
+        "fact": "camp_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_to_hydrogen",
+      "else": "deploy_ffa_camp_select_hydrogen",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv7",
+      "type": "branch",
+      "when": {
+        "fact": "camp_level",
+        "gte": 7
+      },
+      "then": "deploy_ffa_hydrogen_intro",
+      "else": "br_camp_lv7_selected",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv8_selected",
+      "type": "branch",
+      "when": {
+        "fact": "camp_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_to_mirv",
+      "else": "deploy_ffa_camp_select_mirv",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_camp_lv8",
+      "type": "branch",
+      "when": {
+        "fact": "camp_level",
+        "gte": 8
+      },
+      "then": "deploy_ffa_mirv_intro",
+      "else": "br_camp_lv8_selected",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_coast_ready_site",
+      "type": "branch",
+      "when": {
+        "fact": "port_site_ready",
+        "truthy": true
+      },
+      "then": "deploy_ffa_port_place",
+      "else": "br_city_lv8",
+      "objective": "naval"
     }
   ],
   "reactions": [
@@ -4055,24 +4374,8 @@
     {
       "id": "era_offer",
       "when": {
-        "all": [
-          {
-            "fact": "era_offer_open",
-            "truthy": true
-          },
-          {
-            "not": {
-              "fact": "placing",
-              "truthy": true
-            }
-          },
-          {
-            "not": {
-              "fact": "building_panel_open",
-              "truthy": true
-            }
-          }
-        ]
+        "fact": "era_offer_open",
+        "truthy": true
       },
       "entry": "deploy_ffa_era_offer"
     }
@@ -4689,6 +4992,122 @@
     "deploy_ffa_ask_request": {
       "x": 4090,
       "y": 2060
+    },
+    "br_city_building": {
+      "x": -100,
+      "y": 1060
+    },
+    "br_has_city": {
+      "x": -260,
+      "y": 1060
+    },
+    "br_city_lv2_selected": {
+      "x": 210,
+      "y": 2060
+    },
+    "br_city_lv2": {
+      "x": -100,
+      "y": 2060
+    },
+    "br_tower_building": {
+      "x": 1140,
+      "y": 2060
+    },
+    "br_farm_building": {
+      "x": 2070,
+      "y": 2060
+    },
+    "br_city_lv3_selected": {
+      "x": 210,
+      "y": 2310
+    },
+    "br_city_lv3": {
+      "x": -100,
+      "y": 2310
+    },
+    "br_factory_building": {
+      "x": -100,
+      "y": 2560
+    },
+    "br_trading_building": {
+      "x": 830,
+      "y": 2560
+    },
+    "br_camp_building": {
+      "x": 1760,
+      "y": 2560
+    },
+    "br_city_lv8_selected": {
+      "x": 210,
+      "y": 3060
+    },
+    "br_city_lv8": {
+      "x": -100,
+      "y": 3060
+    },
+    "br_port_queued": {
+      "x": 2380,
+      "y": 2810
+    },
+    "br_has_warship": {
+      "x": 2220,
+      "y": 2810
+    },
+    "br_coast_city_building": {
+      "x": 830,
+      "y": 2810
+    },
+    "br_port_site_ready": {
+      "x": 520,
+      "y": 2810
+    },
+    "br_coast_ready_port": {
+      "x": 1770,
+      "y": 2810
+    },
+    "br_port_building": {
+      "x": -100,
+      "y": 2810
+    },
+    "br_has_port": {
+      "x": -260,
+      "y": 2810
+    },
+    "br_camp_cap8_building": {
+      "x": 830,
+      "y": 3060
+    },
+    "br_has_camp_cap8": {
+      "x": 670,
+      "y": 3060
+    },
+    "br_camp_lv6_selected": {
+      "x": 1760,
+      "y": 3060
+    },
+    "br_camp_lv6": {
+      "x": 1600,
+      "y": 3060
+    },
+    "br_camp_lv7_selected": {
+      "x": 1140,
+      "y": 3310
+    },
+    "br_camp_lv7": {
+      "x": 980,
+      "y": 3310
+    },
+    "br_camp_lv8_selected": {
+      "x": 3000,
+      "y": 3310
+    },
+    "br_camp_lv8": {
+      "x": 2840,
+      "y": 3310
+    },
+    "br_coast_ready_site": {
+      "x": 1930,
+      "y": 2810
     }
   }
 }

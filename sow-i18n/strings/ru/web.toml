@@ -335,7 +335,6 @@ hand_click_return = "Щёлкните, чтобы вернуться"
 hand_tap_return = "Коснитесь, чтобы вернуться"
 hand_click_nuke = "Сбросьте бомбу сюда"
 hand_tap_nuke = "Коснитесь, чтобы сбросить бомбу"
-hand_upgrade_progress = "Улучшение выполняется"
 
 
 campaign_school_complete_kicker = "Школа пройдена"

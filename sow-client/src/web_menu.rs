@@ -4516,7 +4516,7 @@ fn tutorial_collect_building_anchors(
     map_w: u32,
     under_construction: bool,
     cfg: &sow_core::game_config::GameConfig,
-) -> Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)> {
+) -> Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)> {
     if map_w == 0 {
         return Vec::new();
     }
@@ -4563,23 +4563,13 @@ fn tutorial_collect_building_anchors(
             );
             let center_tile = (footprint.left + footprint.width as i32 / 2) as u32
                 + (footprint.top + footprint.height as i32 / 2) as u32 * map_w;
-            // The same ratio the building card and the map ring draw.
-            let progress = building.under_construction.then(|| {
-                crate::render::world::overlays::construction_progress(
-                    building.kind,
-                    building.active_level(),
-                    building.reserved_level(),
-                    building.ticks_until_complete,
-                    cfg.tutorial,
-                )
-            });
-            Some((*kind, center_tile, building.id, level, cap, queued, progress.flatten()))
+            Some((*kind, center_tile, building.id, level, cap, queued))
         })
         .collect()
 }
 
 fn tutorial_project_building_anchors(
-    entries: &[(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)],
+    entries: &[(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)],
     map_w: u32,
     map_h: u32,
     input: &crate::app::InputState,
@@ -4592,7 +4582,7 @@ fn tutorial_project_building_anchors(
     let viewport_h = input.screen_h / sf;
     entries
         .iter()
-        .filter_map(|&(kind, center_tile, id, level, cap, queued, progress)| {
+        .filter_map(|&(kind, center_tile, id, level, cap, queued)| {
             let world_x = (center_tile % map_w) as f32 + 0.5;
             let world_y = (center_tile / map_w) as f32 + 0.5;
             tutorial_project_tile(Some(center_tile), map_w, map_h, input, sf)
@@ -4610,7 +4600,6 @@ fn tutorial_project_building_anchors(
                             "level": level,
                             "cap": cap,
                             "queued": queued,
-                            "progress": progress,
                         }),
                     )
                 })
@@ -4779,42 +4768,17 @@ fn tutorial_transport_destination(
     best_tile
 }
 
-/// Where a Port can go: the highest finished City with a legal Port site in its own coverage,
+/// Where a new Port can go: the highest finished City with a legal Port site in its own coverage,
 /// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
+/// Never conflates an existing Port's owner City with a City that can take another Port.
 fn tutorial_port_sites(
     app: &mut SowApp,
     snapshot: &sow_core::protocol::SimSnapshot,
     my_pid: u16,
 ) -> (Option<u64>, Option<u32>) {
-    // A port we inherited is already a usable prerequisite. Its parent is
-    // determined by the same coverage rule as the building panel.
-    if let Some(port) = snapshot
-        .buildings
-        .iter()
-        .filter(|b| b.owner_id == my_pid && b.kind == sow_core::game::BuildingKind::Port)
-        .max_by_key(|b| {
-            (
-                !b.warship_queue.is_empty(),
-                !b.under_construction,
-                b.active_level(),
-                std::cmp::Reverse(b.id),
-            )
-        })
-    {
-        let width = app.sim.map_w.max(1);
-        let city = sow_core::building::owning_city_for_coord(
-            my_pid,
-            port.tile_idx % width,
-            port.tile_idx / width,
-            &sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, width),
-            &app.sim.config,
-        )
-        .map(|city| city.id);
-        app.sim.tutorial_observation.port_sites = None;
-        return (city, None);
-    }
-    if let Some((tick, city, coast)) = app.sim.tutorial_observation.port_sites
+    if let Some((tick, bcount, city, coast)) = app.sim.tutorial_observation.port_sites
         && snapshot.tick.saturating_sub(tick) < 10
+        && bcount == snapshot.buildings.len()
     {
         return (city, coast);
     }
@@ -4917,8 +4881,107 @@ fn tutorial_port_sites(
                     })
             })
     };
-    app.sim.tutorial_observation.port_sites = Some((snapshot.tick, port_city, coast));
+    app.sim.tutorial_observation.port_sites =
+        Some((snapshot.tick, snapshot.buildings.len(), port_city, coast));
     (port_city, coast)
+}
+
+/// Canonical per-district buildability state for tutorial guidance.
+/// Uses the same `owning_city_for_coord` and `city_district_kind_limit` rules as placement.
+fn tutorial_district_sites(
+    snapshot: &sow_core::protocol::SimSnapshot,
+    my_pid: u16,
+    map_w: u32,
+    port_city_id: Option<u64>,
+    owned_coast_tile: Option<u32>,
+    cfg: &sow_core::game_config::GameConfig,
+    city_anchor: &impl Fn(&sow_core::protocol::BuildingSnapshot) -> Option<serde_json::Value>,
+) -> std::collections::BTreeMap<String, serde_json::Value> {
+    use sow_core::game::BuildingKind;
+    let mut out = std::collections::BTreeMap::new();
+    if map_w == 0 {
+        return out;
+    }
+    let cities = sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w);
+    let mut finished_cities: Vec<_> = snapshot
+        .buildings
+        .iter()
+        .filter(|b| {
+            b.owner_id == my_pid
+                && b.kind == BuildingKind::City
+                && !b.under_construction
+                && b.active_level() > 0
+        })
+        .collect();
+    finished_cities.sort_by_key(|c| (std::cmp::Reverse(c.active_level()), c.id));
+    let has_building_city = snapshot
+        .buildings
+        .iter()
+        .any(|b| b.owner_id == my_pid && b.kind == BuildingKind::City && b.under_construction);
+
+    for kind in BuildingKind::ACTIVE_DISTRICTS {
+        let (status, city_value) = if kind == BuildingKind::Port {
+            if let Some(id) = port_city_id {
+                let anchor = snapshot
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == id)
+                    .and_then(city_anchor)
+                    .unwrap_or(serde_json::Value::Null);
+                ("ready", anchor)
+            } else if owned_coast_tile.is_some() {
+                ("needs_coast_city", serde_json::Value::Null)
+            } else if has_building_city {
+                ("city_building", serde_json::Value::Null)
+            } else if finished_cities.is_empty() {
+                ("no_city", serde_json::Value::Null)
+            } else {
+                ("no_site", serde_json::Value::Null)
+            }
+        } else {
+            let room_city = finished_cities.iter().copied().find(|city| {
+                let limit = sow_core::building::city_district_kind_limit(city.active_level());
+                let count = snapshot
+                    .buildings
+                    .iter()
+                    .filter(|d| {
+                        d.id != city.id
+                            && d.owner_id == my_pid
+                            && d.kind == kind
+                            && sow_core::building::owning_city_for_coord(
+                                my_pid,
+                                d.tile_idx % map_w,
+                                d.tile_idx / map_w,
+                                &cities,
+                                cfg,
+                            )
+                            .is_some_and(|owner| owner.id == city.id)
+                    })
+                    .count() as u32;
+                count < limit
+            });
+            if let Some(city) = room_city {
+                ("ready", city_anchor(city).unwrap_or(serde_json::Value::Null))
+            } else if let Some(top_city) = finished_cities.first() {
+                (
+                    "at_limit",
+                    city_anchor(top_city).unwrap_or(serde_json::Value::Null),
+                )
+            } else if has_building_city {
+                ("city_building", serde_json::Value::Null)
+            } else {
+                ("no_city", serde_json::Value::Null)
+            }
+        };
+        out.insert(
+            kind.as_str().to_string(),
+            serde_json::json!({
+                "status": status,
+                "city": city_value,
+            }),
+        );
+    }
+    out
 }
 
 /// Tutorial hand anchors, as tile indices cached per snapshot tick.
@@ -5454,11 +5517,16 @@ fn tutorial_snapshot_payload(
             focus.as_str(),
             "expansion" | "expansion_follow" | "combat" | "tribes" | "diplomacy" | "victory"
         );
-    let (port_city_id, owned_coast_tile) = if ffa && focus == "naval" {
-        tutorial_port_sites(app, snapshot, my_pid)
-    } else {
-        (None, None)
-    };
+    let has_port = snapshot
+        .buildings
+        .iter()
+        .any(|b| b.owner_id == my_pid && b.kind == sow_core::game::BuildingKind::Port);
+    let (port_city_id, owned_coast_tile) =
+        if ffa && (focus == "naval" || (focus == "development" && !has_port)) {
+            tutorial_port_sites(app, snapshot, my_pid)
+        } else {
+            (None, None)
+        };
     let landing = if ffa && focus == "navigation" {
         tutorial_transport_destination(app, snapshot, my_pid)
     } else {
@@ -5910,12 +5978,25 @@ fn tutorial_snapshot_payload(
                 })
             })
     };
-    // Districts cap at their City's level, so new districts go to the highest finished City.
+    // Districts cap at their City's level, so expose canonical per-district city readiness.
+    let district_sites = if ffa && need_buildings {
+        tutorial_district_sites(
+            snapshot,
+            my_pid,
+            map_w,
+            port_city_id,
+            owned_coast_tile,
+            &app.sim.config,
+            &city_anchor,
+        )
+    } else {
+        Default::default()
+    };
     let district_city = upgrade_buildings
         .get("City")
         .cloned()
         .unwrap_or(serde_json::Value::Null);
-    // A Port goes to a City whose own coverage reaches legal shore, never a landlocked one.
+    // A Port goes strictly to a City whose coverage can accept a NEW legal coastal Port.
     let port_city = port_city_id
         .and_then(|id| snapshot.buildings.iter().find(|building| building.id == id))
         .and_then(city_anchor)
@@ -6095,6 +6176,7 @@ fn tutorial_snapshot_payload(
         "upgrade_buildings": upgrade_buildings,
         "upgrading_buildings": upgrading_buildings,
         "district_city": district_city,
+        "district_sites": district_sites,
         "port_city": port_city,
         "nameplate": nameplate_screen,
         "target_nameplate": target_nameplate,

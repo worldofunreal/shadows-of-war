@@ -335,7 +335,6 @@ hand_click_return = "点击返回"
 hand_tap_return = "轻触返回"
 hand_click_nuke = "在此投弹"
 hand_tap_nuke = "轻触在此投弹"
-hand_upgrade_progress = "升级进行中"
 
 
 campaign_school_complete_kicker = "课程完成"

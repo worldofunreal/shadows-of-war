@@ -731,43 +731,40 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   function syncEmoteTexts(hud: MenuHudPayload | null | undefined) {
     const catalog = window.SOW_EMOTE_CATALOG;
     if (!hud || !catalog || catalog.emotes.length !== 4) return;
-    const tutorialActive = hud.tutorial && hud.tutorial.active;
     const locale = String(window.SOW_LOCALE || "en");
     const texts = catalog.emotes.map(function (definition) {
       return SOW_t(definition.bubble_key);
     });
     // The catalog never changes, so the localized hero lines depend only on these two.
-    const nextHeroEmoteTextsKey = locale + (tutorialActive ? ":tutorial" : "");
+    const nextHeroEmoteTextsKey = locale;
     if (nextHeroEmoteTextsKey !== heroEmoteTextsKey) {
       const localized: Record<
         string,
         Record<string, [string, string, string]>
       > = {};
-      if (!tutorialActive) {
-        const voices = catalog.hero_voices;
-        const customIds = new Set(catalog.hero_custom_ids);
-        Object.keys(voices).forEach(function (heroId) {
-          const voice = voices[heroId];
-          if (
-            !/^(strategic|diplomatic|resolute|reflective)$/.test(voice)
-          )
-            return;
-          const kinds: Record<string, [string, string, string]> = {};
-          ["greet", "help", "threat", "celebrate", "annoyed"].forEach(
-            function (kind) {
-              const custom = customIds.has(heroId);
-              const variants = SOW_t(
-                "hero_emotes." + (custom ? heroId : voice) + "_" + kind,
-              )
-                .split("\n")
-                .slice(0, 3);
-              while (variants.length < 3) variants.push("");
-              kinds[kind] = [variants[0], variants[1], variants[2]];
-            },
-          );
-          localized[heroId] = kinds;
-        });
-      }
+      const voices = catalog.hero_voices;
+      const customIds = new Set(catalog.hero_custom_ids);
+      Object.keys(voices).forEach(function (heroId) {
+        const voice = voices[heroId];
+        if (
+          !/^(strategic|diplomatic|resolute|reflective)$/.test(voice)
+        )
+          return;
+        const kinds: Record<string, [string, string, string]> = {};
+        ["greet", "help", "threat", "celebrate", "annoyed"].forEach(
+          function (kind) {
+            const custom = customIds.has(heroId);
+            const variants = SOW_t(
+              "hero_emotes." + (custom ? heroId : voice) + "_" + kind,
+            )
+              .split("\n")
+              .slice(0, 3);
+            while (variants.length < 3) variants.push("");
+            kinds[kind] = [variants[0], variants[1], variants[2]];
+          },
+        );
+        localized[heroId] = kinds;
+      });
       heroEmoteTextsCache = localized;
       heroEmoteTextsKey = nextHeroEmoteTextsKey;
     }
@@ -10912,13 +10909,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     syncCompactHudDensity(hudScreen);
 
     const hud = hudState.hud;
-    const eraForRender =
-      hud.tutorial?.episode_id === "deploy_ffa" &&
-      hud.map_menu?.open &&
-      hud.map_menu.view === "building_details" &&
-      hud.era?.offer
-        ? { ...hud.era, offer: null }
-        : hud.era;
     const settings = hudState.settings || DEFAULT_HUD_SETTINGS;
     const settingsOpen = activeHudPanel === "settings";
     const inboxOpen = activeHudPanel === "inbox";
@@ -10929,27 +10919,38 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       "is-reduced-motion",
       Boolean(hudState.settings && hudState.settings.reduced_motion),
     );
+    let eraClosingPanels = false;
     eraView ||= createEraView(hudRoot, send, function () {
-      const hadOpen = activeHudPanel !== null || devSidebarOpen;
-      if (activeHudPanel !== null) {
-        setHudPanel(null);
+      if (eraClosingPanels) return;
+      eraClosingPanels = true;
+      try {
+        const previousPanel = activeHudPanel;
+        const hadOpen = previousPanel !== null || devSidebarOpen;
+        if (previousPanel !== null) {
+          setHudPanel(null);
+        }
+        if (previousPanel !== "building" && hudState?.hud?.map_menu?.open) {
+          send("close_map_context_menu");
+        }
+        if (devSidebarOpen) {
+          devSidebarOpen = false;
+          send("toggle_dev_sidebar");
+        }
+        // setHudPanel(null) closes the building sheet when it held the slot;
+        // the extra check above also clears radial/untracked map menus.
+        if (hadOpen) renderHud();
+      } finally {
+        eraClosingPanels = false;
       }
-      if (devSidebarOpen) {
-        devSidebarOpen = false;
-        send("toggle_dev_sidebar");
-      }
-      // setHudPanel(null) above already closes the building sheet when it held
-      // the slot, so no separate map-menu exclusion is needed here.
-      if (hadOpen) renderHud();
     });
     if (profilerActive()) {
       const tEra0 = performance.now();
-      eraView.render(eraForRender);
+      eraView.render(hud.era);
       const dtEra = performance.now() - tEra0;
       hudSubMs += dtEra;
       recordJsMetric("hud_era_view", dtEra);
     } else {
-      eraView.render(eraForRender);
+      eraView.render(hud.era);
     }
     const explicitSkin =
       hudState.selected_skin !== undefined
@@ -13131,10 +13132,25 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         active_boat?: unknown;
       } | null;
     };
+    let notifyTutorialMover = false;
     const placement = hudState.hud.building_placement;
     if (anchors.placement && placement) {
+      const prevX = Number(placement.anchor_x);
+      const prevY = Number(placement.anchor_y);
       Object.assign(placement, anchors.placement);
-      if (!placement.pending) positionPlacementOverlay(hudRefs.placementOverlay, placement);
+      if (!placement.pending) {
+        positionPlacementOverlay(hudRefs.placementOverlay, placement);
+        const nextX = Number(placement.anchor_x);
+        const nextY = Number(placement.anchor_y);
+        if (
+          !Number.isFinite(prevX) ||
+          !Number.isFinite(prevY) ||
+          Math.abs(nextX - prevX) > 0.5 ||
+          Math.abs(nextY - prevY) > 0.5
+        ) {
+          notifyTutorialMover = true;
+        }
+      }
     }
     const mapMenu = hudState.hud.map_menu;
     if (anchors.ring && ring.session && mapMenu) {
@@ -13146,9 +13162,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (movers.active_nuke !== undefined) hudState.hud.tutorial.active_nuke = movers.active_nuke;
       if (movers.warship !== undefined) hudState.hud.tutorial.warship = movers.warship;
       if (movers.active_boat !== undefined) hudState.hud.tutorial.active_boat = movers.active_boat;
-      if (typeof window.SOW_tutorial_mover_update === "function") {
-        window.SOW_tutorial_mover_update();
-      }
+      notifyTutorialMover = true;
+    }
+    if (notifyTutorialMover && typeof window.SOW_tutorial_mover_update === "function") {
+      window.SOW_tutorial_mover_update();
     }
   };
 

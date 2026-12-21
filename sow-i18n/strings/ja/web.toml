@@ -335,7 +335,6 @@ hand_click_return = "クリックして戻る"
 hand_tap_return = "タップして戻る"
 hand_click_nuke = "ここに核を落とす"
 hand_tap_nuke = "タップしてここに核を落とす"
-hand_upgrade_progress = "アップグレード中"
 
 
 campaign_school_complete_kicker = "レッスン完了"

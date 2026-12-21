@@ -13,6 +13,7 @@ fn apply_intents_with_local_feedback(
 ) -> f64 {
     let map_w = engine.state.map.width.max(1);
     let sim_ms = engine.state.tick as f64 * f64::from(engine.state.config.tick_rate_ms);
+    let tick_secs = engine.state.config.tick_rate_ms as f32 / 1000.0;
     let mut turn_time = None;
     let mut expanded = 0;
     let mut attacked = 0;
@@ -75,8 +76,20 @@ fn apply_intents_with_local_feedback(
             input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32])
         };
         let now = *turn_time.get_or_insert_with(web_time::Instant::now);
+        ui.blast_scene
+            .resolve_attack(attack.target_owner, attack.origin_world, tick_secs, now);
         ui.confirm_troop_order(attack, world, now, sim_ms);
     });
+    if ui.blast_scene.has_active()
+        && matches!(engine.state.phase, sow_core::game::GamePhase::Spawning { .. })
+        && let Some(tap) = intents.iter().rev().find_map(|order| match order.intent {
+            sow_core::protocol::GameplayIntent::Spawn { x, y } if order.player_id == my_id => Some([x, y]),
+            _ => None,
+        })
+        && let Some(home) = engine.state.player(my_id).and_then(|p| p.home)
+    {
+        ui.blast_scene.resolve_deploy(tap, home, web_time::Instant::now());
+    }
     if let Some(manual) = manual {
         manual.manual_expansions += expanded;
         manual.manual_attacks += attacked;

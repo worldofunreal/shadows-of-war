@@ -192,8 +192,8 @@ pub struct TutorialObservation {
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
     /// Viewport center tile ranking victory-focus targets; panning re-ranks them.
     pub guide_camera_tile: Option<(i32, i32)>,
-    /// Per tick: the finished City that can take a Port now, else the owned shore nearest home.
-    pub port_sites: Option<(u64, Option<u64>, Option<u32>)>,
+    /// Per tick (tick, building count): finished City with a legal new Port site, else owned shore.
+    pub port_sites: Option<(u64, usize, Option<u64>, Option<u32>)>,
     /// Cumulative drag during the direction-agnostic camera move lesson, in views (the shorter side).
     pub camera_pan_views: f64,
     pub camera_pan_last_center: Option<[f32; 2]>,
@@ -201,8 +201,8 @@ pub struct TutorialObservation {
     pub camera_pan_marker_id: Option<u16>,
     /// Per-tick cache of resolved upgrade/upgrading building anchors so camera pans only re-project.
     pub building_anchors_cache_key: Option<(u64, u16, usize)>,
-    pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)>,
-    pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)>,
+    pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
+    pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
     pub cached_top_city_military_camps: usize,
 }
 

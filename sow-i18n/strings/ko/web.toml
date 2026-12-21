@@ -335,7 +335,6 @@ hand_click_return = "클릭하여 돌아가기"
 hand_tap_return = "탭하여 돌아가기"
 hand_click_nuke = "여기에 폭탄 투하"
 hand_tap_nuke = "탭하여 여기에 투하"
-hand_upgrade_progress = "업그레이드 진행 중"
 
 
 campaign_school_complete_kicker = "과정 완료"

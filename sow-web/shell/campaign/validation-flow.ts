@@ -188,4 +188,60 @@ export function validateFlow(context: CampaignValidationContext) {
         checked.add(key);
     }
     byId.forEach((step) => cycle(step.id));
+
+    // Advisory check: in graph mode, warn when a build step has a path that never checks
+    // whether the player already owns or is building that structure.
+    if (definition.flow === "graph") {
+        const buildGuards: Record<string, string[]> = {
+            city: ["has_city", "city_building", "cities"],
+            tower: ["has_tower", "tower_building", "towers"],
+            farm: ["has_farm", "farm_building", "farms"],
+            factory: ["has_factory", "factory_building", "factories"],
+            trading_post: ["has_trading", "trading_building", "trading_posts"],
+            military_camp: ["has_camp", "camp_building", "military_camps", "has_camp_cap8", "camp_cap8_building"],
+            port: ["has_port", "port_building", "ports"],
+            sam: ["has_sam", "sam_building", "sams"],
+        };
+        const whenMentionsFact = (when: any, facts: Set<string>): boolean => {
+            if (!when || typeof when !== "object") return false;
+            if (typeof when.fact === "string" && facts.has(when.fact)) return true;
+            if (Array.isArray(when.all) && when.all.some((c: any) => whenMentionsFact(c, facts))) return true;
+            if (Array.isArray(when.any) && when.any.some((c: any) => whenMentionsFact(c, facts))) return true;
+            if (when.not && whenMentionsFact(when.not, facts)) return true;
+            return false;
+        };
+        reached.forEach((key) => {
+            const step = byId.get(key)!;
+            const triggerType = step.trigger?.type;
+            if (!triggerType || !buildGuards[triggerType] || step.id.includes("coast_city")) return;
+            const guardSet = new Set(buildGuards[triggerType]);
+            const seen = new Set<string>();
+            const queue = [definition.entry];
+            let unguarded = false;
+            while (queue.length) {
+                const cur = queue.pop()!;
+                if (cur === key) {
+                    unguarded = true;
+                    break;
+                }
+                if (seen.has(cur) || !byId.has(cur)) continue;
+                seen.add(cur);
+                const node = byId.get(cur)!;
+                if (node.type === "branch" && whenMentionsFact(node.when, guardSet)) continue;
+                edges(node).forEach((next) => queue.push(next));
+            }
+            if (unguarded) {
+                warnings.push({
+                    step: step.id,
+                    field: "trigger",
+                    message:
+                        "Reachable without checking " +
+                        buildGuards[triggerType][0] +
+                        " / " +
+                        buildGuards[triggerType][1] +
+                        " first.",
+                });
+            }
+        });
+    }
 }

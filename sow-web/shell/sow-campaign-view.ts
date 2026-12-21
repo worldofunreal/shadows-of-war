@@ -2222,16 +2222,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 }
             },
         });
-        // A waiting hand shows the building's own construction ratio, never the lesson's level count.
         const guideMetric =
             context.guideMetric ||
-            (anchor?.waiting
-                ? Number.isFinite(anchor.progress)
-                    ? { kind: "distance", mode: "progress", current: anchor.progress * 100, target: 100 }
-                    : null
-                : showGesture && step.id !== "deploy_ffa_dominate"
-                  ? compactGuideMetric(step, progress)
-                  : null);
+            (showGesture && step.id !== "deploy_ffa_dominate"
+                ? compactGuideMetric(step, progress)
+                : null);
         renderGuideMetric(
             // Camera cues keep only the distance left to a camera target.
             cameraCue && guideMetric?.kind !== "distance"
@@ -2246,7 +2241,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         gesture.classList.toggle("is-construction-waiting", anchor?.waiting === true);
         gesture.classList.toggle("is-status", statusDrawable);
         gesture.classList.toggle("is-compact", compactViewport);
-        const showFocus = Boolean(guideVisible && anchor.width);
+        const showFocus = Boolean(guideVisible && anchor.width && !context.deferFocus);
         if (showFocus) {
             focusCompletedStepId = "";
             const spotlightX = Number.isFinite(anchor.spotlightX) ? anchor.spotlightX : anchor.x;
@@ -2272,6 +2267,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     anchor.dimOutside !== false &&
                     Boolean(anchor.dimOutside || stepDimsOutside(step)),
             });
+        } else if (context.deferFocus) {
+            focusPanel.close();
         } else if (uiGuideDone && focusPanel.isOpen && focusCompletedStepId !== step.id) {
             focusCompletedStepId = step.id;
             focusPanel.complete(() => {

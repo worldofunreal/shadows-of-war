@@ -392,18 +392,22 @@ impl SowApp {
             sow_core::protocol::GameplayIntent::Spawn { x, y } => {
                 let wx = *x as f32 + 0.5;
                 let wy = *y as f32 + 0.5;
-                if self.ui.click_markers.len() >= 24 {
-                    self.ui.click_markers.remove(0);
+                let now = web_time::Instant::now();
+                if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts) {
+                    self.ui.blast_scene.spawn_deploy([wx, wy], now);
+                } else {
+                    if self.ui.click_markers.len() >= 24 {
+                        self.ui.click_markers.remove(0);
+                    }
+                    self.ui.click_markers.push(crate::app::ClickMarker {
+                        world_x: wx,
+                        world_y: wy,
+                        origin_world: None,
+                        start_time: now,
+                        kind: crate::app::ClickMarkerKind::Generic,
+                    });
                 }
-                self.ui.click_markers.push(crate::app::ClickMarker {
-                    world_x: wx,
-                    world_y: wy,
-                    origin_world: None,
-                    start_time: web_time::Instant::now(),
-                    kind: crate::app::ClickMarkerKind::Generic,
-                });
-                self.sfx
-                    .play_deploy(web_time::Instant::now(), self.spatial_sound_params(wx, wy));
+                self.sfx.play_deploy(now, self.spatial_sound_params(wx, wy));
             }
             sow_core::protocol::GameplayIntent::Attack(attack) => {
                 let now = web_time::Instant::now();
@@ -438,6 +442,17 @@ impl SowApp {
                 };
                 self.ui
                     .show_troop_order(attack.target_owner, [wx, wy], None, None, now);
+                if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts) {
+                    let from = self.sim.current_snapshot.as_ref().and_then(|snap| {
+                        snap.players
+                            .iter()
+                            .find(|p| p.id == my_id && (p.centroid_x != 0.0 || p.centroid_y != 0.0))
+                            .map(|p| [p.centroid_x, p.centroid_y])
+                    });
+                    self.ui
+                        .blast_scene
+                        .spawn_attack(attack.target_owner, [wx, wy], from, now);
+                }
                 if attack.target_owner != 0 {
                     let flash = crate::app::BorderFlashInstance {
                         player_id: attack.target_owner,

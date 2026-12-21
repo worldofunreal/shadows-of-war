@@ -49,6 +49,7 @@ export type TutorialRenderContext = CampaignRecord & {
     };
     statusOnly?: boolean;
     statusLabel?: string;
+    deferFocus?: boolean;
 };
 
 interface TutorialGuideState {
@@ -252,7 +253,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   offscreen: point.offscreen,
                   ...anchorWorld(point),
                   cameraTracked: true,
-                  progress: Number.isFinite(point.progress) ? Number(point.progress) : undefined,
               }
             : null;
     }
@@ -429,50 +429,144 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (kind === "City") return cityDock();
 
         const menu = hud?.map_menu;
+        const siteState = tutorial.district_sites?.[kind] || null;
+        const siteStatus = typeof siteState?.status === "string" ? siteState.status : "";
+        const targetCityRaw =
+            siteState?.city ?? (kind === "Port" ? tutorial.port_city : tutorial.district_city || tutorial.upgrade_buildings?.City);
+        const targetCityId = Number(targetCityRaw?.id);
+        const cityDockFallback = (guideState: string, hintOverride?: string) => {
+            const dock = cityDock();
+            return dock ? { ...dock, guideState, ...(hintOverride ? { hintOverride, instruction: hintOverride } : {}) } : null;
+        };
+        const upgradeCardAction = (card: HTMLElement | null, reason: string) => {
+            const upgradeBtn = card?.querySelector<HTMLElement>('[data-map-action="upgrade_structure"]');
+            if (upgradeBtn && !upgradeBtn.matches(":disabled") && upgradeBtn.getClientRects().length > 0) {
+                return {
+                    ...window.SOWCampaignView.resolveUiAnchor(upgradeBtn),
+                    control: upgradeBtn,
+                    guideState: "upgrade_city_for_cap",
+                    instruction: reason,
+                    hintOverride: reason,
+                };
+            }
+            return card
+                ? {
+                      ...window.SOWCampaignView.resolveUiAnchor(card),
+                      waiting: true,
+                      dimOutside: false,
+                      guideState: "blocked",
+                      instruction: reason,
+                      hintOverride: reason,
+                  }
+                : null;
+        };
         if (menu?.open && menu.view === "building_details") {
             const card = document.querySelector<HTMLElement>(
                 "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
             );
-            // A district built under a lower City could never pass that City's level,
-            // and a Port needs the City whose coverage reaches the shore.
-            const districtCity = kind === "Port" ? tutorial.port_city : tutorial.district_city;
-            const districtCityId = Number(districtCity?.id);
-            const lowerCity =
+            // A district built under a lower/full City hits that City's cap,
+            // and a Port needs the City whose coverage reaches legal shore.
+            const wrongCity =
                 menu.building?.kind === "City" &&
-                Number.isFinite(districtCityId) &&
-                Number(menu.building.building_id) !== districtCityId;
-            if (menu.building?.kind === "City" && !lowerCity) {
+                Number.isFinite(targetCityId) &&
+                Number(menu.building.building_id) !== targetCityId;
+            if (menu.building?.kind === "City" && !wrongCity) {
                 const district = card?.querySelector<HTMLElement>(`[data-select-district="${kind}"]`);
                 const name = district?.querySelector("[data-district-name]")?.textContent;
                 const button = controlAnchor(district ?? null, name || tr(step.title_key), step.id + ":" + menu.session);
-                if (button) return button;
+                if (button) return { ...button, guideState: "pick_district" };
                 const option = menu.building.district_options?.find((option: CampaignRecord) => option.kind === kind);
-                const busy = menu.building.under_construction || option?.pending;
-                if (card && (busy || (district && !option?.at_limit && !option?.coast_required))) {
+                if (option?.at_limit || siteStatus === "at_limit") {
+                    const action = upgradeCardAction(card, tr("hud.build_city_district_limit"));
+                    if (action) return action;
+                }
+                if (option?.coast_required) {
+                    const reason = tr("hud.build_coast_required");
+                    return card
+                        ? {
+                              ...window.SOWCampaignView.resolveUiAnchor(card),
+                              waiting: true,
+                              dimOutside: false,
+                              guideState: "blocked",
+                              instruction: reason,
+                              hintOverride: reason,
+                          }
+                        : null;
+                }
+                if (card && district) {
+                    const reason = tr("hud.action_unavailable");
                     return {
                         ...window.SOWCampaignView.resolveUiAnchor(card),
-                        instruction: tr(busy ? "hud.building_in_progress" : "hud.action_unavailable"),
                         waiting: true,
+                        dimOutside: false,
+                        guideState: "blocked",
+                        instruction: reason,
+                        hintOverride: reason,
                     };
                 }
             }
         }
 
-        const city =
-            kind === "Port"
-                ? mapGuideAnchor(tutorial.port_city)
-                : mapGuideAnchor(tutorial.district_city) || mapGuideAnchor(tutorial.upgrade_buildings?.City);
+        if (siteStatus === "needs_coast_city") {
+            return cityDockFallback("needs_coast_city", tr("tutorial.campaign_deploy_ffa_coast_city_place_hint"));
+        }
+        if (siteStatus === "city_building") {
+            const buildingCity = mapGuideAnchor(tutorial.upgrading_buildings?.City);
+            const reason = tr("hud.building_in_progress");
+            return {
+                ...(buildingCity || fallbackAnchor(step, tutorial) || { x: 0, y: 0 }),
+                waiting: true,
+                dimOutside: false,
+                guideState: "waiting_city",
+                instruction: reason,
+                hintOverride: reason,
+            };
+        }
+        if (siteStatus === "no_site") {
+            const reason = tr("hud.build_coast_required");
+            return {
+                ...(fallbackAnchor(step, tutorial) || { x: 0, y: 0 }),
+                waiting: true,
+                dimOutside: false,
+                guideState: "blocked",
+                instruction: reason,
+                hintOverride: reason,
+            };
+        }
+        const city = mapGuideAnchor(targetCityRaw);
+        if (siteStatus === "at_limit" && city) {
+            const reason = tr("hud.build_city_district_limit");
+            return {
+                ...city,
+                refocus: true,
+                dimOutside: false,
+                guideState: "upgrade_city_for_cap",
+                instruction: reason,
+                hintOverride: reason,
+            };
+        }
         if (city) {
             const instruction = city.offscreen
                 ? "tutorial.campaign_deploy_ffa_offscreen_hint"
                 : zoomMode() === "pinch"
                   ? "tutorial.campaign_practice_tap_city"
                   : "tutorial.campaign_practice_click_city";
-            return { ...city, refocus: true, instruction: tr(instruction) };
+            const text = tr(instruction);
+            const otherCityOpen =
+                menu?.open &&
+                menu.view === "building_details" &&
+                menu.building?.kind === "City" &&
+                Number.isFinite(targetCityId) &&
+                Number(menu.building.building_id) !== targetCityId;
+            return {
+                ...city,
+                refocus: true,
+                guideState: "open_target_city",
+                instruction: text,
+                ...(otherCityOpen ? { dimOutside: false, hintOverride: text } : {}),
+            };
         }
-        const buildingCity = mapGuideAnchor(tutorial.upgrading_buildings?.City);
-        if (buildingCity) return { ...buildingCity, instruction: tr("hud.building_in_progress"), waiting: true };
-        return cityDock();
+        return cityDockFallback("no_city");
     }
 
     function fallbackAnchor(step: CampaignStep, tutorial: CampaignRecord): TutorialAnchor | null {
@@ -492,7 +586,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         return playerAnchor(tutorial) || targetNameplate(tutorial);
     }
 
-    let eraOfferVisibleAt = 0;
 
     function renderContext(
         step: CampaignStep,
@@ -653,14 +746,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                       : null;
                 const action = (dynamicFactionAction && actionMode) || window.SOWCampaign.guideAction(step);
                 const fallbackKey =
-                    action === "upgrade_progress"
-                        ? "tutorial.hand_upgrade_progress"
-                        : action === "interact"
-                          ? "tutorial.hand_" + (context.zoomMode === "pinch" ? "tap" : "click")
-                          : "tutorial.hand_" +
-                            (context.zoomMode === "pinch" ? "tap" : "click") +
-                            "_" +
-                            action;
+                    action === "interact"
+                        ? "tutorial.hand_" + (context.zoomMode === "pinch" ? "tap" : "click")
+                        : "tutorial.hand_" +
+                          (context.zoomMode === "pinch" ? "tap" : "click") +
+                          "_" +
+                          action;
                 context.gestureLabel =
                     hasText(actionKey)
                         ? tr(actionKey)
@@ -761,36 +852,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusOnly = true;
             context.statusLabel = tr(step.hint_key || step.title_key);
         } else if (step && step.type === "objective") {
-            const guideAction = step.guide ? window.SOWCampaign.guideAction(step) : "";
-            const upgradeButtonGuided =
-                step.guide?.kind === "world" &&
-                step.guide.target === "upgrade_structure" &&
-                Boolean(
-                    anchor?.control ||
-                        (tutorial.upgrade_structure &&
-                            Number.isFinite(Number(tutorial.upgrade_structure.x))),
-                );
-            if (
-                !step.guide ||
-                guideAction === "upgrade_progress" ||
-                (step.trigger?.type === "structure_level" && !upgradeButtonGuided) ||
-                (step.trigger?.type === "city_upgrade" && Boolean(tutorial.upgrading_buildings?.City))
-            ) {
-                context.statusOnly = true;
-                const progressKind =
-                    step.trigger?.type === "city_upgrade" ? "City" : step.trigger?.kind;
-                const upgradingEntry =
-                    (step.trigger?.type === "structure_level" ||
-                        step.trigger?.type === "city_upgrade") &&
-                    progressKind
-                        ? tutorial.upgrading_buildings?.[progressKind]
-                        : null;
-                context.statusLabel = upgradingEntry
-                    ? Number(upgradingEntry.level || 0) >= 1
-                        ? tr("tutorial.hand_upgrade_progress")
-                        : tr("hud.building_in_progress")
-                    : context.gestureLabel || tr(step.hint_key || step.body_key || step.title_key);
-            }
         }
         if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting) {
             context.gestureLabel = tr("tutorial.campaign_deploy_ffa_offscreen_hint");
@@ -801,12 +862,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         } else if (anchor?.waiting) {
             context.statusOnly = true;
             context.statusLabel = anchor.instruction;
+            if (anchor.hintOverride) {
+                context.hintOverride = anchor.hintOverride;
+                context.gestureHint = anchor.hintOverride;
+            }
         } else if (anchor?.closePanel || anchor?.instruction) {
             context.statusOnly = false;
             context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
             context.gestureOverride =
                 anchor.offscreen && !anchor.closePanel ? "drag" : anchor.gesture || "tap";
             context.forceGestureText = true;
+            if (anchor.hintOverride && !anchor.closePanel) {
+                context.hintOverride = anchor.hintOverride;
+                context.gestureHint = anchor.hintOverride;
+            }
         }
         return context;
     }
@@ -939,7 +1008,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 };
             }
         }
-        if (anchor && step && step.dim_outside === true) {
+        if (anchor && step && step.dim_outside === true && anchor.dimOutside !== false && !anchor.waiting) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
                 // A building on the map gets a round cutout; a panel control keeps its own frame.
@@ -1176,42 +1245,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const trigger = step.trigger || {};
             const buildingNames: Record<string, string> = { city_level: "City", port_level: "Port" };
             const buildingKind = trigger.kind || buildingNames[String(trigger.type)];
-            const waitingProgress = ["structure_level", "city_level", "port_level"].includes(trigger.type);
-            const anchors = waitingProgress
-                ? tutorial.upgrading_buildings
-                : tutorial.upgrade_buildings;
-            const buildingAnchor =
-                (anchors && anchors[buildingKind]) || (anchors && anchors.City);
-            const progressLabel = (entry: CampaignRecord | null | undefined) =>
-                Number(entry?.level || 0) >= 1
-                    ? tr("tutorial.hand_upgrade_progress")
-                    : tr("hud.building_in_progress");
-            if (
-                !buildingAnchor ||
-                !Number.isFinite(Number(buildingAnchor.x)) ||
-                !Number.isFinite(Number(buildingAnchor.y))
-            ) {
-                const upgradeWaitPlayer = trigger.type === "structure_level" && tutorial.player;
-                return upgradeWaitPlayer &&
-                    Number.isFinite(Number(upgradeWaitPlayer.x)) &&
-                    Number.isFinite(Number(upgradeWaitPlayer.y))
-                    ? {
-                          x: Number(upgradeWaitPlayer.x),
-                          y: Number(upgradeWaitPlayer.y),
-                          cameraTracked: true,
-                          waiting: true,
-                          instruction: progressLabel(buildingAnchor),
-                      }
-                    : fallbackAnchor(step, tutorial);
-            }
+            // The building's own bar shows the wait: no hand while it rises.
+            if (["structure_level", "city_level", "port_level"].includes(trigger.type)) return null;
+            const buildingAnchor = tutorial.upgrade_buildings?.[buildingKind] || tutorial.upgrade_buildings?.City;
             const mapped = mapGuideAnchor(buildingAnchor);
-            if (waitingProgress && mapped) {
-                return {
-                    ...mapped,
-                    waiting: true,
-                    instruction: progressLabel(buildingAnchor),
-                };
-            }
             return mapped && { ...mapped, refocus: true };
         }
 
@@ -1272,10 +1309,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const busyEntry = tutorial.upgrading_buildings?.[expectedKind];
                 const expectedId = Number(readyEntry?.id);
                 const upgradingId = Number(busyEntry?.id);
-                const progressLabel = (level: unknown) =>
-                    Number(level || 0) >= 1
-                        ? tr("tutorial.hand_upgrade_progress")
-                        : tr("hud.building_in_progress");
                 const openMatchesTarget =
                     Boolean(openBuilding) &&
                     String(openBuilding.kind || "") === String(expectedKind) &&
@@ -1284,24 +1317,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         Number(openBuilding.building_id) === expectedId ||
                         (Number.isFinite(upgradingId) && Number(openBuilding.building_id) === upgradingId));
                 if (openMatchesTarget) {
-                    if (openBuilding.under_construction) {
-                        const cardEl =
-                            typeof document.querySelector === "function"
-                                ? document.querySelector<HTMLElement>(
-                                      "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
-                                  )
-                                : null;
-                        // The open card already says it and runs its own bar: the hand stays quiet.
-                        if (cardEl && cardEl.getClientRects().length > 0) return null;
-                        const busyAnchor = mapGuideAnchor(busyEntry);
-                        if (busyAnchor) {
-                            return {
-                                ...busyAnchor,
-                                waiting: true,
-                                instruction: progressLabel(busyEntry?.level ?? openBuilding.level),
-                            };
-                        }
-                    }
+                    // The open card shows its own construction bar: no hand over it.
+                    if (openBuilding.under_construction) return null;
                     // A level goal takes the Max button (Lv.N in one order); +1 is for a single level.
                     const card = "#sow-hud-map-menu.is-building-card ";
                     const maxBtn =
@@ -1329,22 +1346,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ) {
                             result = uiAnchor;
                         }
-                    }
-                }
-                if (
-                    !result &&
-                    busyEntry &&
-                    (!readyEntry ||
-                        triggerType === "city_upgrade" ||
-                        Number(busyEntry.level || 0) >= Number(readyEntry.level || 0))
-                ) {
-                    const busyAnchor = mapGuideAnchor(busyEntry);
-                    if (busyAnchor) {
-                        return {
-                            ...busyAnchor,
-                            waiting: true,
-                            instruction: progressLabel(busyEntry.level),
-                        };
                     }
                 }
             }
@@ -1376,24 +1377,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         } else {
             if (guide.target === "era_offer_card") {
                 const eraOverlay = document.querySelector<HTMLElement>(".sow-era:not(.hidden):not(.is-closing)");
-                if (!eraOverlay) {
-                    eraOfferVisibleAt = 0;
-                    return null;
-                }
-                if (eraOfferVisibleAt === 0) eraOfferVisibleAt = Date.now();
+                if (!eraOverlay) return null;
                 const cards = Array.from(eraOverlay.querySelectorAll<HTMLElement>(".sow-era__card"));
                 const safeCard =
                     eraOverlay.querySelector<HTMLElement>(".sow-era__card.is-safe") ||
                     eraOverlay.querySelector<HTMLElement>('.sow-era__card[data-slot="1"]') ||
                     cards[0];
                 const hoveredCard = eraOverlay.querySelector<HTMLElement>(".sow-era__card:hover");
-                const elapsed = Date.now() - eraOfferVisibleAt;
-                const recommend = !hoveredCard && elapsed >= 4500;
-                const picked = hoveredCard
-                    ? hoveredCard
-                    : recommend
-                      ? safeCard
-                      : cards[Math.floor(elapsed / 1400) % Math.max(1, cards.length)] || safeCard;
+                // The hand starts on the recommended (default) card and follows the pointer from there.
+                const recommend = !hoveredCard;
+                const picked = hoveredCard || safeCard;
                 if (
                     picked &&
                     picked.getClientRects().length > 0 &&
@@ -1401,10 +1394,21 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     typeof window.SOWCampaignView.resolveUiAnchor === "function"
                 ) {
                     const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+                    const anchor = window.SOWCampaignView.resolveUiAnchor(picked, eraOverlay);
+                    // The hand hangs down-right of its fingertip: aim at the card art's corner so the
+                    // hand rests on the picture and the card text stays readable.
+                    const art = picked.querySelector<HTMLElement>(".sow-era__card-art");
+                    if (art && art.getClientRects().length > 0) {
+                        const artRect = art.getBoundingClientRect();
+                        const cardRect = picked.getBoundingClientRect();
+                        const stacked = artRect.width < cardRect.width * 0.5;
+                        anchor.x = stacked ? artRect.left + 6 : artRect.left + artRect.width / 2 - 20;
+                        anchor.y = artRect.top + 6;
+                    }
                     return {
                         // The spotlight frames the whole offer, so the background darkens and the
                         // cards stay bright; the hand still points at the card.
-                        ...window.SOWCampaignView.resolveUiAnchor(picked, eraOverlay),
+                        ...anchor,
                         control: picked,
                         instruction: recommend
                             ? tr("tutorial.campaign_deploy_ffa_era_offer_recommended")
@@ -1413,7 +1417,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
                 return null;
             }
-            eraOfferVisibleAt = 0;
             if (guide.target === "map_canvas") {
                 const spots = Array.isArray(tutorial.deploy_spots) ? tutorial.deploy_spots : [];
                 if (spots.length > 0) {

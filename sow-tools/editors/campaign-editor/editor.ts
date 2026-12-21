@@ -4624,11 +4624,9 @@
       const actionKey = stepTextKey(model.step, actionSuffix),
         actionText = textValue(actionKey, state.previewLanguage);
       const fallbackKey =
-        guideAction === "upgrade_progress"
-          ? "tutorial.hand_upgrade_progress"
-          : guideAction === "interact"
-            ? "tutorial.hand_" + (zoomMode === "pinch" ? "tap" : "click")
-            : "tutorial.hand_" + (zoomMode === "pinch" ? "tap" : "click") + "_" + guideAction;
+        guideAction === "interact"
+          ? "tutorial.hand_" + (zoomMode === "pinch" ? "tap" : "click")
+          : "tutorial.hand_" + (zoomMode === "pinch" ? "tap" : "click") + "_" + guideAction;
       gestureLabel = actionText || translated(fallbackKey, state.previewLanguage);
     }
     if (zoomGuide && !cameraCue) {

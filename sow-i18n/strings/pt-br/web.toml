@@ -335,7 +335,6 @@ hand_click_return = "Clique para voltar"
 hand_tap_return = "Toque para voltar"
 hand_click_nuke = "Lance a bomba aqui"
 hand_tap_nuke = "Toque para lançar a bomba aqui"
-hand_upgrade_progress = "Melhoria em andamento"
 
 
 campaign_school_complete_kicker = "Lição concluída"
