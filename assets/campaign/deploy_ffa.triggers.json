@@ -419,9 +419,32 @@
         "side": "right"
       },
       "pause_game": false,
+      "next": "deploy_ffa_expand_spread",
+      "objective": "expansion",
+      "hold_after_complete_ms": 1500
+    },
+    {
+      "id": "deploy_ffa_expand_spread",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_expand_spread_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_expand_spread_hint",
+      "trigger": {
+        "type": "deployment_over",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "right"
+      },
+      "pause_game": false,
       "next": "br_expanding_recall",
       "objective": "expansion",
-      "hold_after_complete_ms": 500
+      "hold_after_complete_ms": 3000
     },
     {
       "id": "deploy_ffa_ratio_intro",
@@ -468,7 +491,7 @@
       "pause_game": true,
       "objective": "combat",
       "hold_after_complete_ms": 350,
-      "next": "br_tribe_bordering"
+      "next": "deploy_ffa_tribe_attack_last"
     },
     {
       "id": "deploy_ffa_tribe_reach_intro",
@@ -545,7 +568,8 @@
       "pause_game": true,
       "paused_action": "cancel_attack_then_resume",
       "next": "deploy_ffa_city_intro",
-      "objective": "tribes"
+      "objective": "tribes",
+      "hold_after_complete_ms": 500
     },
     {
       "id": "deploy_ffa_tribe_attack",
@@ -556,7 +580,7 @@
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "value": 1
+        "value": 2
       },
       "show_progress": false,
       "host": {
@@ -575,6 +599,36 @@
         "target": "tribe"
       },
       "paused_action": "expand_once_then_resume",
+      "next": "deploy_ffa_ratio_intro",
+      "objective": "tribes"
+    },
+    {
+      "id": "deploy_ffa_tribe_attack_last",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_tribe_attack_last_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_tribe_attack_last_hint",
+      "trigger": {
+        "type": "attack",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "tribe"
+      },
       "next": "deploy_ffa_tribe_conquer",
       "objective": "tribes"
     },
@@ -844,7 +898,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_ratio_intro",
+      "next": "br_tribe_bordering",
       "objective": "development"
     },
     {
@@ -3731,16 +3785,20 @@
       "x": 680,
       "y": 810
     },
-    "deploy_ffa_attack_tribe": {
+    "deploy_ffa_expand_spread": {
       "x": 990,
       "y": 810
     },
-    "br_expanding_recall": {
+    "deploy_ffa_attack_tribe": {
       "x": 1300,
       "y": 810
     },
-    "deploy_ffa_tribe_recall": {
+    "br_expanding_recall": {
       "x": 1610,
+      "y": 810
+    },
+    "deploy_ffa_tribe_recall": {
+      "x": 1920,
       "y": 810
     },
     "deploy_ffa_city_intro": {
@@ -4230,6 +4288,10 @@
     "deploy_ffa_emote_threat": {
       "x": 2850,
       "y": 3810
+    },
+    "deploy_ffa_tribe_attack_last": {
+      "x": 1300,
+      "y": 1810
     }
   }
 }

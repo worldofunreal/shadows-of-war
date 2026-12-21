@@ -88,7 +88,28 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
     let cityPreviewOrigin: { x: number; y: number } | null = null;
-    let cityPreviewMoved = false;
+    let cityPreviewStage: "drag" | "nudge" | "confirm" = "drag";
+    let cityPreviewNudgeClicked = false;
+    let cityPreviewListenerAttached = false;
+    const ensureCityNudgeListener = () => {
+        if (cityPreviewListenerAttached) return;
+        cityPreviewListenerAttached = true;
+        document.addEventListener(
+            "click",
+            (event) => {
+                const target = event.target as Element | null;
+                if (target?.closest?.("#sow-hud-placement-overlay [data-placement-nudge]")) {
+                    cityPreviewNudgeClicked = true;
+                }
+            },
+            true,
+        );
+    };
+    const resetCityPreviewState = () => {
+        cityPreviewOrigin = null;
+        cityPreviewStage = "drag";
+        cityPreviewNudgeClicked = false;
+    };
 
     function targetPlayer(step: CampaignRecord | null, hud: CampaignRecord | null | undefined) {
         // A target list is worked in order, so its current target is the marker's.
@@ -242,8 +263,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         };
         const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
         if (!placement && step.id === "deploy_ffa_city_place") {
-            cityPreviewOrigin = null;
-            cityPreviewMoved = false;
+            resetCityPreviewState();
         }
         if (placement) {
             if (placement.pending) return null;
@@ -254,23 +274,87 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 );
             if (placement.can_confirm) {
                 if (step.id === "deploy_ffa_city_place" && kind === "City") {
+                    ensureCityNudgeListener();
                     const ax = Number(placement.anchor_x);
                     const ay = Number(placement.anchor_y);
-                    if (Number.isFinite(ax) && Number.isFinite(ay)) {
-                        if (!cityPreviewOrigin) cityPreviewOrigin = { x: ax, y: ay };
-                        else if (ax !== cityPreviewOrigin.x || ay !== cityPreviewOrigin.y) cityPreviewMoved = true;
+                    const moved =
+                        Number.isFinite(ax) &&
+                        Number.isFinite(ay) &&
+                        cityPreviewOrigin !== null &&
+                        (ax !== cityPreviewOrigin.x || ay !== cityPreviewOrigin.y);
+                    if (Number.isFinite(ax) && Number.isFinite(ay) && !cityPreviewOrigin) {
+                        cityPreviewOrigin = { x: ax, y: ay };
                     }
-                    if (!cityPreviewMoved) {
-                        const arrow = document.querySelector<HTMLElement>(
-                            "#sow-hud-placement-overlay:not(.hidden) [data-placement-nudge]:not(:disabled)",
-                        );
-                        if (arrow?.getClientRects().length) {
-                            const label = hasText("tutorial.campaign_deploy_ffa_city_move_hint")
-                                ? tr("tutorial.campaign_deploy_ffa_city_move_hint")
-                                : tr("hud.build_placement");
-                            return { ...window.SOWCampaignView.resolveUiAnchor(arrow), control: arrow, instruction: label };
+                    if (cityPreviewStage === "drag") {
+                        if (cityPreviewNudgeClicked) {
+                            cityPreviewStage = "confirm";
+                            cityPreviewNudgeClicked = false;
+                        } else if (moved) {
+                            cityPreviewStage = "nudge";
+                            cityPreviewOrigin = { x: ax, y: ay };
+                        }
+                    } else if (cityPreviewStage === "nudge") {
+                        if (cityPreviewNudgeClicked || moved) {
+                            cityPreviewStage = "confirm";
+                            cityPreviewNudgeClicked = false;
                         }
                     }
+                    if (cityPreviewStage === "drag") {
+                        const preview = mapGuideAnchor({ x: placement.anchor_x, y: placement.anchor_y });
+                        if (preview && !preview.offscreen) {
+                            return {
+                                ...preview,
+                                width: 84,
+                                height: 84,
+                                dimOutside: false,
+                                cityStage: "drag",
+                                instruction: hasText("tutorial.campaign_deploy_ffa_city_drag_label")
+                                    ? tr("tutorial.campaign_deploy_ffa_city_drag_label")
+                                    : tr("hud.build_placement"),
+                            };
+                        }
+                    }
+                    if (cityPreviewStage === "nudge") {
+                        const arrows = Array.from(
+                            document.querySelectorAll<HTMLElement>(
+                                "#sow-hud-placement-overlay:not(.hidden) [data-placement-nudge]:not(:disabled)",
+                            ),
+                        ).filter((el) => el.getClientRects().length > 0);
+                        if (arrows.length) {
+                            const rightArrow =
+                                arrows.find((el) => el.dataset.placementNudge === "right") || arrows[0];
+                            let minL = Infinity,
+                                minT = Infinity,
+                                maxR = -Infinity,
+                                maxB = -Infinity;
+                            for (const el of arrows) {
+                                const r = el.getBoundingClientRect();
+                                minL = Math.min(minL, r.left);
+                                minT = Math.min(minT, r.top);
+                                maxR = Math.max(maxR, r.right);
+                                maxB = Math.max(maxB, r.bottom);
+                            }
+                            const base = window.SOWCampaignView.resolveUiAnchor(rightArrow);
+                            return {
+                                ...base,
+                                spotlightX: (minL + maxR) / 2,
+                                spotlightY: (minT + maxB) / 2,
+                                spotlightWidth: Math.max(48, maxR - minL + 8),
+                                spotlightHeight: Math.max(48, maxB - minT + 8),
+                                dimOutside: true,
+                                control: rightArrow,
+                                cityStage: "nudge",
+                                instruction: hasText("tutorial.campaign_deploy_ffa_city_nudge_label")
+                                    ? tr("tutorial.campaign_deploy_ffa_city_nudge_label")
+                                    : tr("hud.build_placement"),
+                            };
+                        }
+                    }
+                    const confirmAnchor = controlAnchor(
+                        document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
+                        tr("hud.build_confirm"),
+                    );
+                    return confirmAnchor && { ...confirmAnchor, cityStage: "confirm" };
                 }
                 return controlAnchor(
                     document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
@@ -533,20 +617,22 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             // A counted expansion: Six Sky reacts to every tap (`_tap_<n>`, `_tap_last`) and the bar fills.
             const taps = machineView && machineView.progress;
             if (
-                step.paused_action === "expand_once_then_resume" &&
-                step.trigger?.type === "territory" &&
+                ((step.paused_action === "expand_once_then_resume" && step.trigger?.type === "territory") ||
+                    step.trigger?.type === "attack") &&
                 taps &&
-                Number(taps.target) > 1
+                (Number(taps.target) > 1 ||
+                    hasText(stepTextKey(step, "_desktop_last_action")))
             ) {
                 const target = Math.ceil(Number(taps.target));
                 const current = Math.min(target, Math.floor(Number(taps.current)));
-                context.guideMetric = {
-                    kind: "distance",
-                    mode: "progress",
-                    current,
-                    target,
-                    label: `${current} / ${target}`,
-                };
+                if (target > 1)
+                    context.guideMetric = {
+                        kind: "distance",
+                        mode: "progress",
+                        current,
+                        target,
+                        label: `${current} / ${target}`,
+                    };
                 const tapKey = stepTextKey(step, current >= target - 1 ? "_tap_last" : "_tap_" + current);
                 if (current > 0 && hasText(tapKey)) context.hintOverride = tr(tapKey);
                 // The hand names the next tap: first "click to expand", then "again", then "one last time".
@@ -555,7 +641,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     (context.zoomMode === "pinch" ? "_mobile" : "_desktop") +
                         (current >= target - 1 ? "_last_action" : current > 0 ? "_repeat_action" : "_action"),
                 );
-                if (current > 0 && hasText(handKey)) context.gestureLabel = tr(handKey);
+                if ((current > 0 || target === 1) && hasText(handKey)) context.gestureLabel = tr(handKey);
             }
             if (step.trigger && step.trigger.type === "ui" && step.trigger.action === "map_menu_open") {
                 context.gestureOverride = context.zoomMode === "pinch" ? "hold" : "tap";
@@ -564,6 +650,49 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 context.hintOverride = tr(hintKey);
                 if (["drag", "hover"].includes(step.guide.gesture))
                     context.gestureHint = context.hintOverride;
+            }
+            if (step.id === "deploy_ffa_countdown") {
+                const secs = Number(hud?.spawn_timer_secs);
+                if (Number.isFinite(secs)) {
+                    // The closing line starts ~0.35 s earlier (was 1.2 s), so it stays readable.
+                    const phaseKey =
+                        secs <= 1.55
+                            ? "tutorial.campaign_deploy_ffa_countdown_0_hint"
+                            : secs <= 5.5
+                              ? "tutorial.campaign_deploy_ffa_countdown_5_hint"
+                              : secs <= 10.5
+                                ? "tutorial.campaign_deploy_ffa_countdown_10_hint"
+                                : "";
+                    if (phaseKey && hasText(phaseKey)) {
+                        context.hintOverride = tr(phaseKey);
+                        context.gestureHint = context.hintOverride;
+                    }
+                }
+            }
+            const cityStage = context.anchor?.cityStage;
+            if (step.id === "deploy_ffa_city_place" && (cityStage === "drag" || cityStage === "nudge" || cityStage === "confirm")) {
+                if (cityStage === "drag") {
+                    context.gestureOverride = "drag";
+                    context.gestureLabel = tr("tutorial.campaign_deploy_ffa_city_drag_label");
+                    context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_drag_hint");
+                    context.gestureHint = context.hintOverride;
+                    context.hostSpriteOverride = "six_sky_pointing";
+                    context.hostIdleOverride = "point_bob";
+                } else if (cityStage === "nudge") {
+                    context.gestureOverride = "tap";
+                    context.gestureLabel = tr("tutorial.campaign_deploy_ffa_city_nudge_label");
+                    context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_nudge_hint");
+                    context.gestureHint = context.hintOverride;
+                    context.hostSpriteOverride = "six_sky_pointing";
+                    context.hostIdleOverride = "point_bob";
+                } else {
+                    context.gestureOverride = "tap";
+                    context.gestureLabel = tr("hud.build_confirm");
+                    context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_confirm_hint");
+                    context.gestureHint = "";
+                    context.hostSpriteOverride = "six_sky_celebrate";
+                    context.hostIdleOverride = "cheer";
+                }
             }
         }
         if (step && step.guide?.kind === "ui" && step.guide.target === "deploy_timer") {

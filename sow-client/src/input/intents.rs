@@ -123,12 +123,9 @@ fn paused_tutorial_progress(
         GameplayIntent::Attack(attack) if attack.target_owner == 0 => {
             Some(observation.wilderness_orders_accepted)
         }
-        GameplayIntent::Attack(_) => Some(
-            observation
-                .attacks_by_faction_id
-                .values()
-                .fold(0, |total, count| total.saturating_add(*count)),
-        ),
+        // Accepted orders, not new attacks: a tap that joins a live attack on the same
+        // faction starts no new execution, so attacks_by_faction_id would miss it.
+        GameplayIntent::Attack(_) => Some(u64::from(observation.manual_attacks)),
         GameplayIntent::SendResources { .. } => Some(observation.resource_transfers),
         GameplayIntent::RequestResources { .. } | GameplayIntent::OfferToAllies { .. } => {
             Some(observation.resource_requests)
@@ -205,6 +202,17 @@ impl SowApp {
     }
 
     pub(crate) fn send_intent(&mut self, intent: sow_core::protocol::GameplayIntent) -> bool {
+        // TEMP tap-debug: remove with the other [tap-debug] lines.
+        if self.ui.tutorial_active {
+            let label: String = format!("{intent:?}").chars().take(110).collect();
+            log::warn!(
+                "[tap-debug] send paused={} action={:?} camera_only={} offline={} intent={label}",
+                self.sim.paused,
+                self.ui.tutorial_paused_action,
+                self.ui.tutorial_camera_only,
+                self.net.is_offline
+            );
+        }
         if self.ui.tutorial_active && self.net.is_offline && is_emote_intent(&intent) {
             return self.apply_tutorial_emote(intent);
         }
@@ -227,6 +235,8 @@ impl SowApp {
                 &intent,
             )
         {
+            // TEMP tap-debug: remove with the other [tap-debug] lines.
+            log::warn!("[tap-debug] gate-drop (silent) action={:?}", self.ui.tutorial_paused_action);
             return false;
         }
         if matches!(&intent, sow_core::protocol::GameplayIntent::Spawn { .. })

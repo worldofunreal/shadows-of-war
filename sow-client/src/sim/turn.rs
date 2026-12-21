@@ -710,6 +710,30 @@ impl SowApp {
                 }
                 _ => None,
             };
+            // TEMP tap-debug: remove with the other [tap-debug] lines.
+            let tap_before = match &intents[0].intent {
+                sow_core::protocol::GameplayIntent::Attack(attack) if observe_tutorial => {
+                    let map = &engine.state.map;
+                    let player = engine.state.player(my_id);
+                    let allied = player.is_some_and(|p| p.alliances.contains(&attack.target_owner));
+                    let troops = player.map_or(0.0, |p| p.troops);
+                    let mut frontier = 0u32;
+                    if let Some(p) = player {
+                        for raw in p.border_tiles.ones() {
+                            map.for_each_neighbor(raw % map.width, raw / map.width, |nx, ny| {
+                                if map.owner_id(nx, ny) == attack.target_owner
+                                    && map.terrain[map.ref_id(nx, ny)].is_land()
+                                {
+                                    frontier += 1;
+                                }
+                            });
+                        }
+                    }
+                    let mine = engine.attacks.iter().filter(|e| e.owner_id == my_id).count();
+                    Some((attack.target_owner, allied, frontier, troops, mine))
+                }
+                _ => None,
+            };
             let troops_spent = apply_intents_with_local_feedback(
                 observe_tutorial.then_some(&mut self.sim.tutorial_observation),
                 engine,
@@ -718,6 +742,13 @@ impl SowApp {
                 &intents,
                 my_id,
             );
+            if let Some((owner, allied, frontier, troops0, mine0)) = tap_before {
+                let troops1 = engine.state.player(my_id).map_or(0.0, |p| p.troops);
+                let mine1 = engine.attacks.iter().filter(|e| e.owner_id == my_id).count();
+                log::warn!(
+                    "[tap-debug] core owner={owner} allied={allied} contacts={frontier} troops {troops0:.2}->{troops1:.2} spent={troops_spent:.2} my_attacks {mine0}->{mine1}"
+                );
+            }
             let placement_result =
                 building_confirmation_result(pending, my_id, &intents, &engine.state.events);
             if let Some(before) = neutral_attack_troops_before {

@@ -349,6 +349,17 @@ impl SowApp {
     }
 
     pub(crate) fn handle_map_click(&mut self, x: f64, y: f64) {
+        // TEMP tap-debug: remove with the other [tap-debug] lines.
+        if self.ui.tutorial_active {
+            log::warn!(
+                "[tap-debug] tap x={x:.0} y={y:.0} camera_only={} marker={:?} marker_player={:?} paused_action={:?} paused={}",
+                self.ui.tutorial_camera_only,
+                self.ui.tutorial_marker_action,
+                self.ui.tutorial_marker_player_id,
+                self.ui.tutorial_paused_action,
+                self.sim.paused
+            );
+        }
         if self.ui.tutorial_camera_only {
             return;
         }
@@ -2005,6 +2016,18 @@ impl SowApp {
             self.add_map_feedback(crate::ui::UiText::new("hud.conquer_outside_border"));
             return;
         }
+        // TEMP tap-debug: remove with the other [tap-debug] lines.
+        if self.ui.tutorial_active {
+            log::warn!(
+                "[tap-debug] primary tile={tile_idx} owner={} my={} land={} attackable={} can_attack={} friendly={}",
+                target.owner,
+                target.my_id,
+                target.is_land,
+                target.is_attackable(),
+                self.can_attack(tile_idx, target.owner),
+                target.is_friendly()
+            );
+        }
         if target.is_friendly() {
             self.open_map_context_menu(x, y);
         } else if target.is_attackable() && !self.can_attack(tile_idx, target.owner) {
@@ -2018,6 +2041,21 @@ impl SowApp {
         let Some(target) = self.map_target(tile_idx) else {
             return false;
         };
+        // TEMP tap-debug: remove with the other [tap-debug] lines.
+        if self.ui.tutorial_active {
+            let troops = self.ui.app.hud_state.troops * self.ui.app.hud_state.attack_ratio as f64;
+            log::warn!(
+                "[tap-debug] attack_from_tile tile={tile_idx} owner={} land={} attackable={} allied={} teammate={} can_attack={} troops={troops:.2} min={:.2} betrayal={}",
+                target.owner,
+                target.is_land,
+                target.is_attackable(),
+                target.is_allied,
+                target.is_teammate,
+                self.can_attack(tile_idx, target.owner),
+                self.sim.config.attack_cost_neutral,
+                target.needs_betrayal_confirmation(),
+            );
+        }
         if !target.is_land {
             if let Some((col, row)) = self.tile_coords(tile_idx) {
                 self.add_click_marker(col, row);
