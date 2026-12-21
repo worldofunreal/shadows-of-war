@@ -116,6 +116,10 @@ interface TutorialRuntime {
     lastNukeGoldTopUpAt: number;
     lastAllianceOfferAt: number;
     lastResourceOfferAt: number;
+    resourceDecisionEnteredAt: number;
+    sawResourceOffer: boolean;
+    resourceOfferDisappearedAt: number;
+    expiredResourceOffers: Set<string>;
     resolvedReactions: Set<string>;
     priorChoices: CampaignRecord;
     failedEpisode: string | null;
@@ -209,6 +213,10 @@ interface TutorialRuntime {
         lastNukeGoldTopUpAt: 0,
         lastAllianceOfferAt: 0,
         lastResourceOfferAt: 0,
+        resourceDecisionEnteredAt: 0,
+        sawResourceOffer: false,
+        resourceOfferDisappearedAt: 0,
+        expiredResourceOffers: new Set(),
         resolvedReactions: new Set(),
         priorChoices: Object.create(null),
         failedEpisode: null,
@@ -271,6 +279,11 @@ interface TutorialRuntime {
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.lastNukeGoldTopUpAt = 0;
+        runtime.lastResourceOfferAt = 0;
+        runtime.resourceDecisionEnteredAt = 0;
+        runtime.sawResourceOffer = false;
+        runtime.resourceOfferDisappearedAt = 0;
+        runtime.expiredResourceOffers.clear();
         runtime.lastUnlockCommand = null;
         runtime.resolvedReactions = new Set();
         runtime.priorChoices = Object.create(null);
@@ -2205,11 +2218,16 @@ interface TutorialRuntime {
                         Number(hud.transfer.target_id) === Number(transferTarget.id),
                     );
                 }
+            } else if (mapAction === "hud_inbox" && hud.inbox_open === true) {
+                mapActionComplete = true;
             }
             if (mapActionComplete) {
                 runtime.uiCounts[mapAction] = (Number(runtime.uiCounts[mapAction]) || 0) + 1;
                 runtime.mapUiStepRecorded = true;
             }
+        }
+        if (runtime.expiredResourceOffers.size > 0) {
+            facts.resource_requests_expired_faction_ids = Array.from(runtime.expiredResourceOffers);
         }
         if (
             currentStep.trigger &&
@@ -2364,7 +2382,13 @@ interface TutorialRuntime {
                 });
             }
             if (machineView.step.campaign_offer_alliance_on_enter) runtime.lastAllianceOfferAt = 0;
-            if (machineView.step.campaign_offer_resource_request_on_enter) runtime.lastResourceOfferAt = 0;
+            if (machineView.step.campaign_offer_resource_request_on_enter) {
+                runtime.lastResourceOfferAt = 0;
+                runtime.resourceDecisionEnteredAt = Date.now();
+                runtime.sawResourceOffer = false;
+                runtime.resourceOfferDisappearedAt = 0;
+                scheduleCampaignWake(machineView.step.id, 15500);
+            }
             if (machineView.step.campaign_assault_on_enter) {
                 const assault = machineView.step.campaign_assault_on_enter;
                 send("activate_campaign_assault", {
@@ -2409,20 +2433,45 @@ interface TutorialRuntime {
             });
         }
         const resourceOffer = machineView.step.campaign_offer_resource_request_on_enter;
-        // Re-send if the request toast expired or was cleared before the player declined it.
         if (
             resourceOffer &&
-            !(facts.resource_offer_faction_ids || []).includes(resourceOffer.faction_id) &&
             !(facts.resource_requests_rejected_faction_ids || []).includes(resourceOffer.faction_id) &&
             !(facts.resource_requests_accepted_faction_ids || []).includes(resourceOffer.faction_id) &&
-            (facts.live_allies || []).includes(resourceOffer.faction_id) &&
-            Date.now() - runtime.lastResourceOfferAt > 3000
+            !runtime.expiredResourceOffers.has(resourceOffer.faction_id) &&
+            (facts.live_allies || []).includes(resourceOffer.faction_id)
         ) {
-            runtime.lastResourceOfferAt = Date.now();
-            send("offer_campaign_resource_request", {
-                faction_id: resourceOffer.faction_id,
-                campaign_session_id: Number(tutorial.campaign_session_id),
-            });
+            const nowMs = Date.now();
+            const activeOffer = (facts.resource_offer_faction_ids || []).includes(resourceOffer.faction_id);
+            if (activeOffer) {
+                runtime.sawResourceOffer = true;
+                runtime.resourceOfferDisappearedAt = 0;
+            } else if (runtime.sawResourceOffer) {
+                if (!runtime.resourceOfferDisappearedAt) {
+                    runtime.resourceOfferDisappearedAt = nowMs;
+                    scheduleCampaignWake(machineView.step.id, 500);
+                } else if (nowMs - runtime.resourceOfferDisappearedAt >= 450) {
+                    runtime.expiredResourceOffers.add(resourceOffer.faction_id);
+                    scheduleCampaignWake(machineView.step.id, 16);
+                }
+            } else if (
+                runtime.resourceDecisionEnteredAt > 0 &&
+                nowMs - runtime.resourceDecisionEnteredAt < 9000 &&
+                nowMs - runtime.lastResourceOfferAt > 3000
+            ) {
+                runtime.lastResourceOfferAt = nowMs;
+                send("offer_campaign_resource_request", {
+                    faction_id: resourceOffer.faction_id,
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            }
+            if (
+                !runtime.modalOpen &&
+                runtime.resourceDecisionEnteredAt > 0 &&
+                nowMs - runtime.resourceDecisionEnteredAt >= 15500
+            ) {
+                runtime.expiredResourceOffers.add(resourceOffer.faction_id);
+                scheduleCampaignWake(machineView.step.id, 16);
+            }
         }
         const nukeGoldStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
         if (nukeGoldStep) {
@@ -3200,6 +3249,11 @@ interface TutorialRuntime {
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.lastNukeGoldTopUpAt = 0;
+        runtime.lastResourceOfferAt = 0;
+        runtime.resourceDecisionEnteredAt = 0;
+        runtime.sawResourceOffer = false;
+        runtime.resourceOfferDisappearedAt = 0;
+        runtime.expiredResourceOffers.clear();
         runtime.failedEpisode = null;
         runtime.lastUnlockCommand = null;
         runtime.markerId = undefined;

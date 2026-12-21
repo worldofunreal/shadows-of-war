@@ -1668,8 +1668,38 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_resource_decision",
+      "next": "deploy_ffa_inbox_open",
       "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_inbox_open",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_inbox_open_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_inbox_open_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_inbox",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_inbox",
+        "gesture": "tap"
+      },
+      "dim_outside": true,
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "deploy_ffa_resource_decision",
+      "objective": "diplomacy",
+      "focus": "diplomacy"
     },
     {
       "id": "deploy_ffa_resource_decision",
@@ -1688,6 +1718,7 @@
         "target": "resource_request_card",
         "gesture": "tap"
       },
+      "dim_outside": false,
       "camera": {
         "shot": "link",
         "to": "requested_ally",
@@ -1700,8 +1731,7 @@
         "idle": "point_bob",
         "side": "auto"
       },
-      "pause_game": true,
-      "paused_action": "resolve_resource_request_then_resume",
+      "pause_game": false,
       "marker": {
         "target": "requested_ally"
       },
@@ -3921,8 +3951,12 @@
       "x": 3470,
       "y": 1810
     },
-    "deploy_ffa_resource_decision": {
+    "deploy_ffa_inbox_open": {
       "x": 3780,
+      "y": 1810
+    },
+    "deploy_ffa_resource_decision": {
+      "x": 4090,
       "y": 1810
     },
     "deploy_ffa_era2_intro": {

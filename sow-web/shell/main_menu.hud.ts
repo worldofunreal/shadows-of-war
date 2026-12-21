@@ -11431,6 +11431,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     const requestDecisionFocus = hud.tutorial?.facts?.guide_focus === "requests";
     if (requestDecisionFocus && !requestDecisionInboxOpened) {
       requestDecisionInboxOpened = true;
+      if (inboxFilter !== "all") inboxFilter = "all";
       if (activeHudPanel !== "inbox") setHudPanel("inbox");
     } else if (!requestDecisionFocus) {
       requestDecisionInboxOpened = false;

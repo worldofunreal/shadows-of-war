@@ -129,10 +129,14 @@ fn apply_intents_with_local_feedback(
                 }
                 GameplayIntent::AcceptResourceRequest { target_player }
                     if accepted_resource_targets.contains(target_player)
-                        && engine.state.events.iter().any(|event| matches!(event,
+                        && (engine.state.events.iter().any(|event| matches!(event,
                             GameEvent::ResourceTransferred { sender_id, receiver_id, .. }
                                 if *sender_id == my_id && receiver_id == target_player
-                        )) =>
+                        )) || !engine.resource_requests_proposed.iter().any(|request| {
+                            request.proposer == *target_player
+                                && request.target == my_id
+                                && !request.is_trade()
+                        })) =>
                 {
                     if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
                         manual

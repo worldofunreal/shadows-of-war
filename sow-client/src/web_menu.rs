@@ -1388,6 +1388,7 @@ impl SowApp {
                         }
                         engine.resource_request_cooldown_until.remove(&(actor, human));
                         engine.ai_help_ask_cooldown_until.remove(&actor);
+                        engine.help_call_cooldown_until.remove(&actor);
                         engine.ai_recipient_ask_cooldown_until.remove(&human);
                         Some((actor, Some((gold, troops))))
                     });
@@ -1401,6 +1402,39 @@ impl SowApp {
                                     troops,
                                 },
                             );
+                            // Bypass normal AI emergency-aid throttling (troop ratio / under-attack / pending cap)
+                            // so the scripted tutorial aid card always appears and shows a 15s countdown.
+                            if let Some(engine) = self.sim.engine.as_mut() {
+                                let ttl_half = sow_core::diplomacy::RESOURCE_REQUEST_TTL_TICKS / 2;
+                                let tick = engine.current_tick_u32();
+                                let tutorial_created_tick = if tick >= ttl_half {
+                                    tick - ttl_half
+                                } else {
+                                    tick
+                                };
+                                if let Some(existing) =
+                                    engine.resource_requests_proposed.iter_mut().find(|req| {
+                                        req.proposer == actor
+                                            && req.target == human
+                                            && !req.is_trade()
+                                    })
+                                {
+                                    existing.created_tick = tutorial_created_tick;
+                                } else {
+                                    engine.resource_requests_proposed.push(
+                                        sow_core::engine::ResourceRequestProposed {
+                                            proposer: actor,
+                                            target: human,
+                                            gold,
+                                            troops,
+                                            pay_gold: 0.0,
+                                            pay_troops: 0.0,
+                                            created_tick: tutorial_created_tick,
+                                        },
+                                    );
+                                    self.sim.last_synced_hud_key = None;
+                                }
+                            }
                         }
                         self.sim.tutorial_observation.campaign_resource_request = self
                             .sim

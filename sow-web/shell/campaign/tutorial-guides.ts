@@ -1397,6 +1397,20 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 lookupFacts,
             );
             if (!source || source.matches(":disabled") || source.getClientRects().length === 0) {
+                if (
+                    guide.target === "resource_request_card" &&
+                    (guideFacts || hud?.tutorial?.facts)?.guide_focus === "requests" &&
+                    document.querySelector("#sow-hud-inbox.hidden")
+                ) {
+                    const inboxBtn = window.SOWCampaignView.resolveUiTarget("hud_inbox", document);
+                    if (inboxBtn && !inboxBtn.matches(":disabled") && inboxBtn.getClientRects().length > 0) {
+                        return {
+                            ...window.SOWCampaignView.resolveUiAnchor(inboxBtn),
+                            control: inboxBtn,
+                            instruction: tr("tutorial.campaign_deploy_ffa_inbox_open_hint"),
+                        };
+                    }
+                }
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];
                 return (
                     (panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind])) ||

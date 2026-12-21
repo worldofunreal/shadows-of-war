@@ -185,7 +185,8 @@ export function create(
         const nukes: string[] = f.manual_nukes || [];
         const reqAidDone = Boolean(
             f.resource_requests_rejected_faction_ids?.includes("requested_ally") ||
-                f.resource_requests_accepted_faction_ids?.includes("requested_ally"),
+                f.resource_requests_accepted_faction_ids?.includes("requested_ally") ||
+                f.resource_requests_expired_faction_ids?.includes("requested_ally"),
         );
         const aliveTribes = ["tribe", "tribe_2", "tribe_3"].filter((r) => !dead(r));
         const camp = ready.MilitaryCamp;
@@ -507,7 +508,8 @@ export function create(
         } else if (trigger.type === "resource_request_resolved" && trigger.target) {
             current =
                 (facts.resource_requests_rejected_faction_ids || []).includes(trigger.target) ||
-                (facts.resource_requests_accepted_faction_ids || []).includes(trigger.target)
+                (facts.resource_requests_accepted_faction_ids || []).includes(trigger.target) ||
+                (facts.resource_requests_expired_faction_ids || []).includes(trigger.target)
                     ? 1
                     : 0;
             target = 1;
