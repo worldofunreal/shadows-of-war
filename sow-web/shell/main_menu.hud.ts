@@ -2464,13 +2464,6 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '" data-sow-tooltip-placement="bottom">' +
       hudIcon("inbox") +
       '<span class="sow-hud__inbox-badge" id="sow-hud-inbox-count" hidden>0</span></button>' +
-      '    <button class="sow-hud__icon-btn" type="button" data-command="toggle_leaderboard" aria-label="' +
-      esc(SOW_t("hud.rankings")) +
-      '" data-sow-tooltip="' +
-      esc(SOW_t("hud.rankings")) +
-      '" data-sow-tooltip-placement="bottom" data-sow-tooltip-tone="gold">' +
-      hudIcon("rankings", "sow-hud__action-icon") +
-      "</button>" +
       '    <button class="sow-hud__icon-btn hidden" type="button" data-command="toggle_dev_sidebar" id="sow-hud-dev-btn" hidden aria-label="' +
       esc(SOW_t("hud.dev_tools")) +
       '" data-sow-tooltip="' +
@@ -2584,6 +2577,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       esc(SOW_t("hud.era_automation")) +
       '" data-sow-tooltip-placement="start">' +
       hudIcon("bot") +
+      "</button>" +
+      '  <button type="button" class="sow-hud__icon-btn" data-command="toggle_leaderboard" aria-label="' +
+      esc(SOW_t("hud.rankings")) +
+      '" data-sow-tooltip="' +
+      esc(SOW_t("hud.rankings")) +
+      '" data-sow-tooltip-placement="start" data-sow-tooltip-tone="gold">' +
+      hudIcon("rankings", "sow-hud__action-icon") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +

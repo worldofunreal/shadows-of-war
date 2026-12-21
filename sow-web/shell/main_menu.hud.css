@@ -1306,6 +1306,15 @@ html[dir="rtl"] #sow-hud-dev-layer {
     padding: 5px 7px;
   }
 
+  /* Compact horizontal cards need a real identity lane beside the metrics.
+     The desktop 20% column leaves only a few characters after the avatar. */
+  .sow-hud__hover-card:not(.is-mobile-summary):not(:has(
+      .sow-hud__hover-buildings:not([hidden]),
+      .sow-hud__hover-building-preview:not([hidden])
+    )) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
   .sow-hud__hover-plate {
     --hover-avatar-size: 44px;
     gap: 6px;

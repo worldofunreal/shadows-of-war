@@ -1,5 +1,6 @@
-import { campaignBaseExpressions } from "./campaign/rules.ts";
-import { closeLayer, layerOpen, openLayer } from "./layer-motion.ts";
+import { campaignBaseExpressions, stepDimsOutside } from "./campaign/rules.ts";
+import { closeLayer, openLayer } from "./layer-motion.ts";
+import { createFocusPanel } from "./sow-focus-panel.ts";
 import {
     avatarAtlasCell,
     loadAvatarImage,
@@ -121,6 +122,287 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostPokeIndex = 0,
         hostSwapAnimation: Animation | null = null,
         hostPokeAnimation: Animation | null = null;
+    type BubbleAnimMode = "words" | "phrase";
+    type BubbleState = {
+        text: string;
+        hint: string;
+        visible: boolean;
+        closing: boolean;
+        swapToken: number;
+        anim: Animation | null;
+        hintAnim: Animation | null;
+    };
+    const hostBubbleState: BubbleState = {
+        text: "",
+        hint: "",
+        visible: false,
+        closing: false,
+        swapToken: 0,
+        anim: null,
+        hintAnim: null,
+    };
+    const handBubbleState: BubbleState = {
+        text: "",
+        hint: "",
+        visible: false,
+        closing: false,
+        swapToken: 0,
+        anim: null,
+        hintAnim: null,
+    };
+    const KINETIC_MAX_STAGGER = 7;
+    const KINETIC_ACCENT_RE = /[!\u00a1\u061f%\d]/;
+    const KINETIC_CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+    const wordSegmenter =
+        typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+            ? new Intl.Segmenter(undefined, { granularity: "word" })
+            : null;
+    function resetBubbleState(state: BubbleState) {
+        state.swapToken += 1;
+        if (state.anim) {
+            state.anim.cancel();
+            state.anim = null;
+        }
+        if (state.hintAnim) {
+            state.hintAnim.cancel();
+            state.hintAnim = null;
+        }
+        state.text = "";
+        state.hint = "";
+        state.visible = false;
+        state.closing = false;
+    }
+    function renderKineticText(el: HTMLElement, text: string, mode: BubbleAnimMode, animated: boolean) {
+        if (!animated || !text) {
+            setText(el, text);
+            return;
+        }
+        const fragment = doc.createDocumentFragment();
+        if (mode === "phrase") {
+            const span = doc.createElement("span");
+            span.className = "sow-kinetic-phrase";
+            span.textContent = text;
+            fragment.appendChild(span);
+            el.replaceChildren(fragment);
+            return;
+        }
+        let tokens = text.split(/(\s+)/);
+        const nonSpaceCount = tokens.filter((part) => part && !/^\s+$/.test(part)).length;
+        if (nonSpaceCount <= 1 && KINETIC_CJK_RE.test(text) && wordSegmenter) {
+            tokens = Array.from(wordSegmenter.segment(text), (item) => item.segment);
+        }
+        let wordIndex = 0;
+        for (const part of tokens) {
+            if (!part) continue;
+            if (/^\s+$/.test(part)) {
+                fragment.appendChild(doc.createTextNode(part));
+                continue;
+            }
+            const span = doc.createElement("span");
+            span.className = KINETIC_ACCENT_RE.test(part)
+                ? "sow-kinetic-word is-accent"
+                : "sow-kinetic-word";
+            span.style.setProperty("--k-i", String(Math.min(wordIndex, KINETIC_MAX_STAGGER)));
+            span.textContent = part;
+            fragment.appendChild(span);
+            wordIndex += 1;
+        }
+        el.replaceChildren(fragment);
+    }
+    function updateBubble(params: {
+        bubble: HTMLElement;
+        textEl: HTMLElement;
+        hintEl?: HTMLElement;
+        state: BubbleState;
+        text: string;
+        hint?: string;
+        visible: boolean;
+        mode: BubbleAnimMode;
+        reducedMotion: boolean;
+        delay?: number;
+        hintVisible?: boolean;
+        onTextSwapped?: () => void;
+        onExitDone?: () => void;
+    }) {
+        const { bubble, textEl, hintEl, state, text, mode, reducedMotion } = params;
+        const hint = params.hint || "";
+        const hintVisible = Boolean(params.hintVisible && hint);
+        const kineticAnimated = !reducedMotion;
+        const canAnimate = kineticAnimated && typeof bubble.animate === "function";
+        const animateHint = (baseDelay: number) => {
+            if (!hintEl) return;
+            hintEl.hidden = !hintVisible;
+            if (hintVisible) {
+                setText(hintEl, hint);
+                if (state.hintAnim) {
+                    state.hintAnim.cancel();
+                    state.hintAnim = null;
+                }
+                if (kineticAnimated && typeof hintEl.animate === "function") {
+                    const hintAnim = hintEl.animate(
+                        [
+                            { opacity: 0, translate: "0 6px" },
+                            { opacity: 1, translate: "0 0" },
+                        ],
+                        {
+                            duration: 180,
+                            delay: baseDelay + 55,
+                            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                            fill: "backwards",
+                        },
+                    );
+                    state.hintAnim = hintAnim;
+                    hintAnim.onfinish = () => {
+                        if (state.hintAnim === hintAnim) state.hintAnim = null;
+                    };
+                }
+            } else if (state.hintAnim) {
+                state.hintAnim.cancel();
+                state.hintAnim = null;
+            }
+        };
+        if (!params.visible || !text) {
+            if (!state.visible && !state.closing) {
+                bubble.hidden = true;
+                if (hintEl) hintEl.hidden = true;
+                return;
+            }
+            if (state.closing) return;
+            if (!canAnimate) {
+                bubble.hidden = true;
+                if (hintEl) hintEl.hidden = true;
+                resetBubbleState(state);
+                params.onExitDone?.();
+                return;
+            }
+            const exitToken = ++state.swapToken;
+            state.visible = false;
+            state.closing = true;
+            if (state.anim) {
+                state.anim.cancel();
+                state.anim = null;
+            }
+            if (state.hintAnim) {
+                state.hintAnim.cancel();
+                state.hintAnim = null;
+            }
+            const exitAnim = bubble.animate(
+                [
+                    { opacity: 0.94, scale: "1.04 0.96", translate: "0 -2px", offset: 0.25 },
+                    { opacity: 0, scale: "0.80 0.90", translate: "0 10px" },
+                ],
+                {
+                    duration: 135,
+                    easing: "cubic-bezier(0.4, 0, 1, 1)",
+                    fill: "forwards",
+                },
+            );
+            state.anim = exitAnim;
+            exitAnim.onfinish = () => {
+                if (state.swapToken !== exitToken || state.anim !== exitAnim || !state.closing) return;
+                state.anim = null;
+                state.closing = false;
+                state.text = "";
+                state.hint = "";
+                exitAnim.cancel();
+                bubble.hidden = true;
+                if (hintEl) hintEl.hidden = true;
+                params.onExitDone?.();
+            };
+            return;
+        }
+        const appeared = !state.visible;
+        const textChanged = state.text !== text;
+        const hintChanged = state.hint !== hint || Boolean(hintEl && hintEl.hidden === hintVisible);
+        const enterDelay = appeared ? params.delay || 0 : 0;
+        bubble.hidden = false;
+        if (appeared) {
+            state.closing = false;
+            const token = ++state.swapToken;
+            if (state.anim) {
+                state.anim.cancel();
+                state.anim = null;
+            }
+            bubble.style.setProperty("--k-delay", enterDelay + "ms");
+            renderKineticText(textEl, text, mode, kineticAnimated);
+            if (canAnimate) {
+                const enterAnim = bubble.animate(
+                    [
+                        { opacity: 0, scale: "0.78 1.14", translate: "0 12px" },
+                        { opacity: 1, scale: "1.07 0.95", translate: "0 -4px", offset: 0.56 },
+                        { opacity: 1, scale: "0.98 1.02", translate: "0 1px", offset: 0.80 },
+                        { opacity: 1, scale: "1 1", translate: "0 0" },
+                    ],
+                    {
+                        duration: 260,
+                        delay: enterDelay,
+                        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                        fill: enterDelay ? "backwards" : "none",
+                    },
+                );
+                state.anim = enterAnim;
+                enterAnim.onfinish = () => {
+                    if (state.swapToken === token && state.anim === enterAnim) state.anim = null;
+                };
+            }
+            animateHint(enterDelay);
+        } else if (textChanged) {
+            const token = ++state.swapToken;
+            if (state.anim) {
+                state.anim.cancel();
+                state.anim = null;
+            }
+            if (state.hintAnim) {
+                state.hintAnim.cancel();
+                state.hintAnim = null;
+            }
+            if (!canAnimate) {
+                bubble.style.setProperty("--k-delay", "0ms");
+                renderKineticText(textEl, text, mode, kineticAnimated);
+                animateHint(0);
+                params.onTextSwapped?.();
+            } else {
+                const outAnim = bubble.animate(
+                    [{ opacity: 0.12, scale: "0.86 1.08", translate: "0 -6px" }],
+                    {
+                        duration: 90,
+                        easing: "cubic-bezier(0.4, 0, 1, 1)",
+                        fill: "forwards",
+                    },
+                );
+                state.anim = outAnim;
+                outAnim.onfinish = () => {
+                    if (state.swapToken !== token || state.anim !== outAnim || !state.visible || destroyed) return;
+                    outAnim.cancel();
+                    bubble.style.setProperty("--k-delay", "0ms");
+                    renderKineticText(textEl, text, mode, kineticAnimated);
+                    animateHint(0);
+                    params.onTextSwapped?.();
+                    const inAnim = bubble.animate(
+                        [
+                            { opacity: 0, scale: "0.82 1.12", translate: "0 10px" },
+                            { opacity: 1, scale: "1.07 0.95", translate: "0 -3px", offset: 0.54 },
+                            { opacity: 1, scale: "0.985 1.015", translate: "0 1px", offset: 0.80 },
+                            { opacity: 1, scale: "1 1", translate: "0 0" },
+                        ],
+                        {
+                            duration: 240,
+                            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                        },
+                    );
+                    state.anim = inAnim;
+                    inAnim.onfinish = () => {
+                        if (state.swapToken === token && state.anim === inAnim) state.anim = null;
+                    };
+                };
+            }
+        } else if (hintChanged && !state.anim) {
+            animateHint(0);
+        }
+        state.text = text;
+        state.hint = hintVisible ? hint : "";
+        state.visible = true;
+    }
     root.classList.add("sow-story");
     root.classList.toggle("has-guide-skip", Boolean(options.guideSkipLabel));
     root.innerHTML =
@@ -141,7 +423,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         uid +
         '-hint"></p><div class="sow-story__meter"><progress></progress><output></output></div></div>' +
         '<button class="sow-story__locate" type="button" data-story-focus>⌖</button></aside>' +
-        '<div class="sow-story__spotlight sow-layer sow-guide-dim" aria-hidden="true" hidden></div>' +
         '<div class="sow-story__stage" hidden>' +
         '<div class="sow-story__confetti" aria-hidden="true"></div>' +
         '<div class="sow-story__host" data-host-side="left" data-host-idle="none">' +
@@ -263,6 +544,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostPokeAnimation.cancel();
             hostPokeAnimation = null;
         }
+        resetBubbleState(hostBubbleState);
         if (hostFrontTimer) {
             clearTimeout(hostFrontTimer);
             hostFrontTimer = 0;
@@ -278,6 +560,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
         }
         delete hostBox.dataset.hostBehindHud;
+        delete hostBox.dataset.hostUnder;
         delete hostBox.dataset.hostEra;
         hostNudgeStepId = null;
         hostNudgeFired = false;
@@ -707,8 +990,24 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     ? hostConfig.nudge_key
                     : step.hint_key || step.body_key || step.title_key;
             const calloutText = context.hintOverride || t(calloutKey);
-            setText(hostCalloutText, calloutText);
-            hostCallout.hidden = !calloutText;
+            const enterKind = firstAppearance
+                ? hostConfig.enter || "slide_left"
+                : hostConfig.enter || "swap_pop";
+            const bubbleDelay =
+                !hostBubbleState.visible &&
+                (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up")
+                    ? 120
+                    : 0;
+            updateBubble({
+                bubble: hostCallout,
+                textEl: hostCalloutText,
+                state: hostBubbleState,
+                text: calloutText,
+                visible: Boolean(calloutText),
+                mode: "words",
+                reducedMotion,
+                delay: bubbleDelay,
+            });
             hostCallout.classList.toggle("is-nudged", hostNudgeFired);
             // A step that talks again (the next tap of a count) gets the same hop as a nudge.
             if (!stepChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
@@ -738,9 +1037,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     hostNudgeFired = true;
                     const nudgeText = t(hostConfig.nudge_key);
                     if (nudgeText) {
-                        setText(hostCalloutText, nudgeText);
-                        hostCallout.hidden = false;
+                        updateBubble({
+                            bubble: hostCallout,
+                            textEl: hostCalloutText,
+                            state: hostBubbleState,
+                            text: nudgeText,
+                            visible: true,
+                            mode: "words",
+                            reducedMotion: reducedMotionActive(),
+                        });
                         hostCallout.classList.add("is-nudged");
+                        lastCalloutText = nudgeText;
                     }
                     if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function") {
                         hostFigure.animate(
@@ -758,7 +1065,15 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 }, delay);
             }
         } else {
-            hostCallout.hidden = true;
+            updateBubble({
+                bubble: hostCallout,
+                textEl: hostCalloutText,
+                state: hostBubbleState,
+                text: "",
+                visible: false,
+                mode: "words",
+                reducedMotion,
+            });
             hostCallout.classList.remove("is-nudged");
         }
 
@@ -796,16 +1111,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                         ],
                         { duration: 460, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
                     );
-                    if (!hostCallout.hidden && typeof hostCallout.animate === "function") {
-                        hostCallout.animate(
-                            [
-                                { opacity: 0, transform: "translate3d(-4px, 6px, 0) scale(0.86)" },
-                                { opacity: 1, transform: "translate3d(0, -2px, 0) scale(1.04)", offset: 0.7 },
-                                { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
-                            ],
-                            { duration: 300, delay: 90, easing: "cubic-bezier(0.22, 1.25, 0.36, 1)", fill: "backwards" },
-                        );
-                    }
                     if (firstAppearance) options.onHostCue?.("enter");
                 } else if (spriteChanged) {
                     // Anticipation squash → arc pop stretch → settle.
@@ -854,7 +1159,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         return true;
     }
-    const spotlight = find(".sow-story__spotlight");
     const stage = find(".sow-story__stage"),
         hostConfetti = find(".sow-story__confetti"),
         hostBox = find(".sow-story__host"),
@@ -862,6 +1166,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostPoke = find(".sow-story__host-poke"),
         hostCallout = find(".sow-story__host-callout"),
         hostCalloutText = find(".sow-story__host-callout-text");
+    const focusPanel = createFocusPanel({
+        container: root,
+        scoped: true,
+        zIndex: 2,
+        priority: 20,
+        before: stage,
+        reducedMotion: reducedMotionActive,
+        liteEffects: () => touchEffects?.matches === true,
+    });
+    let focusCompletedStepId = "";
     let hostSprite = find<HTMLImageElement>(".sow-story__host-sprite");
     const view = doc.defaultView;
     let portraitFrame = 0,
@@ -1168,9 +1482,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             (statusOnly ? "status" : "guide");
         if (measureKey !== guideLabelMeasureKey) {
             guideLabelMeasureKey = measureKey;
-            const rect = gestureLabel.getBoundingClientRect();
-            guideLabelWidth = rect.width;
-            guideLabelHeight = rect.height;
+            guideLabelWidth = gestureLabel.offsetWidth;
+            guideLabelHeight = gestureLabel.offsetHeight;
         }
         const viewportWidth = root.clientWidth,
             viewportHeight = root.clientHeight;
@@ -1436,7 +1749,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             guidePositionStepId = null;
             clearHomeGuideAnimation();
             clearHostState();
-            closeLayer(spotlight);
+            resetBubbleState(handBubbleState);
+            gesture.classList.remove("is-exiting");
+            focusCompletedStepId = "";
+            focusPanel.close();
             closeLayer(shade);
             gesture.classList.remove("is-following", "is-camera-following", "is-status", "is-compact");
             clearNudge();
@@ -1792,34 +2108,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     zoomButtonGuide ||
                     ["drag", "pan_keys", "hover"].includes(gestureType) ||
                     Boolean(context.gestureLabel)));
-        gestureLabel.hidden = !labeledGesture;
-        const gestureTitleKey = zoomGuide
-            ? gestureType === "zoom_in"
-                ? "hud.zoom_in"
-                : "hud.zoom_out"
-            : zoomButtonGuide
-              ? step.guide.target === "hud_zoom_in"
-                  ? "hud.zoom_in"
-                  : "hud.zoom_out"
-              : step.title_key;
-        if (labeledGesture)
-            setText(
-                gestureCopy,
-                cameraCue
-                    ? cameraCueLabel
-                    : compactStatusVisible
-                      ? statusLabel
-                      : context.gestureLabel || t(gestureTitleKey),
-            );
-        const showGestureHint = cameraCue
-            ? Boolean(cameraCueHint)
-            : !compactStatusVisible &&
-              showGestureText &&
-              (["drag", "hover"].includes(gestureType) || zoomGuide) &&
-              Boolean(context.gestureHint || context.hintOverride);
-        gestureHint.hidden = !showGestureHint;
-        if (showGestureHint)
-            setText(gestureHint, cameraCue ? cameraCueHint : context.gestureHint || context.hintOverride);
         // A tapped UI target is done: the guide leaves at once, even while the step lingers
         // (e.g. Home keeps its step until the camera arrives).
         const uiGuideDone = Boolean(
@@ -1838,9 +2126,61 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             Number.isFinite(anchor.y),
         );
         const statusDrawable = Boolean(compactStatusVisible && statusLabel);
+        const gestureTitleKey = zoomGuide
+            ? gestureType === "zoom_in"
+                ? "hud.zoom_in"
+                : "hud.zoom_out"
+            : zoomButtonGuide
+              ? step.guide.target === "hud_zoom_in"
+                  ? "hud.zoom_in"
+                  : "hud.zoom_out"
+              : step.title_key;
+        const gestureCopyText = labeledGesture
+            ? cameraCue
+                ? cameraCueLabel
+                : compactStatusVisible
+                  ? statusLabel
+                  : context.gestureLabel || t(gestureTitleKey)
+            : "";
+        const showGestureHint = cameraCue
+            ? Boolean(cameraCueHint)
+            : !compactStatusVisible &&
+              showGestureText &&
+              (["drag", "hover"].includes(gestureType) || zoomGuide) &&
+              Boolean(context.gestureHint || context.hintOverride);
+        const gestureHintText = showGestureHint
+            ? cameraCue
+                ? cameraCueHint
+                : context.gestureHint || context.hintOverride
+            : "";
+        const showGesture = Boolean(guideVisible || statusDrawable);
+        updateBubble({
+            bubble: gestureLabel,
+            textEl: gestureCopy,
+            hintEl: gestureHint,
+            state: handBubbleState,
+            text: gestureCopyText,
+            hint: gestureHintText,
+            hintVisible: showGestureHint,
+            visible: Boolean(labeledGesture && showGesture),
+            mode: "phrase",
+            reducedMotion,
+            onTextSwapped: () => {
+                if (guideX !== null && guideY !== null && !gesture.hidden && !gestureLabel.hidden) {
+                    positionGuideLabel({ x: guideX, y: guideY }, gesture.classList.contains("is-status"));
+                }
+            },
+            onExitDone: () => {
+                if (!handBubbleState.visible && !handBubbleState.closing && !gesture.classList.contains("is-exiting")) return;
+                if (!handBubbleState.visible && !handBubbleState.closing) {
+                    gesture.hidden = true;
+                    gesture.classList.remove("is-exiting");
+                }
+            },
+        });
         const guideMetric =
             context.guideMetric ||
-            ((guideVisible || statusDrawable) && step.id !== "deploy_ffa_dominate"
+            (showGesture && step.id !== "deploy_ffa_dominate"
                 ? compactGuideMetric(step, progress)
                 : null);
         renderGuideMetric(
@@ -1851,24 +2191,53 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             reducedMotion,
             step.id,
         );
-        gesture.hidden = !guideVisible && !statusDrawable;
+        const keepLabelForExit = !showGesture && handBubbleState.closing;
+        gesture.classList.toggle("is-exiting", keepLabelForExit);
+        gesture.hidden = !showGesture && !keepLabelForExit;
         gesture.classList.toggle("is-construction-waiting", anchor?.waiting === true);
         gesture.classList.toggle("is-status", statusDrawable);
         gesture.classList.toggle("is-compact", compactViewport);
-        if (guideVisible && anchor.width) {
-            openLayer(spotlight);
-            spotlight.classList.toggle(
-                "is-dimmed",
+        const showFocus = Boolean(guideVisible && anchor.width);
+        if (showFocus) {
+            focusCompletedStepId = "";
+            const spotlightX = Number.isFinite(anchor.spotlightX) ? anchor.spotlightX : anchor.x;
+            const spotlightY = Number.isFinite(anchor.spotlightY) ? anchor.spotlightY : anchor.y;
+            const spotlightWidth = Number.isFinite(anchor.spotlightWidth)
+                ? anchor.spotlightWidth
+                : anchor.width;
+            const spotlightHeight = Number.isFinite(anchor.spotlightHeight)
+                ? anchor.spotlightHeight
+                : anchor.height;
+            focusPanel.show({
+                x: spotlightX,
+                y: spotlightY,
+                width: spotlightWidth,
+                height: spotlightHeight,
+                pad: 6,
+                radius: anchor.round ? undefined : 8,
+                round: anchor.round === true,
                 // `dim_outside: false` keeps the map lit while the player still acts on it.
-                step.dim_outside !== false && Boolean(anchor.dimOutside || step.guide.kind === "ui"),
-            );
-        } else closeLayer(spotlight);
-        setHostFront(layerOpen(spotlight) && spotlight.classList.contains("is-dimmed"));
+                dim: step.dim_outside !== false && Boolean(anchor.dimOutside || stepDimsOutside(step)),
+            });
+        } else if (uiGuideDone && focusPanel.isOpen && focusCompletedStepId !== step.id) {
+            focusCompletedStepId = step.id;
+            focusPanel.complete(() => {
+                if (focusCompletedStepId === step.id) focusPanel.close();
+            });
+        } else if (!(uiGuideDone && focusCompletedStepId === step.id)) {
+            focusPanel.close();
+        }
+        // The build panel's Build/Cancel buttons must stay free: Six Sky stays behind the HUD (not
+        // above the dim) and her bubble steps aside while the guide points inside that panel.
+        const underPanel = Boolean(
+            anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
+        );
+        hostBox.dataset.hostUnder = String(underPanel);
+        setHostFront(!underPanel && focusPanel.isDimmed);
         guideSkip.hidden = !(
             options.guideSkipLabel &&
             options.onDismiss &&
-            layerOpen(spotlight) &&
-            spotlight.classList.contains("is-dimmed")
+            focusPanel.isDimmed
         );
         if (!guideSkip.hidden) {
             setText(guideSkip, options.guideSkipLabel);
@@ -1961,21 +2330,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 : (anchor.toY == null ? targetY : anchor.toY) - targetY;
             gesture.style.setProperty("--guide-dx", guideDx + "px");
             gesture.style.setProperty("--guide-dy", guideDy + "px");
-            if (anchor.width) {
-                const spotlightX = Number.isFinite(anchor.spotlightX) ? anchor.spotlightX : anchor.x;
-                const spotlightY = Number.isFinite(anchor.spotlightY) ? anchor.spotlightY : anchor.y;
-                const spotlightWidth = Number.isFinite(anchor.spotlightWidth)
-                    ? anchor.spotlightWidth
-                    : anchor.width;
-                const spotlightHeight = Number.isFinite(anchor.spotlightHeight)
-                    ? anchor.spotlightHeight
-                    : anchor.height;
-                spotlight.classList.toggle("is-round", anchor.round === true);
-                spotlight.style.width = spotlightWidth + 12 + "px";
-                spotlight.style.height = spotlightHeight + 12 + "px";
-                spotlight.style.left = spotlightX - spotlightWidth / 2 - 6 + "px";
-                spotlight.style.top = spotlightY - spotlightHeight / 2 - 6 + "px";
-            }
         } else if (statusDrawable) {
             gesture.classList.remove("is-following");
             const cameraTracking = anchor.cameraTracked === true;
@@ -2098,7 +2452,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     const keyboardTarget = options.guideSkipLabel ? doc : root;
     keyboardTarget.addEventListener("keydown", keys as EventListener, Boolean(options.guideSkipLabel));
     function repositionGuide(x: number, y: number): boolean {
-        if (!guideWasVisible || gesture.hidden || !model || root.hidden) return false;
+        if (!guideWasVisible || gesture.hidden || gesture.classList.contains("is-exiting") || !model || root.hidden) return false;
         if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
         if (x === guideX && y === guideY) return true;
         gesture.style.transform = guideTransform(x, y);
@@ -2119,6 +2473,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearHomeGuideAnimation();
             clearCelebrationTimers();
             clearHostState();
+            resetBubbleState(handBubbleState);
+            focusPanel.destroy();
             if (hostBackdrop) {
                 hostBackdrop.remove();
                 hostBackdrop = null;

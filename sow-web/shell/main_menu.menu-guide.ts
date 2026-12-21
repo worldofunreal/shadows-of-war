@@ -1,5 +1,5 @@
 import { UI_TARGETS } from "./campaign/rules.ts";
-import { closeLayer, openLayer } from "./layer-motion.ts";
+import { createFocusPanel, type FocusPanelController } from "./sow-focus-panel.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
 import type {
     CampaignDefinition,
@@ -134,7 +134,8 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     let lastMatchesPlayed: number | null = null;
     let wasInMainMenu = false;
     let whisperHost: HTMLElement | null = null;
-    let spotlightEl: HTMLElement | null = null;
+    let focusPanel: FocusPanelController | null = null;
+    let focusParent: HTMLElement | null = null;
     let highlightedTarget: Element | null = null;
     let lastRenderedKey = "";
 
@@ -174,7 +175,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         clearHighlight();
         activeWhisper = null;
         lastRenderedKey = "";
-        if (spotlightEl) closeLayer(spotlightEl);
+        if (focusPanel) focusPanel.close();
         if (whisperHost) {
             whisperHost.hidden = true;
             whisperHost.innerHTML = "";
@@ -333,6 +334,18 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             current_step: null,
             status: "completed",
         });
+        const panel = focusPanel;
+        if (panel && panel.isOpen) {
+            clearHighlight();
+            activeWhisper = null;
+            lastRenderedKey = "";
+            if (whisperHost) {
+                whisperHost.hidden = true;
+                whisperHost.innerHTML = "";
+            }
+            panel.complete(() => panel.close());
+            return;
+        }
         hideWhisper();
     }
 
@@ -456,35 +469,35 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         return el;
     }
 
-    function ensureSpotlightEl(menuEl: HTMLElement): HTMLElement {
-        if (spotlightEl && spotlightEl.parentElement === menuEl) return spotlightEl;
-        const existing = menuEl.querySelector<HTMLElement>(".sow-menu-whisper-spotlight");
-        if (existing) {
-            spotlightEl = existing;
-            return existing;
-        }
-        const el = document.createElement("div");
-        el.className = "sow-menu-whisper-spotlight sow-layer sow-guide-dim is-dimmed";
-        el.setAttribute("aria-hidden", "true");
-        el.hidden = true;
-        menuEl.appendChild(el);
-        spotlightEl = el;
-        return el;
+    function ensureFocusPanel(menuEl: HTMLElement): FocusPanelController {
+        if (focusPanel && focusParent === menuEl) return focusPanel;
+        if (focusPanel) focusPanel.destroy();
+        focusParent = menuEl;
+        focusPanel = createFocusPanel({
+            container: menuEl,
+            scoped: false,
+            zIndex: 40,
+            priority: 10,
+        });
+        return focusPanel;
     }
 
     function positionSpotlight(menuEl: HTMLElement, targetEl: Element) {
-        const el = ensureSpotlightEl(menuEl);
+        const panel = ensureFocusPanel(menuEl);
         const rect = targetEl.getBoundingClientRect();
         if (!rect || rect.width <= 0 || rect.height <= 0) {
-            closeLayer(el);
+            panel.close();
             return;
         }
-        const pad = 6;
-        el.style.left = Math.round(rect.left - pad) + "px";
-        el.style.top = Math.round(rect.top - pad) + "px";
-        el.style.width = Math.round(rect.width + pad * 2) + "px";
-        el.style.height = Math.round(rect.height + pad * 2) + "px";
-        openLayer(el);
+        panel.show({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            width: rect.width,
+            height: rect.height,
+            pad: 6,
+            radius: 10,
+            dim: true,
+        });
     }
 
     function targetSelectorFor(targetKey: string): string {
@@ -574,7 +587,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         }
         if (screen === "browser") {
             // Keep the Create Game hint without dimming the live lobby list.
-            if (spotlightEl) closeLayer(spotlightEl);
+            if (focusPanel) focusPanel.close();
         } else {
             positionSpotlight(menuEl, targetEl);
         }
@@ -623,7 +636,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 const menuEl = menuRoot();
                 if (!menuEl || !activeWhisper || !highlightedTarget) return;
                 if (latestFacts.screen === "browser") {
-                    if (spotlightEl) closeLayer(spotlightEl);
+                    if (focusPanel) focusPanel.close();
                 } else {
                     positionSpotlight(menuEl, highlightedTarget);
                 }
