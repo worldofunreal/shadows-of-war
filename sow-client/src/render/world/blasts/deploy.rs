@@ -168,6 +168,7 @@ impl DropFx {
             lifetime_secs: fade,
             kind: BLAST_KIND_DEPLOY_GROUND,
             seed: self.seed,
+            lift: 0.0,
         };
         if !tail || t >= 0.0 {
             push(false, inst);

@@ -33,6 +33,7 @@ const UNDER_ATTACK_GAP: Duration = Duration::from_secs(7);
 const ELIMINATION_GAP: Duration = Duration::from_millis(550);
 const NUKE_GAP: Duration = Duration::from_millis(320);
 const ERROR_GAP: Duration = Duration::from_millis(220);
+const IDLE_TAP_GAP: Duration = Duration::from_millis(90);
 const FLEET_GAP: Duration = Duration::from_millis(180);
 const NAVAL_SINK_GAP: Duration = Duration::from_millis(380);
 const TRADE_GAP: Duration = Duration::from_millis(850);
@@ -101,6 +102,7 @@ pub(crate) struct SfxDirector {
     last_nuke_impact: Option<Instant>,
     last_mirv_split: Option<Instant>,
     last_sam_intercept: Option<Instant>,
+    last_sam_launch: Option<Instant>,
     last_fleet: Option<Instant>,
     last_naval_shot: Option<Instant>,
     last_naval_impact: Option<Instant>,
@@ -114,6 +116,7 @@ pub(crate) struct SfxDirector {
     last_emote: Option<Instant>,
     ability_burst: AbilityBurstGate,
     last_error: Option<Instant>,
+    last_idle_tap: Option<Instant>,
     pending_elimination: Option<PendingElimination>,
     pending_naval_sink: Option<PendingNavalSink>,
     under_attack_active: bool,
@@ -145,6 +148,7 @@ impl Default for SfxDirector {
             last_nuke_impact: None,
             last_mirv_split: None,
             last_sam_intercept: None,
+            last_sam_launch: None,
             last_fleet: None,
             last_naval_shot: None,
             last_naval_impact: None,
@@ -158,6 +162,7 @@ impl Default for SfxDirector {
             last_emote: None,
             ability_burst: AbilityBurstGate::default(),
             last_error: None,
+            last_idle_tap: None,
             pending_elimination: None,
             pending_naval_sink: None,
             under_attack_active: false,
@@ -845,7 +850,13 @@ impl SfxDirector {
         } else {
             (0u8, 0.74)
         };
-        self.push_spatial(AudioCue::BuildingDemolished, subtype, spatial, intensity, None);
+        self.push_spatial(
+            AudioCue::BuildingDemolished,
+            subtype,
+            spatial,
+            intensity,
+            None,
+        );
     }
 
     // ── Nuclear & SAM Defense ──────────────────────────────────────────
@@ -876,7 +887,13 @@ impl SfxDirector {
         self.push_spatial(AudioCue::MirvSplit, 3, spatial, 1.0, None);
     }
 
-    pub(crate) fn play_sam_intercept(&mut self, now: Instant, spatial: SpatialSoundParams) {
+    /// `bomb`: 0 Atom, 1 Hydrogen, 2 MIRV warhead (docs/sam-vfx.md § Sonido).
+    pub(crate) fn play_sam_intercept(
+        &mut self,
+        now: Instant,
+        bomb: u8,
+        spatial: SpatialSoundParams,
+    ) {
         if !self.playing_allowed()
             || !Self::open_gap(
                 &mut self.last_sam_intercept,
@@ -886,7 +903,26 @@ impl SfxDirector {
         {
             return;
         }
-        self.push_spatial(AudioCue::SamIntercept, 0, spatial, 0.9, None);
+        self.push_spatial(AudioCue::SamIntercept, bomb.min(2), spatial, 0.9, None);
+    }
+
+    /// One battery firing `missiles` interceptors at once: one sound, with a grain per missile
+    /// (up to 3). `tier` 1 Atomic, 2 Modern, 3 Future.
+    pub(crate) fn play_sam_launch(
+        &mut self,
+        now: Instant,
+        tier: u8,
+        missiles: usize,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.playing_allowed()
+            || !Self::open_gap(&mut self.last_sam_launch, now, Duration::from_millis(120))
+        {
+            return;
+        }
+        let grains = missiles.clamp(1, 3) as u8 - 1;
+        let subtype = (tier.clamp(1, 3) - 1) | (grains << 2);
+        self.push_spatial(AudioCue::SamLaunch, subtype, spatial, 0.75, None);
     }
 
     pub(crate) fn play_nuke_impact(
@@ -973,6 +1009,15 @@ impl SfxDirector {
             return;
         }
         self.push_ui(AudioCue::ActionError, 0, 0.75, None);
+    }
+
+    /// A map tap the game heard but has nothing to do with: your own land, or a target with no
+    /// land border and no sea route. One soft neutral tap, never the error sound or a message.
+    pub(crate) fn play_tap_idle(&mut self, now: Instant) {
+        if !self.client_active || !Self::open_gap(&mut self.last_idle_tap, now, IDLE_TAP_GAP) {
+            return;
+        }
+        self.push_ui(AudioCue::UiClick, 0, 0.6, None);
     }
 
     pub(crate) fn play_result(&mut self, won: bool) {

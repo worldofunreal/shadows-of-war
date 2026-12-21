@@ -737,6 +737,7 @@ fn render_transport_targets(
                             eta_seconds: None,
                             eta_text: String::new(),
                             is_warship,
+                            is_nuke: false,
                             start_time: now,
                             fade_out_at: None,
                         });
@@ -749,6 +750,49 @@ fn render_transport_targets(
                     .eta_seconds
                     .filter(|seconds| seconds.is_finite())
                     .map(|seconds| seconds.ceil().max(1.0) as u32);
+                if marker.eta_seconds != eta_seconds {
+                    marker.eta_seconds = eta_seconds;
+                    marker.eta_text = eta_seconds.map_or_else(String::new, |s| s.to_string());
+                }
+                marker.fade_out_at = None;
+            }
+        }
+
+        if my_id != 0 {
+            // Own Atom and Hydrogen bombs count down at their epicenter like a boat at its landing.
+            // The key's top bit keeps projectile ids apart from fleet ids.
+            let tick_secs = sim.config.tick_rate_ms.max(1.0) as f32 / 1000.0;
+            for projectile in &snapshot.projectiles {
+                if projectile.owner_id != my_id
+                    || !matches!(
+                        projectile.kind,
+                        sow_core::game::ProjectileKind::Nuke { level: 1 | 2 }
+                    )
+                {
+                    continue;
+                }
+                let key = projectile.id | (1u64 << 63);
+                ui.transport_target_seen.insert(key);
+                let marker = ui
+                    .transport_target_markers
+                    .entry(key)
+                    .or_insert(TransportTargetMarker {
+                        tile_idx: projectile.dst_tile,
+                        eta_seconds: None,
+                        eta_text: String::new(),
+                        is_warship: false,
+                        is_nuke: true,
+                        start_time: now,
+                        fade_out_at: None,
+                    });
+                let steps_left = projectile
+                    .path
+                    .len()
+                    .saturating_sub(1)
+                    .saturating_sub(projectile.path_cursor);
+                let ticks_left =
+                    steps_left.div_ceil(usize::from(projectile.steps_per_tick.max(1)));
+                let eta_seconds = Some((ticks_left as f32 * tick_secs).ceil().max(1.0) as u32);
                 if marker.eta_seconds != eta_seconds {
                     marker.eta_seconds = eta_seconds;
                     marker.eta_text = eta_seconds.map_or_else(String::new, |s| s.to_string());
@@ -817,12 +861,30 @@ fn render_transport_targets(
             (age * TRANSPORT_TARGET_ROTATIONS_PER_SEC).fract()
         };
         let center_px = [center[0] * sf, center[1] * sf];
-        let beacon_color = if marker.is_warship {
+        let beacon_color = if marker.is_nuke {
+            [1.0, 0.30, 0.12, alpha]
+        } else if marker.is_warship {
             [0.20, 0.98, 0.50, alpha]
         } else {
             [player_rgb[0], player_rgb[1], player_rgb[2], alpha]
         };
-        text.push_landing_beacon(center_px, 25.0 * sf, rotation, beacon_color);
+        if marker.is_nuke {
+            // A wider, slower sweep inside a breathing warning ring marks the blast, not a landing.
+            let pulse = if ui.app.settings_state.reduced_motion {
+                0.5
+            } else {
+                (age * 1.5).fract()
+            };
+            text.push_ring(
+                center_px,
+                (34.0 + 10.0 * pulse) * sf,
+                [1.0, 0.30, 0.12, alpha * (1.0 - pulse) * 0.8],
+                (2.0 * sf).max(1.0),
+            );
+            text.push_landing_beacon(center_px, 30.0 * sf, rotation * 0.5, beacon_color);
+        } else {
+            text.push_landing_beacon(center_px, 25.0 * sf, rotation, beacon_color);
+        }
         if marker.eta_seconds.is_some() {
             let font_size = TRANSPORT_TARGET_ETA_FONT_SIZE * sf;
             let mut style = dev_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]);

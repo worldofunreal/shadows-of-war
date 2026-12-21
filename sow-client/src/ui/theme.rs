@@ -109,7 +109,7 @@ pub mod dev_config {
                 vfx_nameplate_troops: true,
                 vfx_feedback_cards: false,
                 feedback_text_scale: 0.86,
-                feedback_streak_scale: 1.0,
+                feedback_streak_scale: 0.76,
                 feedback_outline_boost: 1.0,
                 feedback_shadow_boost: 1.15,
                 font_face_dilate: -0.2,

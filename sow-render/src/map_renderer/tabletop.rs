@@ -183,7 +183,8 @@ impl Tabletop {
         (vertices, indices)
     }
 
-    pub fn project(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+    /// Terrain height under a world point, in the units `project_at_height` lifts by.
+    pub fn ground_height(&self, [x, y]: [f32; 2]) -> f32 {
         let gx = (x / self.step_x).clamp(0.0, self.cells_x as f32);
         let gy = (y / self.step_y).clamp(0.0, self.cells_y as f32);
         let cx = (gx as usize).min(self.cells_x - 1);
@@ -194,12 +195,21 @@ impl Tabletop {
         let i = cy * stride + cx;
         let a = self.heights[i];
         let d = self.heights[i + stride + 1];
-        let h = if fx >= fy {
+        if fx >= fy {
             a * (1.0 - fx) + self.heights[i + 1] * (fx - fy) + d * fy
         } else {
             a * (1.0 - fy) + self.heights[i + stride] * (fy - fx) + d * fx
-        };
-        [x, y * TABLETOP_Y_SCALE - h * HEIGHT_SCALE]
+        }
+    }
+
+    /// A world point drawn at an explicit height. Airborne things pass their own height so
+    /// the relief under their path never makes them bob.
+    pub fn project_at_height(&self, [x, y]: [f32; 2], height: f32) -> [f32; 2] {
+        [x, y * TABLETOP_Y_SCALE - height * HEIGHT_SCALE]
+    }
+
+    pub fn project(&self, point: [f32; 2]) -> [f32; 2] {
+        self.project_at_height(point, self.ground_height(point))
     }
 
     /// Bilinear sample of the baked relief factors at a world point, decoded to

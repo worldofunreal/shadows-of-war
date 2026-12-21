@@ -43,6 +43,20 @@ pub const BLAST_KIND_DEFENSE_SHOT: f32 = 30.0;
 pub const BLAST_KIND_DEFENSE_HIT: f32 = 31.0;
 pub const BLAST_KIND_DEFENSE_SHARD: f32 = 32.0;
 pub const BLAST_KIND_DEFENSE_WAVE: f32 = 33.0;
+// Nuke detonation particles (docs/nuke-vfx.md). 37–41 are reserved for its later layers and
+// 42–44 for the falling cities (docs/city-wipe-vfx.md).
+pub const BLAST_KIND_NUKE_FIREBALL: f32 = 34.0;
+pub const BLAST_KIND_NUKE_COLUMN: f32 = 35.0;
+pub const BLAST_KIND_NUKE_CAP: f32 = 36.0;
+
+// SAM launch and intercept particles (docs/sam-vfx.md).
+pub const BLAST_KIND_SAM_NOZZLE: f32 = 45.0;
+pub const BLAST_KIND_SAM_BACKBLAST: f32 = 46.0;
+pub const BLAST_KIND_SAM_SPARK: f32 = 47.0;
+pub const BLAST_KIND_SAM_FIREBALL: f32 = 48.0;
+pub const BLAST_KIND_SAM_DEBRIS: f32 = 49.0;
+pub const BLAST_KIND_SAM_SMOKE: f32 = 50.0;
+pub const BLAST_KIND_SAM_VAPOR: f32 = 51.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -71,6 +85,9 @@ pub struct BlastInstanceGpu {
     pub lifetime_secs: f32,
     pub kind: f32,
     pub seed: f32,
+    /// Board height above the ground under `world_pos`, used only by the tabletop projection:
+    /// effects in the air (a SAM intercept) sit where the drawn flight is, not on the terrain.
+    pub lift: f32,
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -193,7 +210,9 @@ impl BlastRenderer {
 
     pub fn project_tabletop(&mut self, tabletop: &crate::map_renderer::Tabletop) {
         for instance in self.ground_upload.iter_mut().chain(&mut self.air_upload) {
-            instance.world_pos = tabletop.project(instance.world_pos);
+            let ground = tabletop.ground_height(instance.world_pos);
+            instance.world_pos =
+                tabletop.project_at_height(instance.world_pos, ground + instance.lift);
         }
     }
 
@@ -330,7 +349,7 @@ mod tests {
     #[test]
     fn blast_gpu_structs_match_expected_alignment() {
         assert_eq!(std::mem::size_of::<BlastGlobals>(), 32);
-        assert_eq!(std::mem::size_of::<BlastInstanceGpu>(), 40);
+        assert_eq!(std::mem::size_of::<BlastInstanceGpu>(), 44);
         assert_eq!(BLAST_KIND_ENTITY_DEATH, 10.0);
         if let Ok(context) = unsafe {
             gpu::Context::init(gpu::ContextDesc {

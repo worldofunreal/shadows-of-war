@@ -1,7 +1,8 @@
 use super::movers::{NukeArcPath, tile_to_world};
 use crate::app::{InputState, SimState};
 use sow_core::game::{
-    BuildingKind, MIRV_SPREAD_RADIUS, NukeKind, ProjectileKind, nuke_damage_radius, nuke_inner_radius, nuke_outer_radius,
+    BuildingKind, MIRV_SPREAD_RADIUS, NukeKind, ProjectileKind, nuke_damage_radius,
+    nuke_inner_radius, nuke_outer_radius,
 };
 use sow_core::protocol::SimSnapshot;
 use sow_render::{BlastInstanceGpu, BlastRenderer, MoverRenderer, TrailSegmentGpu};
@@ -30,6 +31,7 @@ fn marker(tile: u32, width: u32, level: u8, zoom: f32, multiplier: f64) -> Blast
         lifetime_secs: level as f32,
         kind: sow_render::BLAST_KIND_NUKE_TELEGRAPH,
         seed: 0.0,
+        lift: 0.0,
     }
 }
 
@@ -91,7 +93,9 @@ impl TargetIndicators {
             if fog && relation != 0 && !sim.fog_visible.contains(p.dst_tile) {
                 continue;
             }
-            let multiplier = sim.engine.as_ref()
+            let multiplier = sim
+                .engine
+                .as_ref()
                 .and_then(|engine| engine.state.player(p.owner_id))
                 .map_or(1.0, |player| player.era_bonus.nuke_blast_range_multiplier);
             let mut m = marker(p.dst_tile, width, level, zoom, multiplier);
@@ -232,9 +236,17 @@ impl Aim {
                 .is_some_and(|p| p.alive && p.gold >= engine.nuclear_price(id, kind))
                 && engine.campaign_allows_action(sow_core::campaign::CampaignAction::Nuke)
         });
-        let multiplier = engine.state.player(id)
+        let multiplier = engine
+            .state
+            .player(id)
             .map_or(1.0, |player| player.era_bonus.nuke_blast_range_multiplier);
-        let mut target = marker(tile, map.width, if level == 3 { 4 } else { level }, zoom, multiplier);
+        let mut target = marker(
+            tile,
+            map.width,
+            if level == 3 { 4 } else { level },
+            zoom,
+            multiplier,
+        );
         target.lifetime_secs = level as f32;
         target.kind = sow_render::BLAST_KIND_NUKE_RETICLE;
         target.expand_dur = if silo.is_some() { 0.0 } else { 1.0 };
@@ -268,8 +280,11 @@ impl Aim {
                 .iter()
                 .filter(|b| {
                     let strategic = b.kind == BuildingKind::Tower
-                        || (b.kind == BuildingKind::City && engine.state.player(b.owner_id)
-                            .is_some_and(|p| p.era_bonus.city_tower_defense));
+                        || (b.kind == BuildingKind::City
+                            && engine
+                                .state
+                                .player(b.owner_id)
+                                .is_some_and(|p| p.era_bonus.city_tower_defense));
                     let sam_cap = if strategic {
                         match BuildingKind::strategic_tier(b.active_level()) {
                             0 => 0,

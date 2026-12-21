@@ -130,6 +130,9 @@ export const AudioCue = {
 
     // ── Defense posts by Era (70, shared with Rust) ────────────────────
     Defense: 70,
+
+    // ── SAM launch (71, shared with Rust) ──────────────────────────────
+    SamLaunch: 71,
 } as const;
 
 export type AudioCueId = (typeof AudioCue)[keyof typeof AudioCue];

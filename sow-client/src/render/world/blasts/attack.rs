@@ -852,6 +852,7 @@ impl AttackFx {
                 lifetime_secs: fade,
                 kind,
                 seed,
+                lift: 0.0,
             }
         };
 

@@ -70,6 +70,7 @@ import {
     synthNukeImpact,
     synthNukeLaunch,
     synthSamIntercept,
+    synthSamLaunch,
 } from "./recipes/nukes.ts";
 import {
     synthUiEraAdvance,
@@ -710,11 +711,11 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.StreakStinger]: {
         synth: synthStreakStinger,
         category: "combat",
-        priority: "foreground",
+        priority: "background",
         spatial: true,
-        cooldownMs: 260,
-        gain: 0.84,
-        voiceWeight: 2,
+        cooldownMs: 360,
+        gain: 0.46,
+        voiceWeight: 1,
     },
     [AudioCue.Defense]: {
         synth: synthDefense,
@@ -723,6 +724,15 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         spatial: true,
         cooldownMs: 260,
         gain: 0.74,
+        voiceWeight: 1,
+    },
+    [AudioCue.SamLaunch]: {
+        synth: synthSamLaunch,
+        category: "nuke",
+        priority: "normal",
+        spatial: true,
+        cooldownMs: 120,
+        gain: 0.7,
         voiceWeight: 1,
     },
     [AudioCue.UiEraPerk]: {

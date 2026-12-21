@@ -298,12 +298,53 @@ function renderMirvSplit(): StereoPcm {
     return finalizePcm(left, right, 0.62, 0.06);
 }
 
-function renderSamIntercept(): StereoPcm {
+/** `bomb`: 0 Atom (thump and crackle), 1 Hydrogen (double thump, wind tail), 2 MIRV (short snap). */
+function renderSamIntercept(bomb: number): StereoPcm {
+    if (bomb === 2) {
+        const { left, right, length } = createStereo(0.2);
+        addNoiseSweep(left, right, length, 2400, 900, 1.8, 0.09, 0.3, -0.2, 0.2, 7331, 0.0, 0.08);
+        addSubDrop(left, right, length, 190, 90, 22, 14, 0.28, 1.5, 0.1, 0.0);
+        return finalizePcm(left, right, 0.5, 0.03);
+    }
+    if (bomb === 1) {
+        const { left, right, length } = createStereo(0.95);
+        addNoiseSweep(left, right, length, 900, 2600, 1.6, 0.12, 0.2, -0.24, 0.18, 7307, 0.0, 0.25);
+        addSubDrop(left, right, length, 130, 46, 14, 7.0, 0.36, 1.5, 0.12, 0.05);
+        addSubDrop(left, right, length, 118, 38, 12, 5.4, 0.55, 1.5, 0.14, 0.15);
+        addNoiseSweep(left, right, length, 1400, 240, 1.2, 0.34, 0.26, 0.2, -0.2, 7321, 0.17, 0.12);
+        addNoiseSweep(left, right, length, 700, 160, 0.7, 0.7, 0.2, -0.3, 0.3, 7339, 0.22, 0.3);
+        return finalizePcm(left, right, 0.68, 0.12);
+    }
     const { left, right, length } = createStereo(0.42);
     addNoiseSweep(left, right, length, 900, 2600, 1.6, 0.12, 0.24, -0.24, 0.18, 7307, 0.0, 0.25);
     addSubDrop(left, right, length, 146, 52, 16, 8.2, 0.5, 1.5, 0.14, 0.065);
     addNoiseSweep(left, right, length, 1600, 360, 1.3, 0.28, 0.28, 0.18, -0.18, 7321, 0.07, 0.12);
     return finalizePcm(left, right, 0.62, 0.045);
+}
+
+/**
+ * `SamLaunch` (#71): ignition snap and a rising hiss, one grain per missile in the salvo (up to 3,
+ * 0.07 s apart). Tier 1 low roar, tier 2 dry whistle, tier 3 electric hum.
+ */
+function renderSamLaunch(tier: number, grains: number): StereoPcm {
+    const { left, right, length } = createStereo(0.5 + 0.07 * (grains - 1));
+    for (let g = 0; g < grains; g++) {
+        const at = 0.07 * g;
+        const pan = (g - (grains - 1) / 2) * 0.3;
+        const seed = 7351 + 13 * g + 101 * tier;
+        addNoiseSweep(left, right, length, 3200, 1800, 2.0, 0.035, 0.3, pan, pan, seed, at, 0.05);
+        if (tier === 1) {
+            addNoiseSweep(left, right, length, 220, 700, 0.8, 0.42, 0.34, pan, pan * 0.5, seed + 1, at + 0.01, 0.2);
+            addSubDrop(left, right, length, 70, 52, 4, 5, 0.26, 1.5, 0.2, at, pan);
+        } else if (tier === 2) {
+            addNoiseSweep(left, right, length, 1600, 4200, 2.4, 0.36, 0.26, pan, pan * 0.5, seed + 1, at + 0.01, 0.18);
+        } else {
+            addPartial(left, right, length, 220 + 30 * g, 6, 0.16, 0, at, 0.02);
+            addPartial(left, right, length, 330 + 45 * g, 7, 0.1, 0, at, 0.02);
+            addNoiseSweep(left, right, length, 2600, 5200, 3.0, 0.3, 0.12, pan, pan * 0.5, seed + 1, at + 0.01, 0.2);
+        }
+    }
+    return finalizePcm(left, right, 0.56, 0.06);
 }
 
 function renderNukeImpact(level: number, intensity: number): StereoPcm {
@@ -363,7 +404,11 @@ const pTradeCap = createPcmPlayer((k) => renderTradeCaptured(k === "1"));
 const pNArm = createPcmPlayer((k) => renderNukeArmed(Number(k)));
 const pNLaunch = createPcmPlayer((k) => renderNukeLaunch(Number(k)));
 const pMirv = createPcmPlayer(() => renderMirvSplit());
-const pSam = createPcmPlayer(() => renderSamIntercept());
+const pSam = createPcmPlayer((k) => renderSamIntercept(Number(k)));
+const pSamLaunch = createPcmPlayer((k) => {
+    const [t, g] = k.split(":").map(Number);
+    return renderSamLaunch(t, g);
+});
 const pNImpact = createPcmPlayer((k) => {
     const [l, i] = k.split(":").map(Number);
     return renderNukeImpact(l, i);
@@ -396,6 +441,10 @@ export const playTradeCaptured = (v: VoiceRenderCtx, sub: number) => pTradeCap(v
 export const playNukeArmed = (v: VoiceRenderCtx, level: number) => pNArm(v, String(level), 0.86);
 export const playNukeLaunch = (v: VoiceRenderCtx, level: number) => pNLaunch(v, String(level), 0.9);
 export const playMirvSplit = (v: VoiceRenderCtx) => pMirv(v, "0", 0.88);
-export const playSamIntercept = (v: VoiceRenderCtx) => pSam(v, "0", 0.88);
+export const playSamIntercept = (v: VoiceRenderCtx, bomb: number) =>
+    pSam(v, String(clamp(Math.round(bomb), 0, 2)), 0.88);
+/** Subtype: tier − 1 (bits 0–1) | (grains − 1) << 2, as `SfxState::play_sam_launch` packs it. */
+export const playSamLaunch = (v: VoiceRenderCtx, sub: number) =>
+    pSamLaunch(v, `${clamp((sub & 3) + 1, 1, 3)}:${clamp(((sub >> 2) & 3) + 1, 1, 3)}`, 0.8);
 export const playNukeImpact = (v: VoiceRenderCtx, level: number, int: number) =>
     pNImpact(v, `${level}:${Math.round(clamp(int, 0.2, 1) * 2) / 2}`, 0.95);

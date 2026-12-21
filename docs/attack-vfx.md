@@ -129,7 +129,7 @@ Atacar es lo que más se repite, así que el spam es parte del diseño:
 
 ## Instancias
 
-Mismo registro de 40 bytes y los mismos 18 vértices. Para los kinds 16–21 del Fuego (los de cada tema siguen el mismo contrato, ver `docs/attack-themes.md`):
+Mismo registro de 44 bytes y los mismos 18 vértices. Para los kinds 16–21 del Fuego (los de cada tema siguen el mismo contrato, ver `docs/attack-themes.md`):
 
 | Campo | Uso |
 | --- | --- |
@@ -141,6 +141,7 @@ Mismo registro de 40 bytes y los mismos 18 vértices. Para los kinds 16–21 del
 | `expand_dur` | Vida total |
 | `lifetime_secs` | Opacidad de salida en cerillo y luz. En las partículas 17–20 es la velocidad en R/s, y el vértice fija su opacidad en 1. |
 | `seed` | Semilla propia: tamaño, giro, arco y ruido |
+| `lift` | Altura sobre el suelo para `project_tabletop`. 0 en todo el ataque; la usan los efectos en el aire (`docs/sam-vfx.md`) |
 
 En `vs_main` todo es vertical en pantalla salvo la luz (21), que usa `board_y_scale`. La dirección en pantalla es `normalize(dir.x, dir.y × board_y_scale)`. Movimiento analítico en `attack_offset`:
 

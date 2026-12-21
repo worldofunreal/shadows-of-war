@@ -407,9 +407,18 @@ impl SowApp {
                 }
                 let (base, gain, relief_on) = crate::theme::dev_config::DevConfig::with(|dev| {
                     (
-                        sow_render::shader_params::number_value(&dev.shader_params, "land.relief_base"),
-                        sow_render::shader_params::number_value(&dev.shader_params, "land.relief_gain"),
-                        sow_render::shader_params::number_value(&dev.shader_params, "lighting.relief.enabled") > 0.5,
+                        sow_render::shader_params::number_value(
+                            &dev.shader_params,
+                            "land.relief_base",
+                        ),
+                        sow_render::shader_params::number_value(
+                            &dev.shader_params,
+                            "land.relief_gain",
+                        ),
+                        sow_render::shader_params::number_value(
+                            &dev.shader_params,
+                            "lighting.relief.enabled",
+                        ) > 0.5,
                     )
                 });
                 text.set_terrain_view(
@@ -542,12 +551,13 @@ impl SowApp {
                 .map_renderer
                 .as_ref()
                 .map_or_else(Default::default, |mr| mr.last_update_stats());
-            let (text_instances, text_bytes) = self.gfx.text_renderer.as_ref().map_or((0, 0), |t| {
-                (
-                    t.instance_count().min(u32::MAX as usize) as u32,
-                    t.upload_bytes(),
-                )
-            });
+            let (text_instances, text_bytes) =
+                self.gfx.text_renderer.as_ref().map_or((0, 0), |t| {
+                    (
+                        t.instance_count().min(u32::MAX as usize) as u32,
+                        t.upload_bytes(),
+                    )
+                });
             let (mover_sprites, mover_trails, nuke_sprites, nuke_trails) =
                 self.gfx.mover_renderer.as_ref().map_or((0, 0, 0, 0), |m| {
                     (

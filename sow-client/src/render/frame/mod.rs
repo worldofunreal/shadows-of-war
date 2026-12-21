@@ -328,27 +328,39 @@ impl SowApp {
                             } else {
                                 // The mover scene still holds the previous tick, where the
                                 // interceptor was aimed at the drawn (arcing) nuke.
-                                let world = self
-                                    .ui
-                                    .mover_scene
-                                    .intercept_world(nuke_id)
-                                    .unwrap_or_else(|| {
+                                let point = self.ui.mover_scene.intercept_point(nuke_id);
+                                let world = point.map_or_else(
+                                    || {
                                         let (x, y) = crate::render::world::movers::tile_to_world(
                                             prev.current_tile,
                                             width,
                                         );
                                         [x, y]
-                                    });
+                                    },
+                                    |point| point.world,
+                                );
+                                let bomb =
+                                    crate::render::world::blasts::NukeBomb::from_level(level);
                                 if effects {
+                                    use crate::render::world::blasts::sam_battery_tier;
+                                    let tier = point
+                                        .and_then(|point| point.battery)
+                                        .map_or(3, |tile| sam_battery_tier(&snap.buildings, tile));
                                     self.ui.blast_scene.spawn_sam_airburst(
                                         world,
+                                        point.and_then(|point| point.height),
                                         prev.current_tile,
+                                        bomb,
+                                        tier,
                                         current_time,
                                     );
                                 }
                                 let [px, py] = self.input.project_board(world);
-                                self.sfx
-                                    .play_sam_intercept(current_time, spatial_audio.params(px, py));
+                                self.sfx.play_sam_intercept(
+                                    current_time,
+                                    bomb.index(),
+                                    spatial_audio.params(px, py),
+                                );
                             }
                         }
                         std::mem::swap(
@@ -1025,14 +1037,16 @@ impl SowApp {
                             betrayal_owners,
                             deploy_zone,
                             deploy_zone_color,
-                            deploy_reveal: if dev.vfx_blasts && my_id != 0
+                            deploy_reveal: if dev.vfx_blasts
+                                && my_id != 0
                                 && !self.ui.app.settings_state.reduced_motion
                             {
                                 self.ui.blast_scene.deploy_map(current_time)
                             } else {
                                 [0.0; 4]
                             },
-                            attack_burn: if dev.vfx_blasts && my_id != 0
+                            attack_burn: if dev.vfx_blasts
+                                && my_id != 0
                                 && !self.ui.app.settings_state.reduced_motion
                             {
                                 self.ui.blast_scene.attack_map(current_time)
@@ -1113,7 +1127,8 @@ impl SowApp {
                                 .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
                         let active_blasts = dev.vfx_blasts && self.ui.blast_scene.has_active();
                         // Arming a weapon can start the shader before the pointer reaches the map.
-                        let prepare_deploy = dev.vfx_blasts && self.gfx.blast_renderer.is_none()
+                        let prepare_deploy = dev.vfx_blasts
+                            && self.gfx.blast_renderer.is_none()
                             && snapshot.is_some_and(|s| {
                                 matches!(s.phase, sow_core::game::GamePhase::Spawning { .. })
                             });
@@ -1217,6 +1232,7 @@ impl SowApp {
                                     sprites_enabled: dev.vfx_movers,
                                     trails_enabled: dev.vfx_mover_trails,
                                     graphics_quality: quality,
+                                    reduced_motion: reduced,
                                 };
                                 self.ui.mover_scene.on_snapshot(
                                     snap,
@@ -1227,7 +1243,32 @@ impl SowApp {
                                     &self.sim.fog_visible,
                                     &dev.shader_params,
                                 );
+                                let launches = self.ui.mover_scene.take_sam_launches();
+                                for launch in &launches {
+                                    if dev.vfx_blasts {
+                                        self.ui.blast_scene.sam_launch(*launch, now);
+                                    }
+                                    // One sound per battery salvo, voiced by its first missile.
+                                    if launch.salvo_index == 0 {
+                                        let missiles = launches
+                                            .iter()
+                                            .filter(|other| other.battery == launch.battery)
+                                            .count();
+                                        let [px, py] = self.input.project_board(launch.from);
+                                        let spatial = spatial_audio.params(px, py);
+                                        self.sfx.play_sam_launch(
+                                            now,
+                                            launch.tier,
+                                            missiles,
+                                            spatial,
+                                        );
+                                    }
+                                }
                                 self.ui.mover_scene.pack_gpu(&pack, mover_r);
+                                let exhausts = self.ui.mover_scene.take_sam_exhausts();
+                                if dev.vfx_blasts {
+                                    self.ui.blast_scene.sam_exhaust(&exhausts, now);
+                                }
                                 if dev.vfx_blasts && self.ui.blast_scene.has_active() {
                                     self.ui.mover_scene.pack_dying_ships(
                                         self.ui.blast_scene.dying_ships_for_render(now),
@@ -1271,9 +1312,7 @@ impl SowApp {
 
                         // Layer 2: thermal flash, fireball front, Mach shockwave, embers, smoke &
                         // SAM airbursts OVER movers and UNDER world nameplates.
-                        if active_blasts
-                            && let Some(blast_r) = self.gfx.blast_renderer.as_mut()
-                        {
+                        if active_blasts && let Some(blast_r) = self.gfx.blast_renderer.as_mut() {
                             let air_started_at = crate::diag::startup_perf_timer();
                             blast_r.draw_air(
                                 &mut render_ctx.command_encoder,

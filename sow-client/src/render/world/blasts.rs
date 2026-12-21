@@ -1,6 +1,7 @@
 mod attack;
 mod defense;
 mod deploy;
+mod nuke;
 
 pub(crate) use attack::AttackTheme;
 
@@ -18,7 +19,6 @@ use web_time::{Duration, Instant};
 const GROUND_SCORCH_LIFETIME_SECS: f32 = 5.5;
 const NUKE_AIR_LIFETIME_SECS: f32 = 2.35;
 const SAM_AIRBURST_LIFETIME_SECS: f32 = 0.9;
-const SAM_AIRBURST_RADIUS: f32 = 6.5;
 /// Full-size airburst radius never drops below this many screen pixels, so a zoomed-out
 /// camera still sees an interception (the world radius is only a few pixels there).
 const SAM_AIRBURST_MIN_SCREEN_PX: f32 = 34.0;
@@ -29,6 +29,96 @@ const ENTITY_DEATH_LIFETIME_SECS: f32 = 0.88;
 const CAMERA_SHAKE_DURATION_SECS: f32 = 0.30;
 const MAX_DYING_BUILDINGS: usize = 256;
 const MAX_DYING_SHIPS: usize = 128;
+
+/// Where and when the local nuke ovation appears: above the cloud once it has settled, so no
+/// text covers the explosion (docs/nuke-vfx.md § Texto). Hydrogen bombs (inner ≥ 24) linger
+/// longer. The cloud top is the smoke torus edge of `shade_nuke_air` (≈ 1.7 × inner).
+pub fn nuke_callout_anchor(
+    epicenter: [f32; 2],
+    inner_radius: u32,
+    outer_radius: u32,
+) -> ([f32; 2], f32) {
+    let inner = inner_radius.max(1) as f32;
+    let bomb = NukeBomb::from_radii(inner_radius, outer_radius);
+    let delay = if bomb == NukeBomb::Hydrogen { 3.2 } else { 2.4 };
+    // Above the mushroom cap once it has climbed (MIRV warheads have none: above the smoke).
+    let top = nuke::cap_top(bomb, delay).unwrap_or(1.7);
+    ([epicenter[0], epicenter[1] - inner * top], delay)
+}
+
+/// Which nuke it is: sets the SAM burst (docs/sam-vfx.md § Estallido) and the detonation's
+/// layers (docs/nuke-vfx.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NukeBomb {
+    Atom,
+    Hydrogen,
+    MirvWarhead,
+}
+
+impl NukeBomb {
+    /// 0 Atom, 1 Hydrogen, 2 MIRV warhead: the `SamIntercept` sound subtype and the bomb the
+    /// detonation particles carry.
+    pub(crate) fn index(self) -> u8 {
+        match self {
+            Self::Atom => 0,
+            Self::Hydrogen => 1,
+            Self::MirvWarhead => 2,
+        }
+    }
+
+    /// `NukeDetonated` carries no level: Hydrogen has the big inner radius (30), and a MIRV
+    /// warhead the short outer one (18, or 21.6 with Overpressure, against the Atom's 30).
+    pub fn from_radii(inner: u32, outer: u32) -> Self {
+        if inner >= 24 {
+            Self::Hydrogen
+        } else if outer < 26 {
+            Self::MirvWarhead
+        } else {
+            Self::Atom
+        }
+    }
+
+    pub fn from_level(level: u8) -> Self {
+        match level {
+            2 => Self::Hydrogen,
+            4 => Self::MirvWarhead,
+            _ => Self::Atom,
+        }
+    }
+
+    fn radius(self) -> f32 {
+        match self {
+            Self::Atom => 8.0,
+            Self::Hydrogen => 13.0,
+            Self::MirvWarhead => 5.0,
+        }
+    }
+
+    /// `expand_dur` code for `shade_sam_airburst`: bomb × 4 + battery tier (1–3).
+    fn code(self, tier: u8) -> f32 {
+        let bomb = match self {
+            Self::Atom => 0.0,
+            Self::Hydrogen => 1.0,
+            Self::MirvWarhead => 2.0,
+        };
+        bomb * 4.0 + f32::from(tier.clamp(1, 3))
+    }
+}
+
+/// SAM tier of the battery at `tile`: a SAM's level, or the strategic tier of a Tower or City.
+pub fn sam_battery_tier(buildings: &[BuildingSnapshot], tile: u32) -> u8 {
+    buildings
+        .iter()
+        .find(|b| b.tile_idx == tile)
+        .map_or(3, |b| {
+            let level = b.active_level();
+            match b.kind {
+                BuildingKind::SAM => level,
+                _ => BuildingKind::strategic_tier(level),
+            }
+        })
+        .clamp(1, 3)
+}
 
 #[inline]
 pub fn pack_rgb_f32(rgb: [f32; 3]) -> f32 {
@@ -185,6 +275,8 @@ struct ActiveBlast {
     lifetime_secs: f32,
     kind: BlastKind,
     seed: f32,
+    /// Board height of an effect drawn in the air (tabletop only); `None` sits on the ground.
+    height: Option<f32>,
 }
 
 impl ActiveBlast {
@@ -341,6 +433,7 @@ pub struct BlastScene {
     attack: attack::AttackFx,
     defense: defense::DefenseFx,
     deploy: deploy::DeployFx,
+    nuke: nuke::NukeFx,
     ground_blasts: Vec<ActiveBlast>,
     air_blasts: Vec<ActiveBlast>,
     dying_buildings: VecDeque<DyingBuilding>,
@@ -360,6 +453,7 @@ impl BlastScene {
         self.attack = Default::default();
         self.defense = Default::default();
         self.deploy = Default::default();
+        self.nuke = Default::default();
         self.ground_blasts.clear();
         self.air_blasts.clear();
         self.dying_buildings.clear();
@@ -374,6 +468,7 @@ impl BlastScene {
         self.deploy.active()
             || self.attack.active()
             || self.defense.active()
+            || self.nuke.active()
             || !self.ground_blasts.is_empty()
             || !self.air_blasts.is_empty()
             || !self.dying_buildings.is_empty()
@@ -433,6 +528,14 @@ impl BlastScene {
         let inner_f = inner_radius.max(1) as f32;
         let outer_f = outer_radius.max(inner_radius.saturating_add(4)) as f32;
         let seed = self.alloc_seed();
+        self.nuke.detonate(
+            NukeBomb::from_radii(inner_radius, outer_radius),
+            [world_x, world_y],
+            inner_f,
+            owner_id,
+            tile_idx,
+            now,
+        );
 
         Self::push_capped(
             &mut self.ground_blasts,
@@ -448,6 +551,7 @@ impl BlastScene {
                 lifetime_secs: GROUND_SCORCH_LIFETIME_SECS,
                 kind: BlastKind::GroundScorch,
                 seed,
+                height: None,
             },
         );
 
@@ -465,6 +569,7 @@ impl BlastScene {
                 lifetime_secs: NUKE_AIR_LIFETIME_SECS,
                 kind: BlastKind::NukeAir,
                 seed,
+                height: None,
             },
         );
 
@@ -482,26 +587,56 @@ impl BlastScene {
         }
     }
 
-    /// Spawn a mid-air SAM interception burst where the intercepted nuke is drawn.
-    pub fn spawn_sam_airburst(&mut self, world: [f32; 2], tile_idx: u32, now: Instant) {
+    /// Nozzle flash, backblast and sparks at a battery that just fired (docs/sam-vfx.md § Tobera).
+    pub(crate) fn sam_launch(&mut self, launch: super::movers::SamLaunch, now: Instant) {
+        self.nuke.launch(launch, now);
+    }
+
+    /// Exhaust sparks shed by the interceptors in flight (docs/sam-vfx.md § Misil).
+    pub(crate) fn sam_exhaust(&mut self, nozzles: &[super::movers::SamExhaust], now: Instant) {
+        self.nuke.exhaust(nozzles, now);
+    }
+
+    /// Spawn a mid-air SAM interception burst where the intercepted nuke is drawn, sized by
+    /// the bomb it caught and styled by the battery's tier (docs/sam-vfx.md).
+    pub fn spawn_sam_airburst(
+        &mut self,
+        world: [f32; 2],
+        height: Option<f32>,
+        tile_idx: u32,
+        bomb: NukeBomb,
+        tier: u8,
+        now: Instant,
+    ) {
         let [world_x, world_y] = world;
-        let seed = self.alloc_seed();
-        Self::push_capped(
-            &mut self.air_blasts,
-            ActiveBlast {
-                world_x,
-                world_y,
-                tile_idx,
-                owner_id: 0,
-                inner_radius: SAM_AIRBURST_RADIUS * 0.5,
-                outer_radius: SAM_AIRBURST_RADIUS,
-                start_time: now,
-                expand_dur: 0.0,
-                lifetime_secs: SAM_AIRBURST_LIFETIME_SECS,
-                kind: BlastKind::SamAirburst,
-                seed,
-            },
-        );
+        self.nuke.intercept(world, height, bomb, tier, now);
+        // A Hydrogen bomb comes apart in two beats: a smaller first charge, then the full one.
+        let cores: &[(f32, f32)] = if bomb == NukeBomb::Hydrogen {
+            &[(0.0, 0.65), (0.1, 1.0)]
+        } else {
+            &[(0.0, 1.0)]
+        };
+        for &(delay, scale) in cores {
+            let radius = bomb.radius() * scale;
+            let seed = self.alloc_seed();
+            Self::push_capped(
+                &mut self.air_blasts,
+                ActiveBlast {
+                    world_x,
+                    world_y,
+                    tile_idx,
+                    owner_id: 0,
+                    inner_radius: radius * 0.5,
+                    outer_radius: radius,
+                    start_time: now + std::time::Duration::from_secs_f32(delay),
+                    expand_dur: bomb.code(tier),
+                    lifetime_secs: SAM_AIRBURST_LIFETIME_SECS,
+                    kind: BlastKind::SamAirburst,
+                    seed,
+                    height,
+                },
+            );
+        }
     }
 
     pub fn spawn_staging(&mut self, tile: u32, width: u32, owner: u16, split: bool, now: Instant) {
@@ -538,6 +673,7 @@ impl BlastScene {
                     BlastKind::Launch
                 },
                 seed,
+                height: None,
             },
         );
     }
@@ -572,6 +708,7 @@ impl BlastScene {
                 lifetime_secs: BUILDING_POP_LIFETIME_SECS,
                 kind: BlastKind::BuildingPop,
                 seed,
+                height: None,
             },
         );
     }
@@ -613,6 +750,7 @@ impl BlastScene {
                 lifetime_secs: ENTITY_DEATH_LIFETIME_SECS,
                 kind: BlastKind::EntityDeath,
                 seed,
+                height: None,
             },
         );
     }
@@ -794,7 +932,8 @@ impl BlastScene {
             let [dx, dy] = self.deploy.shake(now);
             let [ax, ay] = self.attack.shake(now);
             let [fx, fy] = self.defense.shake(now);
-            return [dx + ax + fx, dy + ay + fy];
+            let [nx, ny] = self.nuke.shake(now);
+            return [dx + ax + fx + nx, dy + ay + fy + ny];
         };
         let elapsed = now.saturating_duration_since(start).as_secs_f32();
         if elapsed >= CAMERA_SHAKE_DURATION_SECS {
@@ -830,6 +969,8 @@ impl BlastScene {
         self.deploy.pack(params, &mut push);
         self.attack.pack(params, &mut push);
         self.defense.pack(params, &mut push);
+        // Under the core burst, whose flash and ring stay on top.
+        self.nuke.pack(params, &mut push);
         self.advance_dying_buildings(params.now);
         self.advance_dying_ships(params.now);
 
@@ -882,7 +1023,14 @@ impl BlastScene {
             } else {
                 self.ground_blasts.len() > 40
             };
-            let mut budget = viewport_area * if is_low { 0.25 } else if is_mid { 0.35 } else { 0.70 };
+            let mut budget = viewport_area
+                * if is_low {
+                    0.25
+                } else if is_mid {
+                    0.35
+                } else {
+                    0.70
+                };
             let mut occupied = [0u32; 24];
             for b in self.ground_blasts.iter().rev() {
                 let Some(mut inst) = Self::build_gpu_instance(b, params, view) else {
@@ -925,8 +1073,8 @@ impl BlastScene {
             }
 
             // 2a. Primary nuke fireballs, shockwaves, launches & MIRV splits (base air layer).
-            let nuke_fast_lod = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
-                || nuke_count > 10;
+            let nuke_fast_lod =
+                !matches!(quality, crate::ui::settings::GraphicsQuality::High) || nuke_count > 10;
             let nuke_dense = if is_low {
                 nuke_count > 12
             } else if is_mid {
@@ -934,7 +1082,14 @@ impl BlastScene {
             } else {
                 nuke_count > 40
             };
-            let mut nuke_budget = viewport_area * if is_low { 0.25 } else if is_mid { 0.35 } else { 0.70 };
+            let mut nuke_budget = viewport_area
+                * if is_low {
+                    0.25
+                } else if is_mid {
+                    0.35
+                } else {
+                    0.70
+                };
             let mut nuke_occupied = [0u32; 24];
             for b in self.air_blasts.iter().rev() {
                 if !matches!(
@@ -968,8 +1123,8 @@ impl BlastScene {
 
             // 2b. Wave-synced building demolition pops & SAM airbursts (drawn over NukeAir).
             // Low skips passive BuildingPop bursts to keep SAM airbursts crisp at lower GPU cost.
-            let pop_dense = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
-                || pop_count > 24;
+            let pop_dense =
+                !matches!(quality, crate::ui::settings::GraphicsQuality::High) || pop_count > 24;
             let pop_limit = if is_mid { 24 } else { 48 };
             let mut pop_budget = viewport_area * if is_mid { 0.03 } else { 0.06 };
             let mut pop_occupied = [0u32; 24];
@@ -1006,8 +1161,8 @@ impl BlastScene {
             }
 
             // 2c. Sovereign entity elimination & naval sinking bursts (top air layer).
-            let death_dense = !matches!(quality, crate::ui::settings::GraphicsQuality::High)
-                || death_count > 12;
+            let death_dense =
+                !matches!(quality, crate::ui::settings::GraphicsQuality::High) || death_count > 12;
             let mut low_deaths_left = 6usize;
             for b in self.air_blasts.iter().rev() {
                 if b.kind != BlastKind::EntityDeath {
@@ -1070,6 +1225,7 @@ impl BlastScene {
                     lifetime_secs: BUILDING_POP_LIFETIME_SECS,
                     kind: BlastKind::BuildingPop,
                     seed,
+                    height: None,
                 },
             );
         }
@@ -1121,6 +1277,7 @@ impl BlastScene {
                         lifetime_secs: BUILDING_POP_LIFETIME_SECS,
                         kind: BlastKind::BuildingPop,
                         seed,
+                        height: None,
                     },
                 );
                 // Emit water splash ring only when air_blasts has plenty of headroom for low-end GPUs.
@@ -1150,7 +1307,7 @@ impl BlastScene {
             .now
             .saturating_duration_since(b.start_time)
             .as_secs_f32();
-        if age >= b.lifetime_secs {
+        if age >= b.lifetime_secs || b.start_time > params.now {
             return None;
         }
         let zoom = params.camera_zoom.max(0.01);
@@ -1185,6 +1342,9 @@ impl BlastScene {
             lifetime_secs: b.lifetime_secs,
             kind: b.kind.gpu_code(),
             seed: b.seed,
+            lift: params.tabletop.zip(b.height).map_or(0.0, |(table, h)| {
+                h - table.ground_height([b.world_x, b.world_y])
+            }),
         })
     }
 
@@ -1419,7 +1579,10 @@ mod tests {
         for i in 0..(MAX_BLAST_INSTANCES + 8) {
             scene.spawn_sam_airburst(
                 [(i % 100) as f32 + 0.5, (i / 100) as f32 + 0.5],
+                None,
                 i as u32,
+                NukeBomb::Atom,
+                3,
                 t0,
             );
         }
@@ -1455,6 +1618,7 @@ mod tests {
             lifetime_secs: NUKE_AIR_LIFETIME_SECS,
             kind: BlastKind::NukeAir,
             seed: 0.5,
+            height: None,
         };
         let fog = DenseBitSet::new();
         let params = BlastPackParams {

@@ -1,0 +1,157 @@
+# Nukes • Bomba Atómica y Bomba de Hidrógeno por capas
+
+Especificación de la mejora. El efecto ya existe y se conserva; aquí se le suman capas con el mismo motor de partículas que `docs/attack-vfx.md` y `docs/defense-vfx.md`: instancias de `BlastRenderer`, reloj absoluto, partículas analíticas con vida sesgada `min + rango·b²`, pools por calidad y `BlastGlobals::detail`. Las ciudades que caen tienen su propia ficha, `docs/city-wipe-vfx.md`, y la intercepción en el aire la suya, `docs/sam-vfx.md`.
+
+## Intención y lectura
+
+Una nuke es el momento más grande de la partida. Quien la lanza tiene que poder **verla entera**: destello, bola de fuego, onda, hongo y ceniza, sin texto encima. La Bomba de Hidrógeno no es una Atómica más grande: tiene un destello doble, la nube de Wilson, un hongo con collar y lluvia de ceniza. Se reconoce aunque el zoom no deje ver el radio.
+
+Todo es solo feedback visual: no cambia reglas, simulación ni red. Respeta la niebla, `vfx_blasts`, el movimiento reducido y la calidad gráfica.
+
+## Mecánica que se ve (fuentes de verdad)
+
+| Dato | Origen | Uso |
+| --- | --- | --- |
+| Tipo de bomba | `ProjectileKind::Nuke { level }`: 1 Atómica, 2 Hidrógeno, 3 portador MIRV, 4 ojiva MIRV | Elige la ficha |
+| Radio interior | `nuke_inner_radius(level)`: 12 (Atómica y ojiva), 30 (Hidrógeno). Borra la propiedad y destruye edificios | Cráter, bola de fuego y hongo |
+| Radio exterior | `nuke_outer_radius(level)` × `era_bonus.nuke_blast_range_multiplier`: 30 Atómica, 40 Hidrógeno y 18 ojiva | Onda de choque y daño a tropas |
+| Detonación | `GameEvent::NukeDetonated { tile_x, tile_y, inner_radius, outer_radius, owner_id }` en `sim/events/mod.rs` → `BlastScene::spawn_nuke_detonation` | Punto de arranque |
+| Avance del cráter | `crater_expand_duration(inner)` = 0.36 + 0.008·inner, entre 0.38 y 0.72 s, con curva `crater_front_fraction` (`map_renderer/crater.rs`) | Sincroniza fuego, onda y edificios |
+| Edificios y barcos | `register_dying_buildings` y `register_dying_ships` con `match_nuke_wave_hit`: cada uno cae cuando el frente lo alcanza | Ver `docs/city-wipe-vfx.md` |
+| Sonido | `SfxPlayer::play_nuke_impact(level)` → `AudioCue::NukeImpact` (30) | Golpe principal |
+
+`NukeDetonated` no trae el `level`. El cliente lo deduce de los radios con `NukeBomb::from_radii` (`blasts.rs`): `inner ≥ 24` es Hidrógeno, y con `outer < 26` es ojiva MIRV (18, o 21.6 con Overpressure, contra los 30 o 36 de la Atómica). Las detonaciones de ojiva que caen dentro de 1.5 s y de `MIRV_SPREAD_RADIUS` forman una salva.
+
+## Lo que hay hoy
+
+| Capa | kind | Dónde | Vida |
+| --- | --- | --- | --- |
+| Aviso y retícula sobre el objetivo | 4, 5 | `shade_nuke_telegraph`, `shade_nuke_reticle` | Mientras vuela |
+| Lanzamiento y división MIRV | 6, 7 | `shade_nuke_launch`, `shade_mirv_split` | Cortos |
+| Cráter quemado en el suelo | 0 | `shade_ground_scorch`: carbón, anillo de hollín y grietas de magma | 5.5 s |
+| Explosión aérea | 1 | `shade_nuke_air`, en un solo quad: humo en anillo, frente de fuego, onda Mach, anillo de Wilson (solo Hidrógeno), ascuas en celdas y destello | 2.35 s |
+| Bola de fuego y hongo | 34–36 | `NukeFx::detonate` en `blasts/nuke.rs`; `nuke_offset` y `shade_nuke` en `blast.wgsl` (fase 2) | Hasta ≈ 5.5 s |
+| Revelado del cráter | — | `MapRenderer::enqueue_crater_reveal`: las casillas pasan a neutral con el frente | 0.38–0.72 s |
+| Cámara | — | `trigger_camera_shake`: 2.8–6.2 px según proximidad | 0.3 s |
+| Edificios y barcos | 3, 10 | `BuildingPop` y `EntityDeath` cuando llega la onda | 0.62–0.88 s |
+
+### Dos defectos que corregir primero
+
+1. **El texto tapaba la explosión (corregido).** La ovación de racha nuclear salía en el epicentro en el mismo frame de la detonación y cubría el destello y la bola de fuego. Ver § Texto.
+2. **La Bomba de Hidrógeno no se veía como tal (corregido).** `shade_nuke_air` decidía `is_thermonuclear = inner_r >= 50.0`, pero el radio interior del Hidrógeno es 30, así que el anillo de Wilson, el labio blanco y el destello largo no salían nunca. Ahora el umbral es `inner_r >= 24.0`.
+
+## Motor
+
+`NukeFx` en `sow-client/src/render/world/blasts/nuke.rs`, hermano de `AttackFx` y `DefenseFx` y compartido con el SAM (`docs/sam-vfx.md`), con el mismo patrón:
+
+- `VecDeque<Particle>` en anillo con pool por calidad (`NUKE_POOL = [96, 220, 400]`), aparte del pool del SAM. Lo nuevo reemplaza a lo más viejo.
+- Cada partícula tiene `born`, `delay`, `life`, origen, velocidad, `kind` y `seed`. La posición y el color salen de la edad en el shader, sin estado por frame.
+- Vida por capa con `timing(kind, a, b)`: rangos cortos y separación amplia entre mínimo y máximo, con `b²`, como en el ataque.
+- `BlastScene::spawn_nuke_detonation` llama a `self.nuke.detonate(bomb, world, inner, owner, tile, now)` además de lo que ya hace (construido). Los números de cada capa viven en `nuke_layers`. La explosión aérea de un solo quad (kind 1) se conserva como **núcleo**: destello, frente de fuego, onda y Wilson. Las partículas se suman encima y debajo de ella.
+- La onda dura `wave_dur = max(expand + 0.45, 0.72)`, la misma fórmula que el shader y `match_nuke_wave_hit`. Toda capa sincronizada con el frente usa esa función, nunca una copia.
+- Dibujo en dos pases, como hoy: suelo (debajo de edificios) y aire.
+
+### Instancia
+
+Mismo `BlastInstanceGpu`. Para no gastar kinds por bomba, la bomba viaja en la instancia como la Era en la defensa: `outer_radius = bomba + 0.99·fuerza`, con bomba 0 Atómica, 1 Hidrógeno y 2 ojiva MIRV (`NukeBomb::index`). El shader hace `floor` para la ficha y `fract` para la intensidad. `inner_radius` lleva el ángulo de salida (34), el instante de nacimiento tras la detonación (35) o el lugar en el anillo (36), y `lifetime_secs` la velocidad de subida en R/s (34) o una marca de movimiento (35, 36; 0 con movimiento reducido).
+
+El hongo sube y se asienta con la misma curva en Rust y en el shader: altura del sombrero `H·(0.25 + 0.75·(1 − e^−t))` en radios interiores, con H = 3.0 (Atómica) o 3.4 (Hidrógeno) (`mushroom` y `cap_height` en `nuke.rs`, `nuke_mushroom` y `nuke_cap_height` en `blast.wgsl`). Vista desde arriba, la altura se dibuja hacia arriba en pantalla y el anillo del sombrero se aplasta a 0.38.
+
+| kind | Capa | Pase |
+| --- | --- | --- |
+| 34 | Bola de fuego que sube | Aire |
+| 35 | Columna del hongo | Aire |
+| 36 | Sombrero del hongo (toro que rueda) | Aire |
+| 37 | Falda de polvo en el frente de la onda | Suelo |
+| 38 | Escombro incandescente | Aire |
+| 39 | Ceniza que cae | Aire |
+| 40 | Collar de condensación (solo Hidrógeno) | Aire |
+| 41 | Luz de calor sobre el suelo, aditiva | Suelo |
+
+Ocupados hoy: 0–33. Esta ficha usa 34–41, `docs/city-wipe-vfx.md` 42–44 y `docs/sam-vfx.md` 45–51. El siguiente libre queda en 52.
+
+## Capas y tiempos
+
+`t = 0` es la detonación. `E` = duración de expansión del cráter y `W` = duración de la onda. Los conteos van por calidad baja / media / alta.
+
+### 1. Bomba Atómica (level 1)
+
+| # | Capa | t | Vida | Conteo | Movimiento y aspecto |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Destello | 0 | 0.24 s | 1 (existente) | Blanco cálido que crece hasta 1.27·inner y colapsa |
+| 2 | Luz de calor (41) | 0 | 0.6–1.4 s | 1 | Disco aditivo naranja de 1.6·inner sobre el suelo. Ilumina el territorio vecino y se enfría a rojo |
+| 3 | Frente de fuego | 0–E+0.46 | — | (existente) | Labio incandescente sobre la línea del cráter |
+| 4 | Bola de fuego (34) | 0.02–0.2 | 0.5–1.6 s, b² | 6 / 12 / 20 | Bolas de `fire_puff` erosionadas que nacen dentro de 0.5·inner, suben a 1.2–2.2 tiles/s y se enfrían de blanco a naranja y a humo marrón |
+| 5 | Onda Mach | 0–W | — | (existente) | Anillo hasta el radio exterior |
+| 6 | Falda de polvo (37) | sobre el frente | 0.6–1.8 s, b² | 10 / 18 / 32 | Cada una nace donde está el frente en su `delay` (inverso de la curva de la onda), sale hacia fuera a 0.4–1.2 tiles/s y se aplana. Polvo de `forage_dust`, tono del suelo. Desde el aire se lee como el anillo de tierra levantada |
+| 7 | Escombro (38) | 0.03–0.15 | 0.4–1.3 s, b² | 8 / 16 / 28 | Trozos con `fleck_path`, velocidad 3–9 tiles/s, sube y cae, estela aditiva y enfriamiento. Reemplaza a las ascuas en celdas del quad cuando el pool está disponible |
+| 8 | Columna (35) | 0.25–0.9 | 1.6–3.2 s, b² | 6 / 10 / 16 | Humo gris oscuro con base iluminada que sube del epicentro a 1.8 tiles/s y se estrecha. Une el suelo con el sombrero |
+| 9 | Sombrero (36) | 0.35 | 2.2–3.6 s, b² | 8 / 14 / 22 | Puffs en un anillo de radio 0.45·inner a 3·inner de altura. Cada uno gira sobre el toro (sube por fuera y baja por dentro), con `attack_smoke` y la parte baja encendida de naranja los primeros 0.8 s |
+| 10 | Ceniza (39) | 0.8–2.4 | 1.2–2.6 s, b² | 0 / 8 / 16 | Motas grises que caen del sombrero con deriva lateral y parpadeo. Poca: es una Atómica |
+| 11 | Cráter | 0 | 5.5 s | (existente) | Sin cambios |
+| 12 | Cámara | 0 | 0.3 s | (existente) | Sin cambios |
+
+Duración visible total ≈ 4 s, contra 2.35 s hoy. El hongo es la capa que más se nota.
+
+### 2. Bomba de Hidrógeno (level 2)
+
+Todo lo de la Atómica, escalado al radio interior de 30, más lo que la distingue:
+
+| # | Capa | t | Vida | Conteo | Diferencia |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Destello doble | 0 y 0.12 | 0.18 + 0.34 s | 2 | Primario de fisión corto y luego el secundario de fusión, más blanco y grande. Es la firma térmica |
+| 2 | Luz de calor (41) | 0 | 0.9–2.0 s | 1 | 1.8·inner, de blanco azulado a naranja |
+| 3 | Labio blanco y Wilson | 0–W | — | (existente, hoy apagado) | Se enciende con el umbral corregido |
+| 4 | Bola de fuego (34) | 0.02–0.3 | 0.8–2.2 s | 8 / 16 / 28 | Más lenta y más alta: 1.5–2.8 tiles/s |
+| 6 | Falda de polvo (37) | sobre el frente | 0.8–2.4 s | 14 / 26 / 44 | Más densa y más clara |
+| 7 | Escombro (38) | 0.03–0.2 | 0.5–1.6 s | 10 / 20 / 36 | Más lejos: 5–13 tiles/s |
+| 8 | Columna (35) | 0.3–1.2 | 2.4–4.2 s | 8 / 14 / 22 | Más ancha |
+| 9 | Sombrero (36) | 0.45 | 3.0–5.0 s | 10 / 18 / 30 | A 3.4·inner y con el anillo más ancho (0.55·inner) |
+| 10 | Collar (40) | 0.9 | 1.0–1.8 s | 0 / 6 / 10 | Anillo blanco de condensación que rodea la columna a media altura y se desvanece. Solo Hidrógeno |
+| 11 | Ceniza (39) | 1.0–3.5 | 1.6–3.4 s | 6 / 18 / 32 | Lluvia de ceniza sobre todo el radio exterior, con la deriva de un viento por semilla |
+| 12 | Cámara | 0 y W | 0.45 s + 0.3 s | 2 | Golpe en la detonación y un retumbo menor cuando la onda llega al radio exterior |
+
+Duración visible total ≈ 5.5 s.
+
+### 3. Ojiva MIRV (level 4)
+
+Hasta 28 caen juntas (`MIRV_SPREAD_RADIUS`). Cada ojiva usa la ficha Atómica **sin hongo propio**: destello, bola de fuego (3 / 6 / 10), falda de polvo (4 / 8 / 12) y escombro (3 / 6 / 10). Un solo hongo y una sola lluvia de ceniza salen del centroide de la salva, del tamaño de una Hidrógeno. Así la salva se ve como un campo de impactos bajo una sola nube, y el pool alcanza.
+
+## Texto
+
+Ninguna letra sobre la explosión mientras se desarrolla:
+
+- **Construido.** La ovación de racha nuclear ("NUCLEAR STRIKE!", etc.) se retiene 2.4 s en la Atómica y 3.2 s en la Hidrógeno, y sale **encima del hongo**, no en el epicentro. El dueño es `blasts::nuke_callout_anchor`: pone el ancla en la cima del sombrero a esa hora (`nuke::cap_top`). La ojiva MIRV no tiene hongo propio y sigue sobre el humo de `shade_nuke_air` (`y − 1.7·inner`).
+- Una ovación que aún no se mostró se reprograma con cada detonación nueva de la misma racha (`stage_cascade_callout`): toma el tiempo y el sitio de la última, así una salva MIRV produce una sola ovación al final.
+- La notificación de HUD `hud.nuke_struck` ("{attacker} → {victim}") no cambia: va en la banda de avisos, fuera del mapa.
+- Los textos de eliminación y botín de las ciudades destruidas siguen la misma regla de espera (`docs/city-wipe-vfx.md`).
+
+## Sonido
+
+`NukeImpact` ya distingue el nivel. Se suman dos capas al mismo cue, sin cues nuevos:
+
+| Capa | Atómica | Hidrógeno |
+| --- | --- | --- |
+| Golpe | El de hoy | El de hoy, con un pre-chasquido de 60 ms antes, el primario |
+| Retumbo de la onda | Sub grave en W | Sub grave más largo en W, sincronizado con el segundo golpe de cámara |
+| Cola del hongo | Rumor de viento filtrado de 1.5 s | 2.5 s, con crujidos de escombro al azar |
+
+## Calidad y movimiento
+
+- **Baja:** sin ceniza en la Atómica, sin collar, mitad de escombro y polvo, `detail = 0` (fbm de una octava y sin domain warp). El quad existente ya baja a `fast_lod` en pantalla chica o salvas densas.
+- **Media y alta:** los conteos de las tablas.
+- **Movimiento reducido:** solo el núcleo existente (destello, cráter instantáneo) y un sombrero estático que aparece y se desvanece en 1.5 s. Sin escombro, sin cámara y sin ceniza que cae.
+- **Fuera de pantalla o en niebla:** no se emite nada. La explosión ya cuenta como `has_active` para el redibujado.
+- **Tope:** `MAX_BLAST_INSTANCES` = 1024 se comparte con el ataque y la defensa. La nuke tiene prioridad: si no cabe, se recortan primero las partículas del ataque.
+
+## Construcción por fases
+
+1. **Hecho.** Umbral del Hidrógeno corregido (el texto ya estaba hecho).
+2. **Hecho.** `NukeFx::detonate` con bola de fuego, columna y sombrero (34–36), y la ovación sobre la cima del sombrero. La ojiva MIRV solo lleva su bola de fuego (3 / 6 / 10) hasta que la fase 5 le dé el hongo compartido.
+3. Falda de polvo, escombro y luz de calor (37, 38 y 41).
+4. Firma del Hidrógeno: destello doble, collar, ceniza y segundo golpe de cámara (39 y 40).
+5. MIRV compartido y sonido.
+
+## Revisión visual
+
+El dueño acepta en juego. Puntos que mirar: el sombrero se lee como hongo con el zoom por defecto, la Hidrógeno se distingue de la Atómica sin ver el radio, ningún texto tapa la explosión, y una salva MIRV no satura en calidad baja.

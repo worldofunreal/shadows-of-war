@@ -24,7 +24,9 @@ const SAM_SMOKE_RGB: [f32; 3] = [0.80, 0.83, 0.88];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TrailMode {
     Normal,
-    NukeArc,
+    /// Flying warheads and interceptors: the caller projects them onto the board at their own
+    /// height, and they draw in the deferred pass.
+    Airborne,
     WarshipRoute,
 }
 
@@ -98,12 +100,27 @@ fn push_sam_wake(
     }
     let n = [-d[1] / len, d[0] / len];
     let segments = SAM_WAKE_SEGMENTS as f32;
+    // A wake left in the air keeps the interceptor's air line; one without it lies on the ground.
+    let air = wake.air.zip(params.input.tabletop.as_deref());
     let along = |i: usize, offset: f32| {
         let f = i as f32 / segments;
-        [
+        let point = [
             wake.from[0] + d[0] * f + n[0] * offset,
             wake.from[1] + d[1] * f + n[1] * offset,
-        ]
+        ];
+        match air {
+            Some(((launch, meet), table)) => {
+                table.project_at_height(point, launch + (meet - launch) * f)
+            }
+            None => point,
+        }
+    };
+    let push = |renderer: &mut crate::render::gpu::MoverRenderer, segment: TrailSegmentGpu| {
+        if air.is_some() {
+            renderer.push_nuke_trail_segment(segment);
+        } else {
+            renderer.push_trail_segment(segment);
+        }
     };
 
     // Smoke: sways sideways and widens as it dissipates; older smoke near the battery is fainter.
@@ -117,22 +134,26 @@ fn push_sam_wake(
     let smoke_width = width * (0.8 + 1.8 * t);
     for i in 0..SAM_WAKE_SEGMENTS {
         let f = (i as f32 + 0.5) / segments;
-        renderer.push_trail_segment(TrailSegmentGpu {
-            p0: smoke_point(i),
-            p1: smoke_point(i + 1),
-            width: smoke_width,
-            color: [
-                SAM_SMOKE_RGB[0],
-                SAM_SMOKE_RGB[1],
-                SAM_SMOKE_RGB[2],
-                smoke_alpha * (0.35 + 0.65 * f),
-            ],
-            style: TRAIL_STYLE_PLUME,
-        });
+        push(
+            renderer,
+            TrailSegmentGpu {
+                p0: smoke_point(i),
+                p1: smoke_point(i + 1),
+                width: smoke_width,
+                color: [
+                    SAM_SMOKE_RGB[0],
+                    SAM_SMOKE_RGB[1],
+                    SAM_SMOKE_RGB[2],
+                    smoke_alpha * (0.35 + 0.65 * f),
+                ],
+                style: TRAIL_STYLE_PLUME,
+            },
+        );
     }
 
-    // Bolt: re-strikes at 24 Hz with a fresh jagged path, skipping some strikes to flicker.
-    if age >= SAM_BOLT_SECS {
+    // Bolt (Future interceptors): re-strikes at 24 Hz with a fresh jagged path, skipping some
+    // strikes to flicker.
+    if age >= SAM_BOLT_SECS || wake.tier < 3 {
         return;
     }
     let strike = (age * 24.0) as u32;
@@ -152,13 +173,16 @@ fn push_sam_wake(
         along(i, offset)
     };
     for i in 0..SAM_WAKE_SEGMENTS {
-        renderer.push_trail_segment(TrailSegmentGpu {
-            p0: bolt_point(i),
-            p1: bolt_point(i + 1),
-            width: width.max(2.0),
-            color: [0.45, 0.85, 1.0, 0.95 * fade],
-            style: TRAIL_STYLE_BEAM,
-        });
+        push(
+            renderer,
+            TrailSegmentGpu {
+                p0: bolt_point(i),
+                p1: bolt_point(i + 1),
+                width: width.max(2.0),
+                color: [0.45, 0.85, 1.0, 0.95 * fade],
+                style: TRAIL_STYLE_BEAM,
+            },
+        );
     }
 }
 
@@ -264,6 +288,26 @@ fn flight_progress(path_len: usize, path_index: f32) -> f32 {
 #[inline]
 fn nuke_arc_height(progress: f32, peak: f32) -> f32 {
     peak * progress * (1.0 - progress)
+}
+
+/// Where a warhead is drawn on the tabletop. The relief under its path would make it bob over
+/// every ridge, so its height eases from the launch ground to the impact ground instead.
+#[inline]
+fn nuke_board_point(
+    table: Option<&sow_render::map_renderer::Tabletop>,
+    path: Option<&NukeArcPath>,
+    progress: f32,
+    point: [f32; 2],
+) -> [f32; 2] {
+    let Some(table) = table else {
+        return point;
+    };
+    let Some(path) = path else {
+        return table.project(point);
+    };
+    let from = table.ground_height(path.start_world);
+    let to = table.ground_height(path.end_world);
+    table.project_at_height(point, from + (to - from) * progress.clamp(0.0, 1.0))
 }
 
 #[inline]
@@ -494,6 +538,15 @@ struct MoverSlot {
 }
 
 /// The simulation intercepts on the nuke's tile path, but the nuke is drawn on its arc.
+/// Where a nuke is caught: the meeting point on the plane, the board height both were drawn at
+/// (tabletop only) and the battery that fired, when an interceptor was aimed at it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InterceptPoint {
+    pub world: [f32; 2],
+    pub height: Option<f32>,
+    pub battery: Option<u32>,
+}
+
 /// An interceptor flies, on screen, from its battery to where the drawn nuke will be on the
 /// intercept tick, so both meet in the same frame.
 #[derive(Clone, Copy)]
@@ -501,11 +554,22 @@ struct SamAim {
     from: [f32; 2],
     to: [f32; 2],
     target: u64,
+    /// Battery tile the interceptor left from (`src_tile`), to style its intercept by tier.
+    battery: u32,
+    /// How far along its arc the target nuke is at the meeting point (0..1).
+    to_progress: f32,
+    /// Board heights at launch and at the meeting point, filled in while the nuke arc is known so
+    /// the interceptor and the wake it leaves keep the same air line afterwards.
+    air: Option<(f32, f32)>,
 }
 
 struct SamWake {
     from: [f32; 2],
     to: [f32; 2],
+    /// Battery tier: only Future interceptors keep the cyan bolt.
+    tier: u8,
+    /// Board heights at launch and at the meeting point, when the interceptor was aimed in the air.
+    air: Option<(f32, f32)>,
     started: web_time::Instant,
     seed: u32,
 }
@@ -516,8 +580,61 @@ struct WarshipLaunchPulse {
     started: web_time::Instant,
 }
 
+/// A SAM that just left its battery, for the launch effects (docs/sam-vfx.md § Tobera).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SamLaunch {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub battery: u32,
+    pub owner_id: u16,
+    /// Order inside its battery's salvo this snapshot, to stagger the flashes.
+    pub salvo_index: u8,
+    /// The battery's SAM tier (1 Atomic, 2 Modern, 3 Future).
+    pub tier: u8,
+}
+
+/// A flying interceptor's nozzle this frame, for its exhaust sparks (docs/sam-vfx.md § Misil).
+/// Only visible interceptors have a slot, so these are already fog-filtered.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SamExhaust {
+    pub world: [f32; 2],
+    /// Board height of the nozzle (tabletop only).
+    pub height: Option<f32>,
+    /// Flight direction on the plane, radians.
+    pub angle: f32,
+    pub tier: u8,
+}
+
+/// Per-interceptor style: its battery's tier and when it left (for the boost phase).
+#[derive(Clone, Copy)]
+struct SamMeta {
+    tier: u8,
+    born: web_time::Instant,
+}
+
+/// The first part of the flight, where the trail leaves thick and bright.
+const SAM_BOOST_SECS: f32 = 0.25;
+
+/// Propellant colour and trail width by tier: Atomic long orange flame and thick smoke,
+/// Modern short white flame and thin smoke, Future cyan exhaust with no smoke.
+fn sam_trail_style(tier: u8) -> ([f32; 4], f32, bool) {
+    match tier {
+        1 => ([1.0, 0.58, 0.2, 0.9], 1.25, true),
+        2 => ([0.94, 0.95, 0.98, 0.8], 0.8, true),
+        _ => ([0.45, 0.88, 1.0, 0.85], 0.9, false),
+    }
+}
+
+/// How long a battery dips when it fires.
+const SAM_RECOIL_SECS: f32 = 0.15;
+
 pub struct MoverScene {
     launch_pulses: Vec<WarshipLaunchPulse>,
+    sam_launches: Vec<SamLaunch>,
+    sam_exhausts: Vec<SamExhaust>,
+    sam_meta: HashMap<u64, SamMeta>,
+    /// Battery world position and when it last fired.
+    sam_recoils: Vec<([f32; 2], web_time::Instant)>,
     sam_wakes: Vec<SamWake>,
     sam_aims: HashMap<u64, SamAim>,
     id_to_idx: HashMap<u64, u32>,
@@ -545,6 +662,7 @@ pub struct MoverPackParams<'a> {
     pub sprites_enabled: bool,
     pub trails_enabled: bool,
     pub graphics_quality: crate::ui::settings::GraphicsQuality,
+    pub reduced_motion: bool,
 }
 
 impl MoverScene {
@@ -566,6 +684,10 @@ impl MoverScene {
             map_w: 1,
             located_fleet: None,
             launch_pulses: Vec::new(),
+            sam_launches: Vec::new(),
+            sam_exhausts: Vec::new(),
+            sam_meta: HashMap::new(),
+            sam_recoils: Vec::new(),
             sam_wakes: Vec::new(),
             sam_aims: HashMap::new(),
         }
@@ -584,6 +706,44 @@ impl MoverScene {
             owner_id,
             started,
         });
+    }
+
+    fn record_sam_launch(
+        &mut self,
+        proj: &ProjectileSnapshot,
+        map_w: u32,
+        tier: u8,
+        now: web_time::Instant,
+    ) {
+        let (fx, fy) = tile_to_world(proj.src_tile, map_w);
+        let (tx, ty) = tile_to_world(proj.dst_tile, map_w);
+        let salvo_index = self
+            .sam_launches
+            .iter()
+            .filter(|launch| launch.battery == proj.src_tile)
+            .count()
+            .min(255) as u8;
+        self.sam_launches.push(SamLaunch {
+            from: [fx, fy],
+            to: [tx, ty],
+            battery: proj.src_tile,
+            owner_id: proj.owner_id,
+            salvo_index,
+            tier,
+        });
+        self.sam_recoils
+            .retain(|(_, t)| now.duration_since(*t).as_secs_f32() < SAM_RECOIL_SECS);
+        self.sam_recoils.push(([fx, fy], now));
+    }
+
+    /// Flying interceptors' nozzles from the last pack.
+    pub(crate) fn take_sam_exhausts(&mut self) -> Vec<SamExhaust> {
+        std::mem::take(&mut self.sam_exhausts)
+    }
+
+    /// SAMs that left their battery since the last call.
+    pub(crate) fn take_sam_launches(&mut self) -> Vec<SamLaunch> {
+        std::mem::take(&mut self.sam_launches)
     }
 
     pub fn highlight_fleet(&mut self, fleet_id: u64) {
@@ -708,6 +868,27 @@ impl MoverScene {
             if is_visible {
                 let key = proj.id | (1u64 << 63);
                 alive.insert(key);
+                // A new interceptor: style it by its battery, and if it is still at the
+                // battery it just fired.
+                if proj.kind == ProjectileKind::SAMMissile && !self.id_to_idx.contains_key(&key) {
+                    let tier = crate::render::world::blasts::sam_battery_tier(
+                        &snap.buildings,
+                        proj.src_tile,
+                    );
+                    let fresh = proj.path_cursor <= usize::from(proj.steps_per_tick) * 2;
+                    let now = web_time::Instant::now();
+                    let born = if fresh {
+                        now
+                    } else {
+                        now.checked_sub(web_time::Duration::from_secs(1))
+                            .unwrap_or(now)
+                    };
+                    self.sam_meta.insert(key, SamMeta { tier, born });
+                    if fresh {
+                        self.record_sam_launch(proj, map_w, tier, now);
+                    }
+                }
+
                 // Nukes precede the interceptors launched at them, so their arcs exist here.
                 if proj.kind == ProjectileKind::SAMMissile && !self.sam_aims.contains_key(&key) {
                     self.aim_sam(proj, &snap.projectiles, map_w);
@@ -754,7 +935,8 @@ impl MoverScene {
             .saturating_sub(sam.path_cursor);
         let ticks = remaining.div_ceil(usize::from(sam.steps_per_tick.max(1)));
         let nuke_cursor = nuke.path_cursor + usize::from(nuke.steps_per_tick) * ticks;
-        let to = arc.point_at(flight_progress(nuke.path.len(), nuke_cursor as f32));
+        let to_progress = flight_progress(nuke.path.len(), nuke_cursor as f32);
+        let to = arc.point_at(to_progress);
         let (fx, fy) = tile_to_world(sam.src_tile, map_w);
         self.sam_aims.insert(
             sam.id | (1u64 << 63),
@@ -762,19 +944,30 @@ impl MoverScene {
                 from: [fx, fy],
                 to,
                 target,
+                battery: sam.src_tile,
+                to_progress,
+                air: None,
             },
         );
     }
 
     /// Where an intercepted nuke visibly dies: the aim point of the interceptor that caught it,
     /// else (battery right under it) its drawn arc position. Valid until the next `on_snapshot`.
-    pub(crate) fn intercept_world(&self, nuke_id: u64) -> Option<[f32; 2]> {
+    pub(crate) fn intercept_point(&self, nuke_id: u64) -> Option<InterceptPoint> {
         let key = nuke_id | (1u64 << 63);
         if let Some(aim) = self.sam_aims.values().find(|aim| aim.target == key) {
-            return Some(aim.to);
+            return Some(InterceptPoint {
+                world: aim.to,
+                height: aim.air.map(|(_, meet)| meet),
+                battery: Some(aim.battery),
+            });
         }
         let slot = self.slots.get(*self.id_to_idx.get(&key)? as usize)?;
-        Some(self.nuke_arcs.get(&key)?.point_at(slot.path_progress_curr))
+        Some(InterceptPoint {
+            world: self.nuke_arcs.get(&key)?.point_at(slot.path_progress_curr),
+            height: None,
+            battery: None,
+        })
     }
 
     /// Exact interpolated world position of a live nuke along its curved Bezier arc.
@@ -797,6 +990,63 @@ impl MoverScene {
         ])
     }
 
+    /// Where a live nuke is drawn on the board, at its air height. The tutorial hand rides this,
+    /// not the ground projection of the nuke's world point, which would bob over the relief.
+    pub(crate) fn nuke_board_world(
+        &self,
+        nuke_id: u64,
+        linear_alpha: f32,
+        table: Option<&sow_render::map_renderer::Tabletop>,
+    ) -> Option<[f32; 2]> {
+        let key = nuke_id | (1u64 << 63);
+        let slot = self.slots.get(*self.id_to_idx.get(&key)? as usize)?;
+        let alpha = linear_alpha.clamp(0.0, 1.0);
+        let progress =
+            slot.path_progress_prev + (slot.path_progress_curr - slot.path_progress_prev) * alpha;
+        let path = self.nuke_arcs.get(&key)?;
+        Some(nuke_board_point(
+            table,
+            Some(path),
+            progress,
+            path.point_at(progress),
+        ))
+    }
+
+    /// Where an interceptor is drawn on the board. It climbs from its battery's ground to the
+    /// height of the nuke it meets, by how far along the aim line the point is.
+    fn sam_board_point(
+        table: Option<&sow_render::map_renderer::Tabletop>,
+        aim: &SamAim,
+        point: [f32; 2],
+    ) -> [f32; 2] {
+        match (table, Self::sam_air_height(table, aim, point)) {
+            (Some(table), Some(height)) => table.project_at_height(point, height),
+            _ => point,
+        }
+    }
+
+    /// Board height of an interceptor at `point` (tabletop only): it climbs from its battery's
+    /// ground to the height of the nuke it meets, by how far along the aim line the point is.
+    fn sam_air_height(
+        table: Option<&sow_render::map_renderer::Tabletop>,
+        aim: &SamAim,
+        point: [f32; 2],
+    ) -> Option<f32> {
+        let table = table?;
+        let Some((launch, meet)) = aim.air else {
+            return Some(table.ground_height(point));
+        };
+        let line = [aim.to[0] - aim.from[0], aim.to[1] - aim.from[1]];
+        let len_sq = line[0] * line[0] + line[1] * line[1];
+        let along = if len_sq > 1e-6 {
+            (((point[0] - aim.from[0]) * line[0] + (point[1] - aim.from[1]) * line[1]) / len_sq)
+                .clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Some(launch + (meet - launch) * along)
+    }
+
     /// Exact interpolated world position of a live fleet (Warship or TransportShip).
     pub(crate) fn interpolated_fleet_world(
         &self,
@@ -815,6 +1065,7 @@ impl MoverScene {
         for &id in dead {
             let path = self.arc_paths.remove(&id);
             let aim = self.sam_aims.remove(&id);
+            let meta = self.sam_meta.remove(&id);
             self.nuke_arcs.remove(&id);
             if let Some(idx) = self.id_to_idx.remove(&id) {
                 let rem = idx as usize;
@@ -837,6 +1088,8 @@ impl MoverScene {
                         self.sam_wakes.push(SamWake {
                             from,
                             to,
+                            tier: meta.map_or(3, |meta| meta.tier),
+                            air: aim.and_then(|aim| aim.air),
                             started: web_time::Instant::now(),
                             seed: id as u32,
                         });
@@ -1221,7 +1474,7 @@ impl MoverScene {
                 color: segment_color,
                 style,
             };
-            if mode == TrailMode::NukeArc {
+            if mode == TrailMode::Airborne {
                 renderer.push_nuke_trail_segment(segment);
             } else {
                 renderer.push_trail_segment(segment);
@@ -1243,7 +1496,7 @@ impl MoverScene {
             color,
             style,
         };
-        if mode == TrailMode::NukeArc {
+        if mode == TrailMode::Airborne {
             renderer.push_nuke_trail_segment(segment);
         } else {
             renderer.push_trail_segment(segment);
@@ -1360,6 +1613,18 @@ impl MoverScene {
             sow_render::shader_params::number_value(params.shader_params, "lod.building.dot_zoom")
                 .max(0.0);
         let hide_projectiles = dot_zoom > 0.0 && params.zoom_scaled <= dot_zoom;
+        if let Some(table) = params.input.tabletop.as_deref() {
+            for aim in self.sam_aims.values_mut() {
+                if let Some(nuke) = self.nuke_arcs.get(&aim.target) {
+                    let nuke_from = table.ground_height(nuke.start_world);
+                    let nuke_to = table.ground_height(nuke.end_world);
+                    aim.air = Some((
+                        table.ground_height(aim.from),
+                        nuke_from + (nuke_to - nuke_from) * aim.to_progress.clamp(0.0, 1.0),
+                    ));
+                }
+            }
+        }
         self.launch_pulses
             .retain(|pulse| pulse.started.elapsed().as_secs_f32() < 0.6);
         self.sam_wakes
@@ -1372,6 +1637,7 @@ impl MoverScene {
             }
         }
         let mut arc_scratch = std::mem::take(&mut self.arc_scratch);
+        let mut exhausts = Vec::new();
         let located_fleet = self.located_fleet.as_ref().and_then(|(fleet_id, started)| {
             let elapsed = started.elapsed().as_secs_f32();
             (elapsed < FLEET_LOCATE_DURATION_SECS).then_some((*fleet_id, elapsed))
@@ -1460,7 +1726,21 @@ impl MoverScene {
             } else {
                 nuke_arc_height(progress, arc_peak)
             };
-            let world_pos = [wx, wy];
+            let mut world_pos = [wx, wy];
+            // A battery that just fired dips one screen pixel and settles (docs/sam-vfx.md).
+            if *id & (1u64 << 62) != 0
+                && !params.reduced_motion
+                && let Some((_, fired)) = self
+                    .sam_recoils
+                    .iter()
+                    .find(|(at, _)| at[0] == slot.curr_x && at[1] == slot.curr_y)
+            {
+                let age = fired.elapsed().as_secs_f32();
+                if age < SAM_RECOIL_SECS {
+                    let dip = (age / SAM_RECOIL_SECS * std::f32::consts::PI).sin();
+                    world_pos[1] += dip / params.input.camera_zoom.max(0.001);
+                }
+            }
 
             let scale = if slot.is_fleet {
                 1.0
@@ -1557,16 +1837,24 @@ impl MoverScene {
                             &mut arc_scratch,
                         );
                         if self.arc_visible(&arc_scratch, world_pos, params, trail_bounds) {
+                            let table = params.input.tabletop.as_deref();
+                            let last = (arc_scratch.len() - 1).max(1) as f32;
+                            let from = (progress - window).max(0.0);
+                            for (i, point) in arc_scratch.iter_mut().enumerate() {
+                                let at = from + (progress - from) * i as f32 / last;
+                                *point = nuke_board_point(table, Some(path), at, *point);
+                            }
+                            let head = nuke_board_point(table, Some(path), progress, world_pos);
                             self.push_trail_segments(
                                 renderer,
                                 &arc_scratch,
-                                world_pos,
+                                head,
                                 trail_width,
                                 slot.trail_color,
                                 true,
                                 // Dense MIRV swarms drop the plume noise/glow for a flat ribbon.
                                 !dense,
-                                TrailMode::NukeArc,
+                                TrailMode::Airborne,
                                 trail_length,
                                 tail_fade,
                             );
@@ -1601,23 +1889,90 @@ impl MoverScene {
                 } else {
                     trail_points
                 };
-                if !skip_trail && self.arc_visible(effective_points, world_pos, params, trail_bounds) {
-                    self.push_trail_segments(
-                        renderer,
-                        effective_points,
-                        world_pos,
-                        trail_width,
-                        locate_highlight_color(slot.trail_color, locate_strength),
-                        slot.is_fleet || interceptor,
-                        interceptor,
-                        if slot.sprite == MoverSpriteId::Warship {
-                            TrailMode::WarshipRoute
-                        } else {
-                            TrailMode::Normal
-                        },
-                        trail_length,
-                        tail_fade,
-                    );
+                let interceptor_aim = if interceptor {
+                    self.sam_aims.get(id).copied()
+                } else {
+                    None
+                };
+                if !skip_trail
+                    && self.arc_visible(effective_points, world_pos, params, trail_bounds)
+                {
+                    if let Some(aim) = &interceptor_aim {
+                        let table = params.input.tabletop.as_deref();
+                        arc_scratch.clear();
+                        arc_scratch.extend(
+                            effective_points
+                                .iter()
+                                .map(|point| Self::sam_board_point(table, aim, *point)),
+                        );
+                        let head = Self::sam_board_point(table, aim, world_pos);
+                        // docs/sam-vfx.md § Misil: style by tier, thick and bright at launch.
+                        let meta = self.sam_meta.get(id).copied();
+                        let tier = meta.map_or(3, |meta| meta.tier);
+                        let (mut color, width_mul, smoky) = sam_trail_style(tier);
+                        let age = meta.map_or(1.0, |meta| meta.born.elapsed().as_secs_f32());
+                        let boost = 1.0 - (age / SAM_BOOST_SECS).clamp(0.0, 1.0);
+                        color[3] = (color[3] * (1.0 + 0.4 * boost)).min(1.0);
+                        self.push_trail_segments(
+                            renderer,
+                            &arc_scratch,
+                            head,
+                            trail_width * width_mul * (1.0 + 0.8 * boost),
+                            locate_highlight_color(color, locate_strength),
+                            true,
+                            smoky,
+                            TrailMode::Airborne,
+                            trail_length,
+                            tail_fade,
+                        );
+                        arc_scratch.clear();
+                        // Nozzle glow: a flickering white-hot point at the tail of the sprite.
+                        let d = [aim.to[0] - aim.from[0], aim.to[1] - aim.from[1]];
+                        let len = d[0].hypot(d[1]).max(1e-4);
+                        let back = [-d[0] / len, -d[1] / len];
+                        let tail = sprite_size * 0.45;
+                        let nozzle = [world_pos[0] + back[0] * tail, world_pos[1] + back[1] * tail];
+                        let behind = [
+                            nozzle[0] + back[0] * tail * 0.6,
+                            nozzle[1] + back[1] * tail * 0.6,
+                        ];
+                        let flicker = 0.7
+                            + 0.3
+                                * (trail_clock() * 30.0 + (*id & 0xFFFF) as f32 * 0.37)
+                                    .sin()
+                                    .abs();
+                        let glow = sam_trail_style(tier).0;
+                        renderer.push_nuke_trail_segment(TrailSegmentGpu {
+                            p0: Self::sam_board_point(table, aim, behind),
+                            p1: Self::sam_board_point(table, aim, nozzle),
+                            width: trail_width * (1.4 + boost),
+                            color: [glow[0], glow[1], glow[2], 0.9 * flicker],
+                            style: TRAIL_STYLE_BEAM,
+                        });
+                        exhausts.push(SamExhaust {
+                            world: nozzle,
+                            height: Self::sam_air_height(table, aim, nozzle),
+                            angle: d[1].atan2(d[0]),
+                            tier,
+                        });
+                    } else {
+                        self.push_trail_segments(
+                            renderer,
+                            effective_points,
+                            world_pos,
+                            trail_width,
+                            locate_highlight_color(slot.trail_color, locate_strength),
+                            slot.is_fleet || interceptor,
+                            interceptor,
+                            if slot.sprite == MoverSpriteId::Warship {
+                                TrailMode::WarshipRoute
+                            } else {
+                                TrailMode::Normal
+                            },
+                            trail_length,
+                            tail_fade,
+                        );
+                    }
                 }
             }
 
@@ -1719,8 +2074,21 @@ impl MoverScene {
                 0.0
             };
 
+            let table = params.input.tabletop.as_deref();
+            let sam_aim = if slot.arc_trail || slot.is_fleet {
+                None
+            } else {
+                self.sam_aims.get(id).copied()
+            };
+            let sprite_pos = if slot.arc_trail {
+                nuke_board_point(table, self.nuke_arcs.get(id), progress, [wx, wy])
+            } else if let Some(aim) = &sam_aim {
+                Self::sam_board_point(table, aim, [wx, wy])
+            } else {
+                [wx, wy]
+            };
             let instance = MoverInstanceGpu {
-                world_pos: [wx, wy],
+                world_pos: sprite_pos,
                 size: sprite_size,
                 rotation,
                 color: locate_highlight_color(slot.color, locate_strength),
@@ -1728,13 +2096,14 @@ impl MoverScene {
                 height: 0.0,
                 fx: if slot.arc_trail && !dense { 1.0 } else { 0.0 },
             };
-            if slot.arc_trail {
+            if slot.arc_trail || sam_aim.is_some() {
                 renderer.push_nuke_sprite(instance);
             } else {
                 renderer.push_sprite(instance);
             }
         }
         self.arc_scratch = arc_scratch;
+        self.sam_exhausts = exhausts;
     }
 
     /// Pack wave-synced dying ships into the same GPU sprite batch as live movers

@@ -307,18 +307,13 @@ impl MoverRenderer {
         }
     }
 
+    /// Projects ground movers onto the tabletop. Nuke sprites and trails fly through the air: the
+    /// caller pushes them already projected at their own height, so they are skipped here.
     pub fn project_tabletop(&mut self, tabletop: &crate::map_renderer::Tabletop) {
         for sprite in &mut self.sprite_upload {
             sprite.world_pos = tabletop.project(sprite.world_pos);
         }
-        for sprite in &mut self.nuke_sprite_upload {
-            sprite.world_pos = tabletop.project(sprite.world_pos);
-        }
         for trail in &mut self.trail_upload {
-            trail.p0 = tabletop.project(trail.p0);
-            trail.p1 = tabletop.project(trail.p1);
-        }
-        for trail in &mut self.nuke_trail_upload {
             trail.p0 = tabletop.project(trail.p0);
             trail.p1 = tabletop.project(trail.p1);
         }

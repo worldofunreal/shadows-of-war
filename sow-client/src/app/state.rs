@@ -194,8 +194,8 @@ pub struct TutorialObservation {
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
     /// Viewport center tile ranking victory-focus targets; panning re-ranks them.
     pub guide_camera_tile: Option<(i32, i32)>,
-    /// Per tick (tick, building count): finished City with a legal new Port site, else owned shore.
-    pub port_sites: Option<(u64, usize, Option<u64>, Option<u32>)>,
+    /// Per tick (tick, building count, tile count, max city level): finished City with a legal new Port site, else owned shore.
+    pub port_sites: Option<(u64, usize, u32, u8, Option<u64>, Option<u32>)>,
     /// Cumulative drag during the direction-agnostic camera move lesson, in views (the shorter side).
     pub camera_pan_views: f64,
     pub camera_pan_last_center: Option<[f32; 2]>,
@@ -457,7 +457,11 @@ impl InputState {
     }
 
     pub fn world_to_screen(&self, point: [f32; 2]) -> [f32; 2] {
-        let [x, y] = self.project_board(point);
+        self.board_to_screen(self.project_board(point))
+    }
+
+    /// A point already projected onto the board (airborne things carry their own height).
+    pub fn board_to_screen(&self, [x, y]: [f32; 2]) -> [f32; 2] {
         [
             self.camera_x + x * self.camera_zoom,
             self.camera_y + y * self.camera_zoom,
@@ -658,6 +662,8 @@ pub struct TransportTargetMarker {
     pub eta_seconds: Option<u32>,
     pub eta_text: String,
     pub is_warship: bool,
+    /// A nuke's epicenter: same ETA readout, its own beacon colour and pulse.
+    pub is_nuke: bool,
     pub start_time: web_time::Instant,
     pub fade_out_at: Option<web_time::Instant>,
 }
@@ -937,21 +943,16 @@ impl StreakCategory {
 
     fn initial_activity_milestones(self) -> &'static [u32] {
         match self {
-            Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[1, 2, 3, 5, 8],
-            Self::NuclearDetonation => &[1, 2, 3],
-            Self::BuildingUpgrade => &[1, 5, 10, 20, 50],
+            Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[3, 6, 10],
+            Self::NuclearDetonation => &[2, 4],
+            Self::BuildingUpgrade => &[5, 15, 30],
             _ => &[],
         }
     }
 
     fn first_repeating_activity_milestone(self) -> u32 {
-        let last = self
-            .initial_activity_milestones()
-            .last()
-            .copied()
-            .unwrap_or(0);
-        // Short ladders join the shared 8-count cadence; longer ones continue 8 past their cap.
-        if last < 8 { 8 } else { last.saturating_add(8) }
+        // Reserve streak callouts for intentional milestones instead of repeating every 8 actions.
+        u32::MAX
     }
 
     fn activity_step(self, milestone: u32) -> u8 {
@@ -1281,7 +1282,7 @@ struct TileAdvanceStreak {
 }
 
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
-const ACTIVITY_STREAK_WINDOW_SECS: f32 = 30.0;
+const ACTIVITY_STREAK_WINDOW_SECS: f32 = 15.0;
 const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
 const INITIAL_ADVANCE_MILESTONE: u32 = 50;
 pub(crate) const ATTACK_COMBO_WINDOW: Duration = Duration::from_millis(850);
@@ -1319,9 +1320,9 @@ pub(crate) fn structure_capture_priority(kind: sow_core::game::BuildingKind) -> 
     }
 }
 
-const ATTACK_COMBO_MILESTONES: [u32; 6] = [3, 4, 6, 8, 10, 13];
+const ATTACK_COMBO_MILESTONES: [u32; 2] = [6, 12];
 
-/// Tap-streak milestones: the callout replays its entry on each, then only updates in between.
+/// Tap-streak milestones: only celebrate sustained commits (6 and 12 orders).
 fn attack_combo_tier(orders: u32) -> Option<usize> {
     ATTACK_COMBO_MILESTONES.iter().position(|&m| m == orders)
 }
@@ -1337,30 +1338,9 @@ fn attack_combo_tier_index(orders: u32) -> usize {
 pub(crate) fn attack_combo_title(orders: u32, posture: AttackComboPosture) -> &'static str {
     let tier = attack_combo_tier_index(orders);
     match posture {
-        AttackComboPosture::Offense => [
-            "FLURRY!",
-            "BARRAGE!",
-            "STAMPEDE!",
-            "THEY NEVER SAW IT COMING!",
-            "IS THIS EVEN LEGAL?!",
-            "SOMEBODY CALL THE UN!",
-        ][tier],
-        AttackComboPosture::Defense => [
-            "HOLD THE LINE!",
-            "BRICK WALL!",
-            "NOT ONE STEP BACK!",
-            "NICE TRY, BUDDY!",
-            "WRONG HOUSE, PAL!",
-            "TRY AGAIN NEXT CENTURY!",
-        ][tier],
-        AttackComboPosture::HeavyDefense => [
-            "BRACE FOR IMPACT!",
-            "HOLD EVERYTHING!",
-            "LAST STAND!",
-            "STILL STANDING!",
-            "THEY SENT THE WHOLE MAP!",
-            "I DIDN'T HEAR NO BELL!",
-        ][tier],
+        AttackComboPosture::Offense => ["BARRAGE!", "STAMPEDE!"][tier],
+        AttackComboPosture::Defense => ["HOLD THE LINE!", "NOT ONE STEP BACK!"][tier],
+        AttackComboPosture::HeavyDefense => ["BRACE FOR IMPACT!", "LAST STAND!"][tier],
     }
 }
 
@@ -1823,7 +1803,8 @@ impl UiState {
         self.push_order_confirmation(world, attack.troops, Some(attack.target_owner), now);
         if attack.target_owner == 0 {
             if attack.origin_world.is_some() {
-                let strength = (attack.troops / attack.reserve_before.max(1.0)).clamp(0.0, 1.0) as f32;
+                let strength =
+                    (attack.troops / attack.reserve_before.max(1.0)).clamp(0.0, 1.0) as f32;
                 self.show_troop_order(0, world, attack.origin_world, Some(strength), now);
             }
             return;
@@ -2106,9 +2087,14 @@ impl UiState {
                     // Keep one callout per category and replace its text with the newest tier.
                     waiting = Some(index);
                     next.chain_step = next.chain_step.max(current.chain_step);
-                    next.start_time = current.start_time;
-                    next.world = current.world;
-                    next.screen_offset_y = current.screen_offset_y;
+                    if current.start_time > now {
+                        // Not shown yet (a held nuke ovation): the newest event sets when and where.
+                        next.start_time = next.start_time.max(current.start_time);
+                    } else {
+                        next.start_time = current.start_time;
+                        next.world = current.world;
+                        next.screen_offset_y = current.screen_offset_y;
+                    }
                 } else {
                     // Independent streak categories wait their turn instead of hiding one another.
                     free_at = free_at
@@ -2208,12 +2194,13 @@ impl UiState {
         chain_step: u8,
         world: [f32; 2],
         icon: CascadeIcon,
+        start: web_time::Instant,
         now: web_time::Instant,
     ) -> bool {
         let Some(kind) = category.activity_callout_kind() else {
             return false;
         };
-        let mut callout = CascadeCallout::new(world, String::new(), kind, Some(icon), now);
+        let mut callout = CascadeCallout::new(world, String::new(), kind, Some(icon), start);
         callout.streak_category = Some(category);
         callout.chain_step = chain_step;
         callout.ring_radius = 27.0 + 4.0 * f32::from(chain_step.min(5));
@@ -2673,49 +2660,55 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
+        // Single actions no longer fire streak banners.
         assert_eq!(
             tracker.record_activity(StreakCategory::NavalSink, 0, 1, t0),
-            Some(("FLEET HUNTER!", 1))
+            None
+        );
+        assert_eq!(
+            tracker.record_activity(StreakCategory::NavalSink, 0, 2, t0 + Duration::from_secs(5)),
+            Some(("TRIPLE SINK!", 1))
         );
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::BuildingUpgrade,
                 0,
-                12,
+                5,
                 t0 + Duration::from_secs(1)
             ),
-            Some(("MASTER BUILDER!", 3))
+            Some(("INDUSTRIAL RUSH!", 1))
         );
-        assert_eq!(
-            tracker.record_activity(
-                StreakCategory::NavalSink,
-                0,
-                2,
-                t0 + Duration::from_secs(20)
-            ),
-            Some(("TRIPLE SINK!", 3))
-        );
+        // Idle gap beyond 15 s resets the activity window.
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::BuildingUpgrade,
                 0,
                 1,
-                t0 + Duration::from_secs(31)
+                t0 + Duration::from_secs(17)
             ),
-            Some(("BUILDER!", 1))
+            None
         );
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::NavalSink,
                 0,
                 1,
-                t0 + Duration::from_secs(50)
+                t0 + Duration::from_secs(22)
             ),
-            Some(("FLEET HUNTER!", 1))
+            None
         );
         assert_eq!(
-            tracker.record_activity(StreakCategory::NuclearDetonation, 0, 3, t0),
-            Some(("ARMAGEDDON!", 3))
+            tracker.record_activity(StreakCategory::NuclearDetonation, 0, 1, t0),
+            None
+        );
+        assert_eq!(
+            tracker.record_activity(
+                StreakCategory::NuclearDetonation,
+                0,
+                1,
+                t0 + Duration::from_secs(2)
+            ),
+            Some(("DOUBLE DETONATION!", 1))
         );
     }
 

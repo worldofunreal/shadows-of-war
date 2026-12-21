@@ -86,7 +86,7 @@ Igual que `Look` del ataque: cada Era es una constante con un kind por papel. El
 
 En Rust la cadencia y la velocidad por Era están en `VOLLEYS`; todo lo visual, en el shader. La cámara solo se mueve en la brecha.
 
-Para no gastar 48 kinds, los kinds van **por papel** y la Era viaja en la instancia: `outer_radius = era + 0.99 × fuerza`. El shader hace `def_era` y `def_strength`, y elige paleta (`def_base`, `def_accent`, `def_glow`) y forma. Kinds ocupados: 28–33. El siguiente libre es 34.
+Para no gastar 48 kinds, los kinds van **por papel** y la Era viaja en la instancia: `outer_radius = era + 0.99 × fuerza`. El shader hace `def_era` y `def_strength`, y elige paleta (`def_base`, `def_accent`, `def_glow`) y forma. Kinds ocupados: 28–33. Reservados 34–41 para `docs/nuke-vfx.md`, 42–44 para `docs/city-wipe-vfx.md` y 45–51 para `docs/sam-vfx.md`; el siguiente libre es 52.
 
 ## Fichas por Era
 

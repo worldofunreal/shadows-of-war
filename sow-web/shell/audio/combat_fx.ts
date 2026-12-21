@@ -226,52 +226,47 @@ function renderCascadeStep(stepRaw: number): StereoPcm {
 }
 
 function renderStreakStinger(kindRaw: number, tierRaw: number): StereoPcm {
+    // Discreet background accompaniment across all streak types — zero marimba, zero noise sweep.
     const kind = kindRaw & 15;
     const tier = clamp(tierRaw, 1, 8);
-    const lift = 0.88 + tier * 0.055;
-    const { left, right, length } = createStereo(0.68);
+    const lift = 0.92 + tier * 0.04;
+    const { left, right, length } = createStereo(0.52);
     switch (kind) {
         case StreakStingerSubtype.Naval:
-            addNoiseSweep(left, right, length, 260, 820, 1.3, 0.42, 0.28, -0.3, 0.3, 6607, 0, 0.28);
-            addCobre(left, right, length, 0.562 * lift, 1.4, 0.72, -0.18, 0.03, 0.2, 0.62);
-            addCobre(left, right, length, 0.75 * lift, 1.35, 0.68, 0.18, 0.11, 0.18, 0.66);
-            break;
+            addPartial(left, right, length, 146.83 * lift, 4.4, 0.28, -0.18, 0.0, 0.022);
+            addPartial(left, right, length, 220.0 * lift, 4.8, 0.22, 0.18, 0.065, 0.024);
+            return finalizePcm(left, right, 0.36, 0.08);
         case StreakStingerSubtype.Nuclear:
-            addSubDrop(left, right, length, 92, 42, 10, 4.4, 0.62, 1.5, 0.12);
-            addPartial(left, right, length, 146.83 * lift * 0.8, 3.2, 0.28, -0.2, 0.02, 0.008);
-            addPartial(left, right, length, 220.0 * lift * 0.8, 3.5, 0.22, 0.2, 0.08, 0.008);
-            break;
+            addSubDrop(left, right, length, 88, 42, 10, 4.8, 0.42, 1.5, 0.1);
+            addPartial(left, right, length, 146.83 * lift * 0.85, 4.2, 0.22, 0, 0.02, 0.02);
+            return finalizePcm(left, right, 0.42, 0.08);
         case StreakStingerSubtype.Upgrade:
-            addCobre(left, right, length, 0.562 * lift, 1.6, 0.66, -0.2, 0.0, 0.18, 0.62);
-            addCobre(left, right, length, 0.75 * lift, 1.5, 0.68, 0.0, 0.065, 0.18, 0.68);
-            addCobre(left, right, length, 1.0 * lift, 1.45, 0.66, 0.2, 0.13, 0.18, 0.72);
-            break;
+            addPartial(left, right, length, 196.0 * lift, 5.2, 0.26, -0.14, 0.0, 0.018);
+            addPartial(left, right, length, 293.66 * lift, 5.4, 0.22, 0.14, 0.065, 0.02);
+            return finalizePcm(left, right, 0.34, 0.08);
         case StreakStingerSubtype.Capture:
-            addSubDrop(left, right, length, 128, 58, 16, 7.0, 0.5, 1.5, 0.1);
-            addCobre(left, right, length, 0.5 * lift, 1.35, 0.74, -0.16, 0.0, 0.22, 0.65);
-            addCobre(left, right, length, 0.75 * lift, 1.3, 0.72, 0.16, 0.08, 0.2, 0.72);
-            break;
+            addSubDrop(left, right, length, 118, 56, 15, 7.2, 0.38, 1.5, 0.08);
+            addPartial(left, right, length, 146.83 * lift, 4.6, 0.26, -0.12, 0.0, 0.016);
+            addPartial(left, right, length, 220.0 * lift, 4.8, 0.2, 0.12, 0.06, 0.018);
+            return finalizePcm(left, right, 0.4, 0.08);
         case StreakStingerSubtype.Landing:
-            addNoiseSweep(left, right, length, 480, 1180, 1.5, 0.34, 0.26, -0.25, 0.25, 6619, 0, 0.2);
-            addCobre(left, right, length, 0.625 * lift, 1.45, 0.72, 0, 0.04, 0.2, 0.6);
-            break;
+            addPartial(left, right, length, 164.81 * lift, 4.8, 0.26, -0.16, 0.0, 0.02);
+            addPartial(left, right, length, 246.94 * lift, 5.2, 0.2, 0.16, 0.06, 0.022);
+            return finalizePcm(left, right, 0.36, 0.08);
         case StreakStingerSubtype.ComboDefense:
-            addCobre(left, right, length, 0.5 * lift, 1.45, 0.74, -0.2, 0.0, 0.2, 0.5);
-            addCobre(left, right, length, 0.375 * lift, 1.35, 0.74, 0.2, 0.085, 0.2, 0.45);
-            break;
+            addPartial(left, right, length, 196.0 * lift * 0.9, 4.8, 0.26, -0.14, 0.0, 0.02);
+            addPartial(left, right, length, 146.83 * lift * 0.9, 4.4, 0.26, 0.14, 0.065, 0.022);
+            return finalizePcm(left, right, 0.36, 0.08);
         case StreakStingerSubtype.TerritoryAdvance:
-            // Soft background accompaniment — warm quiet pulse, zero marimba, never foreground-stealing.
-            addPartial(left, right, length, 146.83 * lift * 0.85, 4.6, 0.28, -0.18, 0.0, 0.025);
-            addPartial(left, right, length, 220.0 * lift * 0.85, 5.2, 0.2, 0.18, 0.06, 0.028);
-            addPartial(left, right, length, 293.66 * lift * 0.85, 6.4, 0.12, 0.0, 0.11, 0.032);
-            return finalizePcm(left, right, 0.34, 0.09);
+            addPartial(left, right, length, 146.83 * lift * 0.85, 5.0, 0.24, -0.16, 0.0, 0.026);
+            addPartial(left, right, length, 220.0 * lift * 0.85, 5.6, 0.18, 0.16, 0.06, 0.028);
+            return finalizePcm(left, right, 0.3, 0.09);
         default:
             // ComboOffense
-            addCobre(left, right, length, 0.562 * lift, 1.5, 0.7, -0.2, 0.0, 0.2, 0.65);
-            addCobre(left, right, length, 0.844 * lift, 1.4, 0.72, 0.2, 0.075, 0.2, 0.72);
-            break;
+            addPartial(left, right, length, 196.0 * lift, 5.0, 0.26, -0.14, 0.0, 0.018);
+            addPartial(left, right, length, 293.66 * lift, 4.8, 0.22, 0.14, 0.065, 0.02);
+            return finalizePcm(left, right, 0.36, 0.08);
     }
-    return finalizePcm(left, right, 0.74, 0.06);
 }
 
 const playAtk = createPcmPlayer((k) => {
@@ -343,7 +338,7 @@ export function playCascadeStep(v: VoiceRenderCtx, step: number): void {
 }
 export function playStreakStinger(v: VoiceRenderCtx, kind: number, tier: number): void {
     const masked = kind & 15;
-    const gain = masked === StreakStingerSubtype.TerritoryAdvance ? 0.52 : 0.86;
+    const gain = masked === StreakStingerSubtype.TerritoryAdvance ? 0.5 : 0.62;
     playStreak(v, `${masked}:${clamp(Math.round(tier), 1, 8)}`, gain);
 }
 

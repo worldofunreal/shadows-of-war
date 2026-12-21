@@ -6,6 +6,7 @@ import {
     playNukeImpact,
     playNukeLaunch,
     playSamIntercept,
+    playSamLaunch,
 } from "../world_fx.ts";
 
 export function synthNukeArmed(v: VoiceRenderCtx, t: CueTrigger): void {
@@ -17,8 +18,11 @@ export function synthNukeLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
 export function synthMirvSplit(v: VoiceRenderCtx): void {
     playMirvSplit(v);
 }
-export function synthSamIntercept(v: VoiceRenderCtx): void {
-    playSamIntercept(v);
+export function synthSamIntercept(v: VoiceRenderCtx, t: CueTrigger): void {
+    playSamIntercept(v, Math.round(t.subtype));
+}
+export function synthSamLaunch(v: VoiceRenderCtx, t: CueTrigger): void {
+    playSamLaunch(v, Math.round(t.subtype));
 }
 export function synthNukeImpact(v: VoiceRenderCtx, t: CueTrigger): void {
     playNukeImpact(v, Math.round(t.subtype), t.intensity);

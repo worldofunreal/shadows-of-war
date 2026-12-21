@@ -803,6 +803,7 @@ impl DefenseFx {
                         lifetime_secs: base * fade * fade_in,
                         kind: BLAST_KIND_DEFENSE_WALL,
                         seed: hash(s.tile),
+                        lift: 0.0,
                     },
                 );
             }
@@ -851,6 +852,7 @@ impl DefenseFx {
                     lifetime_secs: value,
                     kind: f.kind,
                     seed: f.seed,
+                    lift: 0.0,
                 },
             );
         }

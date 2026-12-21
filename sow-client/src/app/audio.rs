@@ -79,6 +79,10 @@ pub enum AudioCue {
     Victory = 40,
     Defeat = 41,
 
+    // ── GUI / UX-UI (42, matching TS `types.ts`) ───────────────────────
+    /// Subtype 0: one soft neutral tap, 1: primary confirm, 2: back.
+    UiClick = 42,
+
     // ── Building Workflow Extensions (57–59, matching TS `types.ts`) ───
     BuildingUpgradeProgress = 57,
     BuildingModeEnter = 58,
@@ -93,6 +97,10 @@ pub enum AudioCue {
     // ── Defense posts by Era (70, matching TS `types.ts`) ──────────────
     /// Subtype: era (bits 0–2) | moment << 3 (0 raise, 1 volley, 2 breach) | variant << 5.
     Defense = 70,
+
+    // ── SAM launch (71, matching TS `types.ts`) ─────────────────────────
+    /// Subtype: battery tier − 1 (bits 0–1) | (missiles in the salvo − 1, up to 2) << 2.
+    SamLaunch = 71,
 }
 
 /// Streak stinger categories (matches `StreakStingerSubtype` in TS).

@@ -26,6 +26,7 @@ struct BlastInstance {
     lifetime_secs: f32,
     kind: f32,
     seed: f32,
+    lift: f32,
 }
 
 var<uniform> globals: BlastGlobals;
@@ -84,7 +85,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         offset = attack_offset(local, inst);
         // Particles carry speed in `lifetime_secs`, not opacity.
         if (inst.kind > 16.5 && inst.kind < 20.5) || (inst.kind > 22.5 && inst.kind < 25.5)
-            || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5 {
+            || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5
+            || (inst.kind > 33.5 && inst.kind < 36.5) || (inst.kind > 44.5 && inst.kind < 51.5) {
             opacity = 1.0;
         }
     } else if inst.kind > 11.5 {
@@ -293,7 +295,8 @@ fn shade_nuke_air(
     let seed = fract(seed_in);
     let screen_px = bound_r * globals.zoom;
     let fast_lod = high_density || screen_px < 28.0;
-    let is_thermonuclear = inner_r >= 50.0;
+    // Hydrogen inner radius is 30, Atom and MIRV warheads 12 (docs/nuke-vfx.md).
+    let is_thermonuclear = inner_r >= 24.0;
 
     let life_t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
     let ang = atan2(local_pos.y, local_pos.x);
@@ -494,16 +497,29 @@ fn sam_over(dst: vec4<f32>, col: vec3<f32>, e_in: f32) -> vec4<f32> {
     return vec4<f32>(rgb, a);
 }
 
+// `code` (expand_dur) = bomb × 4 + battery tier: bomb 0 Atom, 1 Hydrogen, 2 MIRV warhead (its size
+// is already in the radius); tier 1 Atomic orange, 2 Modern white, 3 Future cyan with arcs.
 fn shade_sam_airburst(
     local_pos: vec2<f32>,
     bound_r: f32,
     age: f32,
     lifetime: f32,
     seed_in: f32,
+    code: f32,
 ) -> vec4<f32> {
     if dot(local_pos, local_pos) > 1.0 {
         discard;
     }
+    let bomb = floor(code / 4.0 + 0.01);
+    let tier = i32(clamp(round(code - bomb * 4.0), 1.0, 3.0));
+    var flash_rgb = array<vec3<f32>, 3>(
+        vec3<f32>(1.0, 0.62, 0.25), vec3<f32>(1.0, 0.93, 0.80), vec3<f32>(0.55, 0.90, 1.0));
+    var ring_rgb = array<vec3<f32>, 3>(
+        vec3<f32>(1.0, 0.80, 0.55), vec3<f32>(0.95, 0.97, 1.0), vec3<f32>(0.62, 0.94, 1.0));
+    let flash_col = flash_rgb[tier - 1];
+    let ring_col = ring_rgb[tier - 1];
+    // A caught Hydrogen bomb burns longer and leaves a denser cloud.
+    let heavy = select(1.0, 1.3, bomb > 0.5 && bomb < 1.5);
     let fast_lod = seed_in >= 1.5;
     let seed = fract(seed_in);
     let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
@@ -523,13 +539,13 @@ fn shade_sam_airburst(
     let smoke = (1.0 - smoothstep(smoke_r * 0.35, smoke_r, d - (smoke_n - 0.5) * 0.12))
         * smoothstep(0.02, 0.18, t)
         * (1.0 - smoothstep(0.45, 1.0, t));
-    var c = vec4<f32>(vec3<f32>(0.06, 0.07, 0.09), smoke * 0.58);
+    var c = vec4<f32>(vec3<f32>(0.06, 0.07, 0.09), min(smoke * 0.58 * heavy, 0.8));
 
     // 2. Expanding shock ring.
     let ring_r = 0.15 + 0.80 * ease;
     let ring_w = max(0.035 + 0.07 * fade, 1.5 * px_w);
     let ring = (1.0 - smoothstep(0.0, ring_w, abs(d - ring_r))) * fade * fade;
-    c = sam_over(c, vec3<f32>(0.62, 0.94, 1.0), ring * 0.95);
+    c = sam_over(c, ring_col, ring * 0.95);
 
     // 3. Hot shrapnel streaks flung outward.
     let cells = 16.0;
@@ -546,8 +562,8 @@ fn shade_sam_airburst(
         * (1.0 - smoothstep(0.3, 0.8, t));
     c = sam_over(c, vec3<f32>(1.0, 0.78, 0.40), streak);
 
-    // 4. Crackling electric arcs: three jagged bolts that re-strike every frame step.
-    if !fast_lod {
+    // 4. Crackling electric arcs (Future interceptors only): three jagged bolts that re-strike.
+    if !fast_lod && tier == 3 {
         var arcs = 0.0;
         let bolt_w = max(0.012, 1.1 * px_w);
         for (var i = 0; i < 3; i++) {
@@ -568,9 +584,9 @@ fn shade_sam_airburst(
         c = sam_over(c, vec3<f32>(0.80, 0.92, 1.0), arcs * arc_life);
     }
 
-    // 5. Intercept flash: cyan bloom, white-hot core and a four-point glint.
-    let flash = 1.0 - smoothstep(0.0, 0.22, t);
-    c = sam_over(c, vec3<f32>(0.55, 0.90, 1.0), exp(-d * d * 8.0) * flash * 0.6);
+    // 5. Intercept flash: bloom in the tier's colour, white-hot core and a four-point glint.
+    let flash = 1.0 - smoothstep(0.0, 0.22 * heavy, t);
+    c = sam_over(c, flash_col, exp(-d * d * 8.0) * flash * 0.6);
     let ga = seed * 1.5707963;
     let gx = abs(dot(p, vec2<f32>(cos(ga), sin(ga))));
     let gy = abs(dot(p, vec2<f32>(-sin(ga), cos(ga))));
@@ -1328,6 +1344,12 @@ fn forage_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
 }
 
 fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind > 44.5 {
+        return sam_offset(local, inst);
+    }
+    if inst.kind > 33.5 {
+        return nuke_offset(local, inst);
+    }
     if inst.kind > 27.5 {
         return defense_offset(local, inst);
     }
@@ -1590,6 +1612,8 @@ fn shade_attack(in: VertexOutput) -> BlastColor {
     let seed = in.params.w;
     let heat = in.radii_age.z;
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind > 44.5 { return shade_sam(in); }
+    if kind > 33.5 { return shade_nuke(in); }
     if kind > 27.5 { return shade_defense(in); }
     if kind > 26.5 { return forage_hush(p, age, seed, heat < 0.0); }
     if kind > 25.5 { return attack_snuff(p, age, seed, heat < 0.0); }
@@ -1981,6 +2005,249 @@ fn defense_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
     return local;
 }
 
+// ── Nuke detonation particles (docs/nuke-vfx.md) ──────────────────────────
+// 34 fireball, 35 mushroom column, 36 mushroom cap, around R = inner radius. `outer_radius` =
+// bomb (0 Atom, 1 Hydrogen, 2 MIRV) + 0.99·intensity; `inner_radius` = outward angle (34),
+// birth time after the detonation (35) or place on the ring (36); `lifetime_secs` = rise speed
+// in R/s (34) or a moving flag (35, 36; 0 under reduced motion); `expand_dur` = life.
+
+fn nuke_bomb(code: f32) -> i32 {
+    return i32(clamp(floor(code + 0.01), 0.0, 2.0));
+}
+
+// Final cap height and ring radius in R, and when the cap forms. Same as `mushroom` in nuke.rs.
+fn nuke_mushroom(bomb: i32) -> vec3<f32> {
+    return select(vec3<f32>(3.0, 0.45, 0.35), vec3<f32>(3.4, 0.55, 0.45), bomb == 1);
+}
+
+// Cap height `t` s after the detonation. Same curve as `cap_height` in nuke.rs.
+fn nuke_cap_height(height: f32, t: f32) -> f32 {
+    return height * (0.25 + 0.75 * (1.0 - exp(-t)));
+}
+
+// Where on the stem a column puff sits, 0 ground to 1 cap.
+fn nuke_column_frac(seed: f32) -> f32 {
+    return 0.05 + 0.85 * hash11(seed * 97.0);
+}
+
+fn nuke_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    let age = max(inst.age_secs, 0.0);
+    let life = max(inst.expand_dur, 0.001);
+    let u = clamp(age / life, 0.0, 1.0);
+    let h = hash11(inst.seed * 97.0);
+    let h2 = hash11(inst.seed * 31.0);
+    let bomb = nuke_bomb(inst.outer_radius);
+    let m = nuke_mushroom(bomb);
+    let hydrogen = select(1.0, 1.22, bomb == 1);
+    let moving = inst.lifetime_secs > 0.0;
+    if inst.kind < 34.5 {
+        // Fireball: born inside 0.5R, shoved out a little, rising and swelling as it cools.
+        let d = attack_dir(inst.inner_radius);
+        let start = d * 0.5 * sqrt(h) * vec2<f32>(1.0, 0.6);
+        let shove = d * 0.18 * (1.0 - exp(-3.0 * age));
+        let rise = inst.lifetime_secs * age * (1.0 - 0.3 * u);
+        let r = (0.2 + 0.12 * h2) * (0.6 + 1.2 * sqrt(u)) * hydrogen;
+        return start + shove - vec2<f32>(0.0, rise) + local * r;
+    }
+    if inst.kind < 35.5 {
+        // Column: each puff keeps its fraction of the stem, from the ground up to the climbing
+        // cap, and the stem narrows upward.
+        let f = nuke_column_frac(inst.seed);
+        let top = nuke_cap_height(m.x, age + inst.inner_radius);
+        let width = 0.42 * (1.0 - 0.55 * f) * hydrogen;
+        let x = (h2 - 0.5) * 2.0 * width * 0.5;
+        let r = (0.26 + 0.1 * h2) * (1.0 - 0.35 * f) * hydrogen * (0.7 + 0.5 * sqrt(u));
+        return vec2<f32>(x, -f * top - 0.06 * age) + local * r;
+    }
+    // Cap: puffs on a ring that widens as it climbs, each rolling around the torus (up the
+    // outside, down the inside). Seen from above, so the ring is squashed. Standing still
+    // under reduced motion.
+    let t = age + m.z;
+    let height = select(m.x * 0.92, nuke_cap_height(m.x, t), moving);
+    let ring = select(m.y, m.y * (0.55 + 0.45 * (1.0 - exp(-t / 0.8))), moving);
+    let spin = select(0.0, 1.0, moving);
+    let theta = inst.inner_radius + 0.12 * age * spin;
+    let phi = inst.seed * 6.283 + 2.2 * age * spin;
+    let minor = 0.35 * m.y;
+    let rr = ring + cos(phi) * minor;
+    let centre = vec2<f32>(cos(theta) * rr, sin(theta) * rr * 0.38 - height - sin(phi) * minor * 0.8);
+    let r = (0.3 + 0.12 * h2) * (0.75 + 0.5 * sqrt(u)) * (m.y / 0.45);
+    return centre + local * r;
+}
+
+fn shade_nuke(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let life = in.params.x;
+    let seed = in.params.w;
+    let code = in.radii_age.z;
+    let bomb = nuke_bomb(code);
+    let intensity = fract(code) / 0.99;
+    let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind < 34.5 {
+        // Hydrogen burns whiter.
+        return fire_puff(p, age, u, seed, 1.25 + 0.3 * intensity + select(0.0, 0.3, bomb == 1));
+    }
+    var smoke = attack_smoke(p, age, life, seed, 1.0 + 0.3 * intensity);
+    // Hydrogen smoke is paler, full of condensation.
+    smoke.rgb = mix(smoke.rgb, vec3<f32>(0.44, 0.43, 0.42), select(0.0, 0.3, bomb == 1));
+    var glow = 0.0;
+    if kind < 35.5 {
+        // The stem's base glows while the fire is still under it.
+        let t = age + in.radii_age.y;
+        glow = (1.0 - smoothstep(0.1, 0.4, nuke_column_frac(seed))) * (1.0 - smoothstep(0.8, 1.8, t));
+    } else {
+        // The cap's underside burns orange for its first moments.
+        let t = age + nuke_mushroom(bomb).z;
+        glow = (1.0 - smoothstep(0.5, 1.3, t)) * smoothstep(-0.2, 0.7, p.y);
+    }
+    smoke.rgb = mix(smoke.rgb, fire_ramp(0.58), glow * 0.65);
+    smoke.add = max(smoke.add, glow * 0.5);
+    return smoke;
+}
+
+// ── SAM launch and intercept particles (docs/sam-vfx.md) ──────────────────
+// Launch: 45 nozzle flash, 46 backblast smoke (ground pass), 47 launch sparks, around a
+// battery of radius R = 2 tiles. Intercept: 48 fireball, 49 falling warhead debris, 50 smoke,
+// R = burst radius of the caught bomb. `outer_radius` = bomb·4 + tier − 1 + 0.99·intensity,
+// `inner_radius` = angle (flight direction for the flash, outward for the rest),
+// `lifetime_secs` = speed in R/s (0 under reduced motion), `expand_dur` = life.
+
+fn sam_tier(code: f32) -> i32 {
+    return i32(clamp(floor(code) - 4.0 * floor(code / 4.0 + 0.01), 0.0, 2.0));
+}
+
+// Flame colour by battery tier: Atomic orange, Modern white, Future cyan.
+fn sam_flame(code: f32) -> vec3<f32> {
+    var c = array<vec3<f32>, 3>(
+        vec3<f32>(1.0, 0.58, 0.18), vec3<f32>(1.0, 0.94, 0.82), vec3<f32>(0.5, 0.9, 1.0));
+    return c[sam_tier(code)];
+}
+
+fn sam_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    let d = attack_dir(inst.inner_radius);
+    let n = vec2<f32>(-d.y, d.x);
+    let age = max(inst.age_secs, 0.0);
+    let life = max(inst.expand_dur, 0.001);
+    let u = clamp(age / life, 0.0, 1.0);
+    let h = hash11(inst.seed * 97.0);
+    let speed = inst.lifetime_secs;
+    if inst.kind < 45.5 {
+        // Nozzle flash: a cone along the flight, its base at the launcher.
+        let q = local * vec2<f32>(0.6, 0.32);
+        return d * (0.15 + q.x) + n * q.y - vec2<f32>(0.0, 0.12);
+    }
+    if inst.kind < 46.5 {
+        // Backblast: shoved out the back and sides along the ground, braking hard, swelling.
+        let along = d * speed * (1.0 - exp(-3.0 * age)) / 3.0 * 2.0;
+        let rise = 0.05 + 0.12 * (1.0 - (1.0 - u) * (1.0 - u));
+        let r = (0.25 + 0.15 * h) * (0.5 + 1.3 * sqrt(u));
+        return along - vec2<f32>(0.0, rise) + local * r * vec2<f32>(1.2, 0.8);
+    }
+    if inst.kind < 47.5 {
+        // Launch sparks: a short ballistic arc, streak aligned with the velocity.
+        let lift = 0.1 + 0.2 * hash11(inst.seed * 13.0);
+        let path = fleck_path(d, speed, age, u, lift);
+        let vel = d * speed * (1.0 - 0.8 * u) - vec2<f32>(0.0, 4.0 * lift * (1.0 - 2.0 * u) / life);
+        let a = normalize(vel + vec2<f32>(1e-4, 0.0));
+        let q = local * vec2<f32>(0.04 + 0.03 * length(vel), 0.02);
+        return path + a * q.x + vec2<f32>(-a.y, a.x) * q.y;
+    }
+    if inst.kind < 48.5 {
+        // Fireball: thrown out of the burst with heavy drag, swelling and rising as it cools.
+        let start = d * (0.08 + 0.27 * h);
+        let along = d * speed * (1.0 - exp(-4.0 * age));
+        let rise = 0.12 * age + 0.22 * age * age;
+        let r = (0.22 + 0.14 * hash11(inst.seed * 31.0)) * (0.5 + 1.3 * pow(u, 0.6));
+        return start + along - vec2<f32>(0.0, rise) + local * r;
+    }
+    if inst.kind < 49.5 {
+        // Debris: kicked out and up, then gravity takes it down to the ground, streak aligned
+        // with its velocity (head at +x).
+        let up = 0.35 + 0.4 * hash11(inst.seed * 13.0);
+        let g = 1.6;
+        let pos = d * (0.1 + speed * age * (1.0 - 0.3 * u)) + vec2<f32>(0.0, -up * age + 0.5 * g * age * age);
+        let vel = d * speed * (1.0 - 0.6 * u) + vec2<f32>(0.0, -up + g * age);
+        let a = normalize(vel + vec2<f32>(1e-4, 0.0));
+        let q = local * vec2<f32>(0.06 + 0.09 * length(vel), 0.03 + 0.015 * h);
+        return pos + a * q.x + vec2<f32>(-a.y, a.x) * q.y;
+    }
+    if inst.kind > 50.5 {
+        // Hydrogen vapor ring: a still quad covering the ring's widest reach (1.3R).
+        return local * 1.4;
+    }
+    // Smoke: rises out of the burst, then hangs and drifts with the wind while it swells.
+    let ease = 1.0 - (1.0 - u) * (1.0 - u);
+    let moving = select(0.0, 1.0, speed > 0.0);
+    let start = d * (0.12 + 0.3 * h);
+    let drift = (vec2<f32>(speed, 0.0) * age + n * (h - 0.5) * 0.25 * ease) * moving;
+    let rise = (0.1 + 0.35 * ease) * moving;
+    let r = (0.3 + 0.2 * hash11(inst.seed * 31.0)) * (0.6 + 1.0 * sqrt(u));
+    return start + drift - vec2<f32>(0.0, rise) + local * r;
+}
+
+fn sam_debris(p: vec2<f32>, age: f32, u: f32, seed: f32) -> BlastColor {
+    let fade = smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.75, 1.0, u));
+    let hx = p.x - 0.55;
+    let head = exp(-(hx * hx * 14.0 + p.y * p.y * 10.0));
+    let tail = smoothstep(0.7, -0.9, p.x) * smoothstep(-1.0, -0.5, p.x)
+        * (1.0 - smoothstep(0.2, 0.8, abs(p.y)));
+    let blink = 0.7 + 0.3 * vnoise1(age * 22.0 + seed * 60.0);
+    let heat = (1.0 - 0.85 * u) * blink;
+    let smoke = BlastColor(vec3<f32>(0.32, 0.3, 0.29), tail * 0.45 * fade, 0.0);
+    return over_light(smoke, fire_ramp(0.2 + 0.95 * heat), head * fade);
+}
+
+fn sam_nozzle(p: vec2<f32>, u: f32, code: f32) -> BlastColor {
+    // Base at -x, opening toward +x: white-hot at the mouth, the tier's flame further out.
+    let x = p.x * 0.5 + 0.5;
+    let width = 0.18 + 0.75 * x;
+    let cone = (1.0 - smoothstep(width * 0.6, width, abs(p.y))) * (1.0 - smoothstep(0.55, 1.0, x));
+    let mouth = exp(-(p.x + 0.7) * (p.x + 0.7) * 9.0 - p.y * p.y * 14.0);
+    let fade = (1.0 - u) * (1.0 - u * 0.5);
+    let rgb = mix(sam_flame(code), vec3<f32>(1.0), clamp(mouth * 1.2, 0.0, 1.0));
+    return BlastColor(rgb, clamp(cone * 0.75 + mouth, 0.0, 1.0) * fade, 1.0);
+}
+
+fn shade_sam(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let life = in.params.x;
+    let seed = in.params.w;
+    let code = in.radii_age.z;
+    let intensity = fract(code) / 0.99;
+    let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind < 45.5 { return sam_nozzle(p, u, code); }
+    if kind < 46.5 {
+        // Backblast: thick white (Atomic) or thin grey (Modern) exhaust smoke.
+        let base = attack_smoke(p, age, life, seed, 0.0);
+        let tint = select(vec3<f32>(0.62, 0.64, 0.67), vec3<f32>(0.86, 0.87, 0.89), sam_tier(code) == 0);
+        let thick = select(0.6, 0.85, sam_tier(code) == 0);
+        return BlastColor(tint * (0.75 + 1.4 * base.rgb), base.a * thick, 0.0);
+    }
+    if kind < 47.5 {
+        let core = 1.0 - smoothstep(0.15, 1.0, length(p));
+        let a = core * smoothstep(0.0, 0.02, age) * (1.0 - smoothstep(0.6, 1.0, u));
+        return BlastColor(mix(sam_flame(code), vec3<f32>(1.0), 0.4 * (1.0 - u)), a, 0.95);
+    }
+    if kind < 48.5 { return fire_puff(p, age, u, seed, 1.15 + 0.35 * intensity); }
+    if kind < 49.5 { return sam_debris(p, age, u, seed); }
+    if kind > 50.5 {
+        // Vapor ring: white condensation racing out to 1.3R and dissolving unevenly.
+        let ease = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
+        let ring_r = (0.3 + 1.0 * ease) / 1.4;
+        let width = (0.05 + 0.05 * u) / 1.4;
+        let band = 1.0 - smoothstep(0.0, width, abs(length(p) - ring_r));
+        let ang = atan2(p.y, p.x);
+        let breakup = 0.65 + 0.35 * sin(ang * 7.0 + seed * 40.0) * sin(ang * 3.0 - seed * 17.0);
+        let a = band * breakup * smoothstep(0.0, 0.08, u) * pow(1.0 - u, 1.5) * 0.55;
+        return BlastColor(vec3<f32>(0.94, 0.96, 1.0), a, 0.0);
+    }
+    return attack_smoke(p, age, life, seed, 1.0 + 0.3 * intensity);
+}
+
 fn shade_out(in: VertexOutput) -> BlastColor {
     if in.params.z > 15.5 {
         var c = shade_attack(in);
@@ -2010,7 +2277,7 @@ fn shade_blast(in: VertexOutput) -> vec4<f32> {
     } else if kind < 1.5 {
         return shade_nuke_air(in.local_pos, bound_r, inner_r, outer_r, age, expand_dur, lifetime, seed);
     } else if kind < 2.5 {
-        return shade_sam_airburst(in.local_pos, bound_r, age, lifetime, seed);
+        return shade_sam_airburst(in.local_pos, bound_r, age, lifetime, seed, expand_dur);
     } else if kind < 3.5 {
         return shade_building_pop(in.local_pos, bound_r, expand_dur, age, lifetime, seed);
     } else if kind < 4.5 {

@@ -31,6 +31,8 @@ struct StreakBatch {
     count: u32,
     world: [f32; 2],
     icon: Option<CascadeIcon>,
+    /// Waits this long so the callout lands after the effect it celebrates.
+    delay_secs: f32,
 }
 
 impl StreakBatch {
@@ -56,7 +58,8 @@ fn stage_activity_streak(
     else {
         return;
     };
-    ui.push_streak_callout(category, title, step, batch.world, icon, now);
+    let start = now + web_time::Duration::from_secs_f32(batch.delay_secs);
+    ui.push_streak_callout(category, title, step, batch.world, icon, start, now);
 }
 
 impl SowApp {
@@ -190,7 +193,10 @@ impl SowApp {
                     }
                 }
                 sow_core::game::GameEvent::AirdropStatus {
-                    owner_id, target_owner, target_tile, status,
+                    owner_id,
+                    target_owner,
+                    target_tile,
+                    status,
                 } if my_id != 0 && (my_id == owner_id || my_id == target_owner) => {
                     use sow_core::game::AirdropStatus;
                     let key = match status {
@@ -205,7 +211,11 @@ impl SowApp {
                         .with("x", (target_tile % width).to_string())
                         .with("y", (target_tile / width).to_string());
                     self.ui.app.hud_state.push_notification_for_players(
-                        text.clone(), [Some(owner_id), (target_owner != 0).then_some(target_owner)], 4, None, false,
+                        text.clone(),
+                        [Some(owner_id), (target_owner != 0).then_some(target_owner)],
+                        4,
+                        None,
+                        false,
                     );
                     if status == AirdropStatus::Incoming {
                         self.ui.app.hud_state.push_map_feedback(
@@ -639,10 +649,15 @@ impl SowApp {
                     owner_id,
                 } => {
                     if my_id != 0 && owner_id == my_id {
-                        nuclear_detonations.record(
+                        // The ovation waits for the cloud to settle and sits above it.
+                        let (world, delay) = crate::render::world::blasts::nuke_callout_anchor(
                             [tile_x as f32 + 0.5, tile_y as f32 + 0.5],
-                            CascadeIcon::Status(NameplateStatusSprite::Radiation),
+                            inner_radius,
+                            outer_radius,
                         );
+                        nuclear_detonations
+                            .record(world, CascadeIcon::Status(NameplateStatusSprite::Radiation));
+                        nuclear_detonations.delay_secs = nuclear_detonations.delay_secs.max(delay);
                     }
                     let reduced_motion = self.ui.app.settings_state.reduced_motion;
                     let expand_dur = sow_render::crater_expand_duration(
@@ -792,6 +807,7 @@ impl SowApp {
                     step,
                     world,
                     icon,
+                    now_instant,
                     now_instant,
                 );
             } else if let Some((kind, level, tile_idx)) = best_tutorial_capture {
