@@ -705,9 +705,8 @@ impl PlayerEraCards {
     /// (the automator only defends; the lessons teach every attack) and keeps nukes manual.
     pub(crate) fn for_deploy_ffa_practice() -> Self {
         Self {
-            mask: (CouncilEconomy::Balanced as u16)
-                | ((CouncilAttack::Passive as u16) << 2)
-                | COUNCIL_SEA_ON
+            mask: (CouncilEconomy::Off as u16)
+                | ((CouncilAttack::Off as u16) << 2)
                 | COUNCIL_NUKES_OFF,
             ..Self::default()
         }
