@@ -13135,6 +13135,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     let notifyTutorialMover = false;
     const placement = hudState.hud.building_placement;
     if (anchors.placement && placement) {
+      const prevLeft = hudRefs.placementPanel.style.left;
+      const prevTop = hudRefs.placementPanel.style.top;
       const prevX = Number(placement.anchor_x);
       const prevY = Number(placement.anchor_y);
       Object.assign(placement, anchors.placement);
@@ -13143,6 +13145,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const nextX = Number(placement.anchor_x);
         const nextY = Number(placement.anchor_y);
         if (
+          hudRefs.placementPanel.style.left !== prevLeft ||
+          hudRefs.placementPanel.style.top !== prevTop ||
           !Number.isFinite(prevX) ||
           !Number.isFinite(prevY) ||
           Math.abs(nextX - prevX) > 0.5 ||
