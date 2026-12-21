@@ -2495,7 +2495,9 @@ impl SowApp {
         self.input.camera_focus_target = None;
         self.input.camera_focus_waiting_for_input_release = false;
         self.close_map_context_menu();
-        if crate::web_canvas::has_mobile_pointer() {
+        // Phones close in on the site; the tutorial's City lesson does the same on any screen.
+        let tutorial_city = self.ui.tutorial_active && kind == sow_core::game::BuildingKind::City;
+        if crate::web_canvas::has_mobile_pointer() || tutorial_city {
             let sf = crate::web_canvas::device_pixel_ratio() as f32;
             self.input.target_zoom =
                 self.input

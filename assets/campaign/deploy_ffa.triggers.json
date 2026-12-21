@@ -833,6 +833,11 @@
       "grant_gold_on_enter": 200,
       "title_key": "tutorial.campaign_deploy_ffa_city_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_city_intro_body",
+      "camera": {
+        "shot": "reveal",
+        "to": "player",
+        "seconds": 1.6
+      },
       "host": {
         "sprite": "six_sky_pose",
         "enter": "slide_left",
@@ -903,7 +908,8 @@
         "target": "player"
       },
       "next": "br_tribe_bordering",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_tower_intro",
@@ -984,7 +990,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_farm_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_era2_intro",
@@ -1098,7 +1105,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_tower_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_farm_intro",
@@ -1179,7 +1187,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_era3_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_factory_intro",
@@ -1261,7 +1270,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_trading_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_trading_intro",
@@ -1342,7 +1352,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_camp_school_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_camp_school_intro",
@@ -1423,7 +1434,8 @@
         "target": "player"
       },
       "objective": "development",
-      "next": "br_coastal_site"
+      "next": "br_coastal_site",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_diplomacy_intro",
@@ -2118,7 +2130,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_port_place",
-      "objective": "naval"
+      "objective": "naval",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_naval_intro",
@@ -2200,7 +2213,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_warship_intro",
-      "objective": "naval"
+      "objective": "naval",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_warship_intro",
@@ -2271,7 +2285,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_warship_select",
-      "objective": "naval"
+      "objective": "naval",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_warship_select",
@@ -2589,7 +2604,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_camp_select_era6",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_camp_select_era6",
@@ -3532,7 +3548,8 @@
         "target": "player"
       },
       "next": "br_has_shore",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1100
     },
     {
       "id": "deploy_ffa_emote_help",

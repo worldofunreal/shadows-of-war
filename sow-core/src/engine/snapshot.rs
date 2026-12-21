@@ -84,8 +84,14 @@ impl SowEngine {
                 .entry(prop.target)
                 .or_insert_with(|| (Vec::new(), std::collections::HashMap::new()));
             entry.0.push(prop.proposer);
-            let remaining = crate::diplomacy::ALLIANCE_REQUEST_TTL_TICKS
-                .saturating_sub(tick.saturating_sub(prop.created_tick));
+            let waits = self.state.config.tutorial
+                && self.state.player(prop.target).is_some_and(|p| p.is_live_human());
+            let remaining = if waits {
+                crate::diplomacy::ALLIANCE_REQUEST_TTL_TICKS
+            } else {
+                crate::diplomacy::ALLIANCE_REQUEST_TTL_TICKS
+                    .saturating_sub(tick.saturating_sub(prop.created_tick))
+            };
             entry.1.insert(prop.proposer, remaining);
         }
 

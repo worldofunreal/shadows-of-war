@@ -56,6 +56,7 @@ export interface CampaignValidationReport extends CampaignRecord {
 export interface CampaignMachineView extends CampaignRecord {
     step: CampaignStep;
     waiting: boolean;
+    holding?: boolean;
     paused: boolean;
 }
 

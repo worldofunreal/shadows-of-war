@@ -118,6 +118,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         lastHostStepId: string | null = null,
         lastCalloutText = "",
         lastHostSprite: string | null = null,
+        hostPosePendingName = "",
         hostPoseRequestId = 0,
         hostPokeIndex = 0,
         hostSwapAnimation: Animation | null = null,
@@ -566,6 +567,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeFired = false;
         lastHostStepId = null;
         lastHostSprite = null;
+        hostPosePendingName = "";
         hostPoseRequestId++;
         hostPoke.hidden = true;
         hostCallout.hidden = true;
@@ -819,6 +821,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (restoreSprite && restoreSprite !== "six_sky_celebrate") {
                 hostCelebrateActive = true;
                 hostCelebrateRestoreSprite = restoreSprite;
+                hostPosePendingName = "";
                 const reqId = ++hostPoseRequestId;
                 portraitImage(celebrateSrc, "six_sky", "school_celebrate", model.definition.episode_id).then(
                     (sprite) => {
@@ -838,6 +841,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     hostCelebrateActive = false;
                     hostCelebrateRestoreSprite = "";
                     if (!targetSprite || targetSprite === "six_sky_celebrate" || !model) return;
+                    hostPosePendingName = "";
                     const restoreReq = ++hostPoseRequestId;
                     portraitImage(
                         options.asset("campaign/sprites/" + targetSprite + ".webp"),
@@ -1138,23 +1142,27 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 options.onHostCue?.("celebrate");
             }
         };
-        const requestId = ++hostPoseRequestId;
         if (hostSprite.dataset.pose === hostSpriteName) {
+            hostPosePendingName = "";
+            hostPoseRequestId++;
             hostSprite.hidden = false;
             playEntrance();
-        } else {
-            // A pending img.src can keep painting the previous pose. Reveal only the loaded pose.
-            hostSprite.hidden = true;
+        } else if (hostPosePendingName !== hostSpriteName) {
+            const requestId = ++hostPoseRequestId;
+            hostPosePendingName = hostSpriteName;
+            // Only hide before the first pose has loaded; keep the previous pose visible during swaps.
+            if (!hostSprite.dataset.pose) hostSprite.hidden = true;
             portraitImage(spriteSrc, step.speaker || "host", step.id, model!.definition.episode_id).then(
                 (sprite) => {
                     if (destroyed || requestId !== hostPoseRequestId || root.hidden) return;
+                    hostPosePendingName = "";
                     if (sprite) {
                         sprite.className = hostSprite.className;
                         sprite.dataset.pose = hostSpriteName;
                         hostSprite.replaceWith(sprite);
                         hostSprite = sprite;
                     }
-                    hostSprite.hidden = !sprite;
+                    hostSprite.hidden = !sprite && !hostSprite.dataset.pose;
                     playEntrance();
                 },
             );
@@ -1255,12 +1263,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (preparedDefinitions.has(definition)) return;
         preparedDefinitions.add(definition);
         if (definition.episode_id === "deploy_ffa") {
-            portraitImage(
-                options.asset("campaign/sprites/six_sky_celebrate.webp"),
-                "six_sky",
-                "preload_celebrate",
-                definition.episode_id,
-            );
+            for (const spriteName of ["six_sky_pose", "six_sky_pointing", "six_sky_celebrate"]) {
+                portraitImage(
+                    options.asset("campaign/sprites/" + spriteName + ".webp"),
+                    "six_sky",
+                    "preload_" + spriteName,
+                    definition.episode_id,
+                );
+            }
         }
         const roster = typeof options.roster === "function" ? options.roster() : options.roster;
         (Object.entries(definition.speakers || {}) as [string, CampaignRecord][]).forEach(

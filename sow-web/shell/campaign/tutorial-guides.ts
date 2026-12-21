@@ -88,9 +88,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode, scheduleWake } =
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
-    const CITY_MOVE_SETTLE_MS = 300;
-    let cityPreviewOrigin: { x: number; y: number } | null = null;
-    let cityPreviewLastPos: { x: number; y: number } | null = null;
+    const CITY_MOVE_SETTLE_MS = 220;
+    let cityPreviewOriginTile: number | null = null;
+    let cityPreviewLastTile: number | null = null;
     let cityPreviewMovedAt = 0;
     let cityPreviewStage: "drag" | "nudge" | "confirm" = "drag";
     let cityPreviewNudgeClicked = false;
@@ -111,8 +111,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         );
     };
     const resetCityPreviewState = () => {
-        cityPreviewOrigin = null;
-        cityPreviewLastPos = null;
+        cityPreviewOriginTile = null;
+        cityPreviewLastTile = null;
         cityPreviewMovedAt = 0;
         cityPreviewStage = "drag";
         cityPreviewNudgeClicked = false;
@@ -269,7 +269,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return { ...window.SOWCampaignView.resolveUiAnchor(control), control, instruction };
         };
         const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
-        if (!placement && step.id === "deploy_ffa_city_place") {
+        if (!placement || step.id !== "deploy_ffa_city_place") {
             resetCityPreviewState();
         }
         if (placement) {
@@ -282,50 +282,55 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (placement.can_confirm) {
                 if (step.id === "deploy_ffa_city_place" && kind === "City") {
                     ensureCityNudgeListener();
-                    const ax = Number(placement.anchor_x);
-                    const ay = Number(placement.anchor_y);
+                    const tileRaw = Number(placement.tile_idx);
+                    const validTile = Number.isFinite(tileRaw);
                     const now = Date.now();
-                    const validPos = Number.isFinite(ax) && Number.isFinite(ay);
-                    if (validPos) {
-                        if (!cityPreviewOrigin) {
-                            cityPreviewOrigin = { x: ax, y: ay };
-                            cityPreviewLastPos = { x: ax, y: ay };
-                        } else if (!cityPreviewLastPos || ax !== cityPreviewLastPos.x || ay !== cityPreviewLastPos.y) {
-                            cityPreviewLastPos = { x: ax, y: ay };
+                    if (validTile) {
+                        if (cityPreviewOriginTile === null) {
+                            cityPreviewOriginTile = tileRaw;
+                            cityPreviewLastTile = tileRaw;
+                        } else if (cityPreviewLastTile === null || tileRaw !== cityPreviewLastTile) {
+                            cityPreviewLastTile = tileRaw;
                             cityPreviewMovedAt = now;
                         }
                     }
-                    const moved =
-                        validPos &&
-                        cityPreviewOrigin !== null &&
-                        (ax !== cityPreviewOrigin.x || ay !== cityPreviewOrigin.y);
+                    const moved = validTile && cityPreviewOriginTile !== null && tileRaw !== cityPreviewOriginTile;
                     const pendingMove = cityPreviewNudgeClicked || moved;
+                    let cityPendingAdvance = false;
                     if (cityPreviewStage === "drag" || cityPreviewStage === "nudge") {
                         if (pendingMove) {
                             const elapsed = cityPreviewMovedAt > 0 ? now - cityPreviewMovedAt : 0;
                             if (elapsed >= CITY_MOVE_SETTLE_MS) {
                                 if (cityPreviewStage === "drag" && !cityPreviewNudgeClicked) {
                                     cityPreviewStage = "nudge";
-                                    cityPreviewOrigin = { x: ax, y: ay };
+                                    cityPreviewOriginTile = validTile ? tileRaw : null;
                                 } else {
                                     cityPreviewStage = "confirm";
                                 }
                                 cityPreviewNudgeClicked = false;
                                 cityPreviewMovedAt = 0;
                             } else {
+                                cityPendingAdvance = true;
                                 scheduleWake?.(step.id, CITY_MOVE_SETTLE_MS - elapsed + 16);
                             }
                         }
                     }
                     if (cityPreviewStage === "drag") {
-                        const preview = mapGuideAnchor({ x: placement.anchor_x, y: placement.anchor_y });
-                        if (preview && !preview.offscreen) {
+                        const preview = mapGuideAnchor({
+                            x: placement.anchor_x,
+                            y: placement.anchor_y,
+                            world_x: placement.world_x,
+                            world_y: placement.world_y,
+                        });
+                        if (preview) {
                             return {
                                 ...preview,
                                 width: 84,
                                 height: 84,
                                 dimOutside: false,
+                                gesture: "drag",
                                 cityStage: "drag",
+                                ...(cityPendingAdvance ? { cityPendingAdvance: true } : {}),
                                 instruction: hasText("tutorial.campaign_deploy_ffa_city_drag_label")
                                     ? tr("tutorial.campaign_deploy_ffa_city_drag_label")
                                     : tr("hud.build_placement"),
@@ -361,7 +366,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                 spotlightHeight: Math.max(48, maxB - minT + 8),
                                 dimOutside: true,
                                 control: rightArrow,
+                                gesture: "tap",
                                 cityStage: "nudge",
+                                ...(cityPendingAdvance ? { cityPendingAdvance: true } : {}),
                                 instruction: hasText("tutorial.campaign_deploy_ffa_city_nudge_label")
                                     ? tr("tutorial.campaign_deploy_ffa_city_nudge_label")
                                     : tr("hud.build_placement"),
@@ -372,7 +379,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
                         tr("hud.build_confirm"),
                     );
-                    return confirmAnchor && { ...confirmAnchor, cityStage: "confirm" };
+                    return confirmAnchor && { ...confirmAnchor, gesture: "tap", cityStage: "confirm" };
                 }
                 return controlAnchor(
                     document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
@@ -383,7 +390,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (site && !site.offscreen) return { ...site, instruction: tr("hud.build_placement") };
             // Only a coastal City lesson reports an off-screen site: point the way to the coast.
             if (site) return { ...site, instruction: tr("tutorial.campaign_deploy_ffa_offscreen_hint") };
-            const preview = mapGuideAnchor({ x: placement.anchor_x, y: placement.anchor_y });
+            const preview = mapGuideAnchor({
+                x: placement.anchor_x,
+                y: placement.anchor_y,
+                world_x: placement.world_x,
+                world_y: placement.world_y,
+            });
             return preview && { ...preview, instruction: tr("hud.build_placement_help") };
         }
 
@@ -1409,7 +1421,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         return {
                             ...window.SOWCampaignView.resolveUiAnchor(inboxBtn),
                             control: inboxBtn,
-                            instruction: tr("tutorial.campaign_deploy_ffa_offer_accept_hint"),
+                            instruction: tr("tutorial.campaign_deploy_ffa_inbox_open_action"),
                         };
                     }
                 }
@@ -1423,7 +1435,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         return {
                             ...window.SOWCampaignView.resolveUiAnchor(inboxBtn),
                             control: inboxBtn,
-                            instruction: tr("tutorial.campaign_deploy_ffa_inbox_open_hint"),
+                            instruction: tr("tutorial.campaign_deploy_ffa_inbox_open_action"),
                         };
                     }
                 }

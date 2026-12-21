@@ -1003,6 +1003,16 @@ fn leaderboard_cmp(
         .then_with(|| a.id.cmp(&b.id))
 }
 
+/// A paused action changes the snapshot without advancing its tick, so every per-tick HUD cache
+/// must be dropped or the Inbox keeps the rows it had before the action.
+pub(crate) fn invalidate_paused_hud_caches() {
+    LAST_HUD_KEY.with(|last| *last.borrow_mut() = None);
+    LAST_MY_PLAYER.with(|cache| *cache.borrow_mut() = None);
+    LAST_HUD_TICK_SUMMARY.with(|cache| cache.set(None));
+    LAST_WEB_INBOX_PAYLOAD.with(|cache| *cache.borrow_mut() = None);
+    LAST_PUBLISHED_INBOX.with(|last| last.set(None));
+}
+
 pub(crate) fn register_event_loop_wake(proxy: winit::event_loop::EventLoopProxy) {
     EVENT_LOOP_WAKE.with(|wake| *wake.borrow_mut() = Some(proxy));
 }
@@ -3908,6 +3918,7 @@ fn tutorial_border_action_tiles(
     let mut expand: Option<(i64, u32)> = None;
     let mut assault_tribe: Option<(i64, u32)> = None;
     let mut assault_hero: Option<(i64, u32)> = None;
+    let mut assault_target: Option<(i64, u32)> = None;
     let mut attack = None;
     let mut approach: Option<(i64, u32)> = None;
     let mut general_tribe: Option<(i64, u32)> = None;
@@ -3961,7 +3972,9 @@ fn tutorial_border_action_tiles(
                 let dx = i64::from(next_col - center_x);
                 let dy = i64::from(next_row - center_y);
                 let distance = dx * dx + dy * dy;
-                let slot = if is_tribe {
+                let slot = if owner == target_owner {
+                    &mut assault_target
+                } else if is_tribe {
                     &mut assault_tribe
                 } else {
                     &mut assault_hero
@@ -4016,7 +4029,8 @@ fn tutorial_border_action_tiles(
             }
         }
     }
-    let assault = assault_tribe.or(assault_hero);
+    // The step's own target first, so the hand stays on the tribe being hunted.
+    let assault = assault_target.or(assault_tribe).or(assault_hero);
     let general = general_tribe.or(general_hero);
     TutorialBorderActionTiles {
         expand: expand.map(|(_, tile)| tile),
@@ -8003,6 +8017,14 @@ fn build_hud_payload(
         } else {
             None
         };
+        let (world_x, world_y) = if app.sim.map_w > 0 {
+            (
+                (placement.tile_idx % app.sim.map_w) as f32 + 0.5,
+                (placement.tile_idx / app.sim.map_w) as f32 + 0.5,
+            )
+        } else {
+            (0.0, 0.0)
+        };
         serde_json::json!({
             "pending": placement.pending,
             "can_confirm": placement_can_confirm,
@@ -8011,6 +8033,8 @@ fn build_hud_payload(
             "site_traits": site_traits,
             "level": level,
             "tile_idx": placement.tile_idx,
+            "world_x": world_x,
+            "world_y": world_y,
             "anchor_x": screen["anchor_x"],
             "anchor_y": screen["anchor_y"],
             "arrows": screen["arrows"],

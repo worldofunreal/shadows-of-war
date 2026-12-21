@@ -131,6 +131,7 @@ export function create(
         externalPauseStartedAtMs: number | null = null;
     let currentTimeMs = readClock(),
         waitUntilMs: number | null = null,
+        waitKind: "before" | "hold" | null = null,
         reactionTimerStartedAtMs: number | null = null,
         exchange: Exchange | null = null,
         backgroundEmotes = new Map<string, BackgroundEmoteSequence>(),
@@ -157,6 +158,7 @@ export function create(
         uiBaseline = { ...ui };
         currentTimeMs = readClock();
         waitUntilMs = byId.get(key)!.wait_before === true ? currentTimeMs + WAIT_MS : null;
+        waitKind = waitUntilMs !== null ? "before" : null;
         reactionTimerStartedAtMs = currentTimeMs;
         const step = byId.get(key)!;
         if (step.camera)
@@ -1069,6 +1071,7 @@ export function create(
             state,
             unlocks: copy(state.unlocks),
             waiting: waitRemainingMs > 0,
+            holding: waitKind === "hold" && waitRemainingMs > 0,
             wait_remaining_ms: waitRemainingMs,
             timer_remaining_ms: nextTimerDelayMs(),
             pre_defeat_targets: activePreDefeatTargets(),
@@ -1401,8 +1404,10 @@ export function create(
             initialUi = { ...ui };
             baseline = copy(facts);
             uiBaseline = { ...ui };
-            if (!exchange)
+            if (!exchange) {
                 waitUntilMs = byId.get(state.id)!.wait_before === true ? currentTimeMs + WAIT_MS : null;
+                waitKind = waitUntilMs !== null ? "before" : null;
+            }
         }
         if (state.done || externallyPaused) return view();
         const victoryPct = Number(definition.settings?.victory_territory_percent);
@@ -1447,7 +1452,18 @@ export function create(
                     !interruptReturnStack.includes(item.entry) &&
                     matches(item.when),
             );
-            if (hit) {
+            const curStep = byId.get(state.id);
+            const curProg =
+                curStep && ["objective", "guide"].includes(curStep.type) ? progress() : null;
+            const holdPending = Boolean(
+                curStep &&
+                    typeof curStep.hold_after_complete_ms === "number" &&
+                    curStep.hold_after_complete_ms > 0 &&
+                    curProg &&
+                    curProg.target > 0 &&
+                    curProg.current >= curProg.target,
+            );
+            if (hit && waitUntilMs === null && !holdPending) {
                 interruptsFired.add(hit.id);
                 activeInterrupts.add(hit.id);
                 interruptReturnStack.push(state.id);
@@ -1548,9 +1564,12 @@ export function create(
             if (!unavailable && typeof holdMs === "number" && Number.isSafeInteger(holdMs) && holdMs > 0) {
                 if (waitUntilMs === null) {
                     waitUntilMs = currentTimeMs + holdMs;
+                    waitKind = "hold";
                     break;
                 }
                 if (currentTimeMs < waitUntilMs) break;
+                waitUntilMs = null;
+                waitKind = null;
             }
             if (!unavailable && step.wait_for_camera_settle === true) {
                 if (cameraSettleStartedMs === null) cameraSettleStartedMs = currentTimeMs;
@@ -1590,6 +1609,7 @@ export function create(
         if ((previousStep && previousStep.wait_before === true) !== (nextStep.wait_before === true)) {
             currentTimeMs = readClock();
             waitUntilMs = nextStep.wait_before === true ? currentTimeMs + WAIT_MS : null;
+            waitKind = waitUntilMs !== null ? "before" : null;
         }
         const resetProgress =
             !previousStep ||

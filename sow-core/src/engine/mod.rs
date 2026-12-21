@@ -1840,8 +1840,21 @@ impl SowEngine {
     pub fn prune_alliance_diplomacy(&mut self) {
         let tick = self.current_tick_u32();
         let mut expired = Vec::new();
+        let tutorial = self.state.config.tutorial;
+        let human_targets: Vec<PlayerId> = if tutorial {
+            self.state
+                .players
+                .iter()
+                .filter(|p| p.is_live_human())
+                .map(|p| p.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.alliances_proposed.retain(|p| {
-            let alive = tick.saturating_sub(p.created_tick) <= ALLIANCE_REQUEST_TTL_TICKS;
+            // Tutorial: an offer to the player waits in the inbox until it is answered.
+            let alive = tick.saturating_sub(p.created_tick) <= ALLIANCE_REQUEST_TTL_TICKS
+                || human_targets.contains(&p.target);
             if !alive {
                 expired.push(*p);
             }

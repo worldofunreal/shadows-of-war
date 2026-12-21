@@ -1933,7 +1933,13 @@ interface TutorialRuntime {
                 "deploy_ffa_era_offer",
                 "deploy_ffa_dominate",
             ].includes(stepId);
-        if (!isCameraLesson && !inputBusy && !moving) {
+        // Placing a building is the moment to get close: the preview alone must not hold the camera back.
+        const buildPlacing =
+            Boolean(hud.building_placement) &&
+            !hud.tutorial?.camera?.user_interacting &&
+            !hud.map_menu &&
+            !hud.transfer;
+        if (!isCameraLesson && (!inputBusy || buildPlacing) && !moving) {
             const guideAnchor =
                 precomputedAnchor !== undefined ? precomputedAnchor : anchorFor(targetStep, hud);
             const isWarshipSelectionGuide =
@@ -1958,7 +1964,9 @@ interface TutorialRuntime {
                 guideAnchor &&
                 Number.isFinite(Number(guideAnchor.worldX)) &&
                 Number.isFinite(Number(guideAnchor.worldY))
-                    ? stepId +
+                    ? buildPlacing
+                        ? stepId + ":placing"
+                        : stepId +
                       ":" +
                       Math.round(Number(guideAnchor.worldX) / 24) +
                       "," +
@@ -1978,7 +1986,9 @@ interface TutorialRuntime {
                 // A moving ship re-keys on a finer cell so the camera keeps up with it.
                 const focusCell = isWarshipGuide ? 6 : 24;
                 const guideFocusKey =
-                    stepId + ":" + Math.round(wx / focusCell) + "," + Math.round(wy / focusCell);
+                    buildGuide && buildPlacing
+                        ? stepId + ":placing"
+                        : stepId + ":" + Math.round(wx / focusCell) + "," + Math.round(wy / focusCell);
                 if (runtime.guideAutoFocusKey !== guideFocusKey || guideAnchor.refocus) {
                     if (isWarshipGuide) {
                         scheduleTutorialCameraMove(
@@ -2583,7 +2593,7 @@ interface TutorialRuntime {
                         ? Math.min(machineView.wait_remaining_ms, machineView.timer_remaining_ms)
                         : machineView.wait_remaining_ms,
                 );
-            } else {
+            } else if (!resolvedAnchor?.cityPendingAdvance) {
                 clearStepRevealTimer();
             }
             if (!machineView.waiting && Number.isFinite(machineView.timer_remaining_ms))
@@ -2879,7 +2889,7 @@ interface TutorialRuntime {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
         const model = currentView || runtime.machine.view();
-        if (model.waiting && !waitingForEmoteGuide(model)) runtime.view.render(null);
+        if (model.waiting && !model.holding && !waitingForEmoteGuide(model)) runtime.view.render(null);
         else {
             revealGuidedUiTarget(model.step);
             const anchor =
