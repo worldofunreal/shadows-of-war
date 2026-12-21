@@ -77,7 +77,46 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         vec2<f32>( OCT_T,  1.0),
     );
     let local = oct[vi];
-    let world = inst.world_pos + local * inst.bound_radius * vec2<f32>(1.0, globals.board_y_scale);
+    var offset = local;
+    var opacity = inst.lifetime_secs;
+    if inst.kind > 15.5 {
+        offset = attack_offset(local, inst);
+        if inst.kind > 16.5 && inst.kind < 20.5 {
+            opacity = 1.0;
+        }
+    } else if inst.kind > 11.5 {
+        let t = inst.age_secs - inst.expand_dur;
+        if inst.kind < 12.5 {
+            // Tall, narrow footprint. Keep the base inside the octagon's flat edge.
+            offset = local * vec2<f32>(0.49, 2.0) - vec2<f32>(0.0, 1.92);
+        } else if inst.kind < 13.5 {
+            offset = deploy_feet(inst.age_secs, inst.expand_dur, inst.seed)
+                + (local - vec2<f32>(0.0, 0.72)) * 0.32;
+        } else {
+            // Shadow and stone share the same orbit. Only the stone gains altitude.
+            let key = inst.seed * 113.0 + inst.outer_radius * 3.71;
+            let u = clamp(t / (0.42 + 0.34 * hash11(key)), 0.0, 1.0);
+            let angle = 6.283185 * (inst.inner_radius + inst.seed)
+                + 0.30 * (hash11(key + 1.0) - 0.5);
+            let travel = (0.08 + u * (0.44 + 0.38 * hash11(key + 2.0)));
+            let flat_pos = vec2<f32>(cos(angle), sin(angle) * 0.64) * travel;
+            let height = 4.0 * u * (1.0 - u) * (0.18 + 0.52 * hash11(key + 3.0));
+            let size = 0.032 + 0.046 * hash11(key + 4.0);
+            opacity *= 1.0 - smoothstep(0.84, 1.0, u);
+            if inst.kind < 14.5 {
+                offset = flat_pos + local * size * vec2<f32>(1.25, 0.52);
+                opacity *= 0.48 - 0.48 * height;
+            } else {
+                let spin = key + t * (hash11(key + 5.0) - 0.5) * 29.0;
+                let axis = vec2<f32>(cos(spin), sin(spin));
+                offset = flat_pos - vec2<f32>(0.0, height)
+                    + size * (axis * local.x + vec2<f32>(-axis.y, axis.x) * local.y);
+            }
+        }
+    }
+    // Upright in screen space, except the ground glow under the fire head.
+    let stretch = select(globals.board_y_scale, 1.0, inst.kind > 13.5 && inst.kind < 20.5);
+    let world = inst.world_pos + offset * inst.bound_radius * vec2<f32>(1.0, stretch);
 
     var out: VertexOutput;
     out.clip_position = world_to_clip(world);
@@ -95,7 +134,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
     );
     out.params = vec4<f32>(
         inst.expand_dur,
-        inst.lifetime_secs,
+        opacity,
         inst.kind,
         inst.seed,
     );
@@ -1152,6 +1191,258 @@ fn shade_entity_death(
     return vec4<f32>(mix(dark_halo, burst_col, stroke_blend), total_a);
 }
 
+// Deploy coordinates are in units of the composition radius, screen Y down.
+fn deploy_feet(age: f32, fall: f32, seed: f32) -> vec2<f32> {
+    let u = smoothstep(0.0, 0.065, age) * min(age / fall, 1.0);
+    return vec2<f32>((seed - 0.5) * 0.18 * sin(u * 3.141593), -2.68 * (1.0 - u * u));
+}
+
+fn deploy_soil(p: vec2<f32>, age: f32, fall: f32, seed: f32, reduced: bool) -> vec4<f32> {
+    let r = length(p);
+    let t = age - fall;
+    let gold = vec3<f32>(1.0, 0.58 + 0.13 * seed, 0.19);
+    if reduced || t < 0.0 {
+        let u = select(age / fall, 0.55, reduced);
+        let rim = 1.0 - smoothstep(0.008, 0.037, abs(r - (0.34 - 0.18 * u)));
+        let halo = exp(-11.0 * r * r);
+        let fade = select(1.0, 1.0 - smoothstep(0.14, 0.42, age), reduced);
+        return vec4<f32>(gold + rim * vec3<f32>(0.0, 0.22, 0.31),
+            min(1.0, rim * 0.78 + halo * (0.24 + 0.5 * u)) * fade);
+    }
+    let u = min(t / 0.46, 1.0);
+    let q = p * (5.4 - t * 1.9) + vec2<f32>(seed * 39.0, t * 0.94);
+    let n = 0.66 * vnoise2(q) + 0.34 * vnoise2(q * 2.73 - vec2<f32>(t, 3.0));
+    let front = 0.14 + 0.74 * u * (2.0 - u);
+    let ring = (1.0 - smoothstep(0.006, 0.06, abs(r - front + (n - 0.5) * 0.09))) * (1.0 - u);
+    let drift = 0.13 + 0.53 * (1.0 - exp(-4.8 * t));
+    let cloud = 1.0 - smoothstep(0.015, 0.16 + 0.17 * t, abs(r - drift + (n - 0.5) * 0.47));
+    let dust = cloud * smoothstep(0.14, 0.76, n) * (1.0 - smoothstep(0.14, 1.2, t));
+    let earth = mix(vec3<f32>(0.085, 0.039, 0.018), vec3<f32>(0.85, 0.53, 0.25), n * n);
+    let flash = exp(-13.0 * r * r) * (1.0 - smoothstep(0.0, 0.12, t));
+    let light = min(1.0, ring + 1.65 * flash);
+    let color = mix(earth, gold + vec3<f32>(0.0, 0.24, 0.48) * flash, light);
+    return vec4<f32>(color, min(1.0, dust + light) * (1.0 - smoothstep(0.88, 1.0, r)));
+}
+
+fn deploy_beam(p: vec2<f32>, age: f32, fall: f32, seed: f32) -> vec4<f32> {
+    let t = age - fall;
+    let h = 1.92 - p.y * 2.0;
+    let feet = deploy_feet(age, fall, seed);
+    let trail = smoothstep(0.04, 0.45, h + feet.y);
+    let flow = vec2<f32>(p.x * 5.0 + seed * 51.0, h * 1.4 - age * 8.0);
+    let noise = vnoise2(flow) * 0.65 + vnoise2(flow * 2.2) * 0.35;
+    let x = p.x - feet.x / 0.49 + (noise - 0.5) * (0.1 + 0.32 * trail);
+    let w = 0.27 + hash11(seed * 53.0) * 0.12;
+    let strand = 1.0 - smoothstep(0.01, 0.075, abs(abs(x) - w));
+    let core = exp(-22.0 * x * x);
+    let glow = exp(-4.8 * x * x);
+    let streaks = smoothstep(0.49, 0.75, noise) * glow;
+    let collapse = 1.0 - smoothstep(0.0, 0.16, t);
+    let envelope = smoothstep(-0.07, 0.04, h) * (1.0 - smoothstep(2.95 * collapse, 3.88 * collapse + 0.001, h))
+        * (1.0 - smoothstep(0.65, 0.98, abs(p.x))) * smoothstep(0.0, 0.065, age);
+    let heat = core * 0.5 + streaks + strand * 0.6;
+    let color = mix(vec3<f32>(1.0, 0.34 + seed * 0.13, 0.045), vec3<f32>(1.0, 0.96, 0.71), min(heat, 1.0));
+    let alpha = glow * 0.23 + heat * (0.38 + trail * 0.72) + core * smoothstep(-0.1, 0.0, t);
+    return vec4<f32>(color, min(1.0, alpha) * envelope * collapse);
+}
+
+fn deploy_figure(p: vec2<f32>, t: f32) -> vec4<f32> {
+    let head = length(p - vec2<f32>(0.0, -0.56)) - 0.186;
+    let mantle = max(abs(p.x) - (0.33 + p.y * 0.22),
+        max(-p.y - 0.36 + 0.45 * abs(p.x), p.y - 0.68 + 0.12 * cos(p.x * 12.0)));
+    let d = min(head, mantle);
+    let rim = 1.0 - smoothstep(0.015, 0.105, abs(d));
+    let hot = smoothstep(-0.055, 0.025, t);
+    let col = mix(vec3<f32>(0.16, 0.065, 0.022), vec3<f32>(1.0, 0.93, 0.64), max(hot, rim));
+    return vec4<f32>(col, (1.0 - smoothstep(0.012, 0.17, d)) * (1.0 - smoothstep(0.0, 0.12, t)));
+}
+
+fn shade_deploy(in: VertexOutput) -> vec4<f32> {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let fall = in.params.x;
+    let seed = in.params.w;
+    if kind < 11.5 { return deploy_soil(p, age, fall, seed, in.radii_age.z < 0.0); }
+    if kind < 12.5 { return deploy_beam(p, age, fall, seed); }
+    if kind < 13.5 { return deploy_figure(p, age - fall); }
+    if kind < 14.5 { return vec4<f32>(0.05, 0.022, 0.01, 1.0 - smoothstep(0.23, 1.0, length(p))); }
+    let edge = max(abs(p.x) * 0.84 + abs(p.y) * 0.65, max(abs(p.y) + p.x * 0.28, -p.x));
+    let facet = smoothstep(-0.14, 0.0, p.x - p.y * 0.66);
+    let rock = mix(vec3<f32>(0.064, 0.028, 0.014), vec3<f32>(0.53, 0.29, 0.11), facet);
+    return vec4<f32>(rock, 1.0 - smoothstep(0.58, 0.75, edge));
+}
+
+// ── Attack tap fire (docs/attack-vfx.md) ───────────────────────────────────
+// Units of the instance radius (the fire's composition radius R), screen Y down.
+// `inner_radius` = world push angle, `outer_radius` = heat, `expand_dur` = life,
+// and for particles (17–20) `lifetime_secs` = speed in R per second.
+
+fn attack_dir(angle: f32) -> vec2<f32> {
+    return normalize(vec2<f32>(cos(angle), sin(angle) * globals.board_y_scale) + vec2<f32>(1e-5, 0.0));
+}
+
+fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind < 16.5 || inst.kind > 20.5 {
+        return local;
+    }
+    let d = attack_dir(inst.inner_radius);
+    let n = vec2<f32>(-d.y, d.x);
+    let age = max(inst.age_secs, 0.0);
+    let life = max(inst.expand_dur, 0.001);
+    let u = clamp(age / life, 0.0, 1.0);
+    let h = hash11(inst.seed * 97.0);
+    let speed = inst.lifetime_secs;
+    let heat = inst.outer_radius;
+    if inst.kind < 18.5 {
+        // Fire puff: the stream (17) is carried along the push with drag; a lick (18) rises from
+        // its tile. Buoyancy grows with age, so both curl upward as they cool.
+        let lick = inst.kind > 17.5;
+        let along = speed * (1.0 - exp(-3.2 * age)) / 3.2;
+        let wob = (vnoise1(age * 3.0 + inst.seed * 50.0) - 0.5) * 0.3 * u;
+        let rise = select(0.12 + 0.3 * age + 0.9 * age * age, 0.08 + 0.5 * age + 0.6 * age * age, lick);
+        let r0 = select(0.15 + 0.12 * h, 0.1 + 0.08 * h, lick) * (0.85 + 0.3 * (heat - 1.0));
+        let shape = select(vec2<f32>(1.0), vec2<f32>(0.85, 1.3), lick);
+        return d * along + n * wob - vec2<f32>(0.0, rise) + local * r0 * (0.6 + 1.6 * pow(u, 0.7)) * shape;
+    }
+    if inst.kind < 19.5 {
+        // Ember: ballistic arc, streak quad aligned with its velocity.
+        let lift = 0.3 + 0.4 * hash11(inst.seed * 13.0);
+        let path = d * speed * age * (1.0 - 0.4 * u) - vec2<f32>(0.0, 4.0 * lift * u * (1.0 - u));
+        let vel = d * speed * (1.0 - 0.8 * u) - vec2<f32>(0.0, 4.0 * lift * (1.0 - 2.0 * u) / life);
+        let a = normalize(vel + vec2<f32>(1e-4, 0.0));
+        let q = local * vec2<f32>(0.04 + 0.03 * length(vel), 0.022);
+        return path + a * q.x + vec2<f32>(-a.y, a.x) * q.y;
+    }
+    // Smoke: rises fast then hangs, drifts against the push and with a light wind, swells.
+    let ease = 1.0 - (1.0 - u) * (1.0 - u);
+    let drift = (-d * 0.8 + n * (h - 0.5) * 1.2 + vec2<f32>(0.35, 0.0)) * ease;
+    return drift - vec2<f32>(0.0, 0.25 + 2.6 * ease) + local * (0.42 + 0.3 * h) * (0.55 + 1.9 * sqrt(u));
+}
+
+fn fire_ramp(h: f32) -> vec3<f32> {
+    let x = clamp(h, 0.0, 1.0);
+    let a = mix(vec3<f32>(0.30, 0.03, 0.01), vec3<f32>(0.95, 0.26, 0.03), smoothstep(0.0, 0.4, x));
+    let b = mix(a, vec3<f32>(1.0, 0.64, 0.13), smoothstep(0.35, 0.72, x));
+    return mix(b, vec3<f32>(1.0, 0.96, 0.78), smoothstep(0.7, 1.0, x));
+}
+
+fn fbm3(p: vec2<f32>) -> f32 {
+    return vnoise2(p) * 0.5 + vnoise2(p * 2.03 + vec2<f32>(3.1, 7.7)) * 0.3
+        + vnoise2(p * 4.07 + vec2<f32>(9.2, 1.3)) * 0.2;
+}
+
+fn rotate2(p: vec2<f32>, a: f32) -> vec2<f32> {
+    let cs = vec2<f32>(cos(a), sin(a));
+    return vec2<f32>(p.x * cs.x - p.y * cs.y, p.x * cs.y + p.y * cs.x);
+}
+
+// Straight colour, coverage, and how much of it adds light instead of covering.
+struct BlastColor {
+    rgb: vec3<f32>,
+    a: f32,
+    add: f32,
+}
+
+// Eroding fireball: warped fbm scrolls upward inside a soft sphere. The erosion threshold
+// climbs with life, so each puff tears into wisps, cools through red and ends as soot.
+fn fire_puff(p: vec2<f32>, age: f32, u: f32, seed: f32, heat: f32) -> BlastColor {
+    let q = rotate2(p, seed * 6.283 + age * (hash11(seed * 7.0) - 0.5) * 4.0);
+    let scroll = vec2<f32>(seed * 31.0, age * 3.2);
+    let warp = vec2<f32>(vnoise2(q * 2.1 + scroll), vnoise2(q * 2.1 + scroll + vec2<f32>(5.2, 1.3))) - 0.5;
+    let n = fbm3(q * 3.3 + warp * 1.7 + vec2<f32>(seed * 11.0, age * 4.5));
+    let density = (1.0 - smoothstep(0.15, 1.0, length(p + warp * 0.25))) * (0.35 + n);
+    let thr = 0.16 + 0.12 * u + 0.7 * u * u;
+    let body = smoothstep(thr, thr + 0.2, density);
+    let temp = clamp((density - thr) * 1.9 + 0.35 * (1.0 - u) + 0.12 * (heat - 1.0), 0.0, 1.0);
+    let soot = smoothstep(0.5, 0.95, u) * (1.0 - temp);
+    let a = body * smoothstep(0.0, 0.035, age) * (1.0 - smoothstep(0.8, 1.0, u));
+    return BlastColor(mix(fire_ramp(temp), vec3<f32>(0.06, 0.045, 0.035), soot), a, 0.85 * (1.0 - soot));
+}
+
+fn attack_strike(p: vec2<f32>, t: f32, angle: f32, seed: f32, reduced: bool) -> BlastColor {
+    let r = length(p);
+    if reduced {
+        let rim = 1.0 - smoothstep(0.03, 0.09, abs(r - 0.34));
+        let core = exp(-24.0 * r * r);
+        return BlastColor(fire_ramp(0.55 + 0.4 * core), max(rim * 0.8, core) * (1.0 - smoothstep(0.14, 0.42, t)), 0.0);
+    }
+    let d = attack_dir(angle);
+    let along = dot(p, d);
+    let across = dot(p, vec2<f32>(-d.y, d.x));
+    // Scratch: the match head drags 0.95 toward the tap in 70 ms.
+    let tip = mix(-0.95, 0.0, smoothstep(0.0, 0.07, t));
+    let scratch = (1.0 - smoothstep(0.0, 0.04, abs(across))) * smoothstep(tip - 0.5, tip, along)
+        * (1.0 - step(tip + 0.02, along)) * (1.0 - smoothstep(0.05, 0.11, t));
+    // Spark rays.
+    let ray_f = (atan2(p.y, p.x) + 3.141593) / 6.283185 * 9.0;
+    let ray_h = hash11(floor(ray_f) + seed * 61.0);
+    let ray_len = (0.3 + 0.6 * ray_h) * smoothstep(0.02, 0.14, t);
+    let ray = (1.0 - smoothstep(0.0, 0.1, abs(fract(ray_f) - 0.5) * r * 2.0)) * step(0.3, ray_h)
+        * smoothstep(ray_len, ray_len - 0.25, r) * smoothstep(0.08, 0.2, r) * (1.0 - smoothstep(0.1, 0.24, t));
+    let flash = exp(-30.0 * r * r) * smoothstep(0.03, 0.05, t) * (1.0 - smoothstep(0.05, 0.16, t));
+    let spark = max(scratch, max(ray * 0.9, flash));
+    // Match flame: a puff that blooms 0 -> 1.25 -> 1, then tears apart as it dies.
+    let x = clamp((t - 0.05) / 0.17, 0.0, 1.0);
+    let s = sin(x * 1.570796) * (1.0 + 0.35 * sin(x * 3.141593)) * mix(1.0, 0.7, smoothstep(0.25, 0.5, t));
+    var puff = fire_puff((p - vec2<f32>(0.0, -0.1)) / max(s * 0.6, 0.01), t, smoothstep(0.2, 0.62, t) * 0.95, seed, 1.2);
+    puff.a *= step(0.05, t);
+    let a = max(puff.a, spark);
+    let rgb = mix(puff.rgb, fire_ramp(0.9 + 0.1 * spark), clamp(spark / max(a, 0.001), 0.0, 1.0));
+    return BlastColor(rgb, min(a, 1.0), 0.85);
+}
+
+// Smoke with volume: warped fbm billows that erode as they rise, lit from above, with a warm
+// underbelly while the fire is still below.
+fn attack_smoke(p: vec2<f32>, age: f32, life: f32, seed: f32, heat: f32) -> BlastColor {
+    let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    let q = rotate2(p, (seed - 0.5) * 2.4 * u) * 1.4 + vec2<f32>(seed * 23.0, age * 0.45);
+    let warp = vec2<f32>(vnoise2(q * 1.3 + vec2<f32>(0.0, age * 0.2)),
+        vnoise2(q * 1.3 + vec2<f32>(4.1, 2.7 - age * 0.2))) - 0.5;
+    let n = fbm3(q * 1.8 + warp * 1.4);
+    let density = (1.0 - smoothstep(0.2, 1.0, length(p + warp * 0.3))) * (0.4 + 0.9 * n);
+    let thr = 0.12 + 0.55 * u;
+    let body = smoothstep(thr, thr + 0.35, density);
+    let shade = clamp(0.5 - dot(p, vec2<f32>(0.45, 0.6)) * 0.5 + (n - 0.5) * 0.6, 0.0, 1.0);
+    let soot = mix(vec3<f32>(0.025, 0.022, 0.02), vec3<f32>(0.2, 0.18, 0.165), shade);
+    let lit = (1.0 - smoothstep(0.0, 0.3, u)) * smoothstep(-0.1, 0.8, p.y) * (0.75 + 0.25 * heat);
+    let a = body * 0.78 * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.55, 1.0, u));
+    return BlastColor(mix(soot, vec3<f32>(0.75, 0.28, 0.05), lit * 0.55), a, lit * 0.35);
+}
+
+fn shade_attack(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let life = in.params.x;
+    let seed = in.params.w;
+    let heat = in.radii_age.z;
+    let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind < 16.5 { return attack_strike(p, age, in.radii_age.y, seed, heat < 0.0); }
+    if kind < 18.5 { return fire_puff(p, age, u, seed, heat); }
+    if kind < 19.5 {
+        let core = 1.0 - smoothstep(0.15, 1.0, length(p));
+        let blink = 0.65 + 0.35 * vnoise1(age * 25.0 + seed * 60.0);
+        return BlastColor(fire_ramp(0.15 + 1.1 * (1.0 - u) * core * blink),
+            core * smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.7, 1.0, u)), 0.95);
+    }
+    if kind < 20.5 { return attack_smoke(p, age, life, seed, heat); }
+    // Light pool under the fire: pure added light on the terrain.
+    let r = length(p);
+    let flick = 0.85 + 0.15 * vnoise1(age * 7.0 + seed * 10.0);
+    return BlastColor(vec3<f32>(1.0, 0.45, 0.12), exp(-2.6 * r * r) * 0.55 * flick * (1.0 - smoothstep(0.8, 1.0, r)), 1.0);
+}
+
+fn shade_out(in: VertexOutput) -> BlastColor {
+    if in.params.z > 15.5 {
+        var c = shade_attack(in);
+        c.a *= in.params.y;
+        return c;
+    }
+    let c = shade_blast(in);
+    return BlastColor(c.rgb, c.a, 0.0);
+}
+
 fn shade_blast(in: VertexOutput) -> vec4<f32> {
     let bound_r = in.radii_age.x;
     let inner_r = in.radii_age.y;
@@ -1162,6 +1453,10 @@ fn shade_blast(in: VertexOutput) -> vec4<f32> {
     let kind = in.params.z;
     let seed = in.params.w;
 
+    if kind > 10.5 {
+        let deploy = shade_deploy(in);
+        return vec4<f32>(deploy.rgb, deploy.a * in.params.y);
+    }
     if kind < 0.5 {
         return shade_ground_scorch(in.local_pos, bound_r, inner_r, age, expand_dur, lifetime, seed);
     } else if kind < 1.5 {
@@ -1203,15 +1498,17 @@ fn shade_blast(in: VertexOutput) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = shade_blast(in);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
+    let c = shade_out(in);
+    let a = clamp(c.a, 0.0, 1.0);
+    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a * (1.0 - c.add));
 }
 
 // WebGL canvas is a plain UNORM surface (no hardware linear->sRGB encode), so
 // encode here to match the native sRGB swapchain. Alpha stays linear.
 @fragment
 fn fs_main_srgb(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = shade_blast(in);
+    let c = shade_out(in);
     let clamped = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(pow(clamped, vec3<f32>(1.0 / 2.2)), c.a);
+    let a = clamp(c.a, 0.0, 1.0);
+    return vec4<f32>(pow(clamped, vec3<f32>(1.0 / 2.2)) * a, a * (1.0 - c.add));
 }

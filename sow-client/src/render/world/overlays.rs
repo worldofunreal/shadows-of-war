@@ -114,6 +114,11 @@ pub(crate) fn render_overlays(
             zoom_scaled,
             now,
             my_id,
+            if dev.vfx_blasts && !ui.app.settings_state.reduced_motion {
+                ui.blast_scene.deploy_plate_progress(now)
+            } else {
+                1.0
+            },
             leaderboard_top_three,
             ui.tutorial_active
                 .then_some(ui.tutorial_marker_player_id)

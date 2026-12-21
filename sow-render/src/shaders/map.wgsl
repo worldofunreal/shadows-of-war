@@ -57,6 +57,9 @@ struct Globals {
     deploy_zone: vec4<f32>,
     // Deploy zone tint: sRGB team color and seconds for its motion (0 = still).
     deploy_zone_color: vec4<f32>,
+    deploy_reveal: vec4<f32>,
+    // Attack fire: [start ticks ago, end ticks ago (< 0 while open), 1 + seed, heat]; z = 0 off.
+    attack_burn: vec4<f32>,
     effect_vignette: f32,
     preview_effect: f32,
     preview_phase: f32,
@@ -181,6 +184,22 @@ fn tile_flash(cell: vec2<i32>) -> vec2<f32> {
     let age = flash_now() - start;
     let duration = max(globals.flash_duration_ticks, 1.0);
     return vec2<f32>(clamp(1.0 - f32(age) / duration, 0.0, 1.0), ability);
+}
+
+/// Seconds since an attack-fire tile changed hands, or -1 outside the burn window.
+/// Mirrors BURN_SECS in sow-client/src/render/world/blasts/attack.rs.
+fn attack_burn_age(cell: vec2<i32>) -> f32 {
+    let start = textureLoad(clock_texture, cell, 0).x & FLASH_TICK_MASK;
+    let now = flash_now();
+    if start == 0u || start > now {
+        return -1.0;
+    }
+    let age = f32(now - start);
+    let w = globals.attack_burn;
+    if age > w.x || age < w.y || age >= 192.0 {
+        return -1.0;
+    }
+    return age / 64.0;
 }
 
 /// Fog of war fade for this tile: 1 = visible, 0 = fully hidden.
@@ -981,7 +1000,7 @@ fn relief_lit_color(color: vec3<f32>, gain: f32) -> vec3<f32> {
 
 const TERRITORY_SKINS: bool = true;
 
-fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, world: vec2<f32>, motif_pixels: f32) -> vec3<f32> {
+fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, world: vec2<f32>, motif_pixels: f32, reveal: f32) -> vec3<f32> {
     if owner == 0u {
         return relief_lit_color(srgb_to_linear(ground), relief_light) * light;
     }
@@ -1007,7 +1026,13 @@ fn territory_fill(ground: vec3<f32>, owner: u32, light: f32, relief_light: f32, 
     if TERRITORY_SKINS {
         skinned = apply_skin(lit, vec2<f32>(territory_light, light), owner, world, motif_pixels);
     }
-    return skinned * select(1.0, globals.shader_params[__MAP_LOCAL_FILL__].x, owner == u32(globals.my_player_id));
+    let mine = owner == u32(globals.my_player_id);
+    let painted = skinned * select(1.0, globals.shader_params[__MAP_LOCAL_FILL__].x, mine);
+    if mine && reveal < 1.0 {
+        let bare = relief_lit_color(srgb_to_linear(ground), relief_light) * light;
+        return mix(bare, painted, reveal);
+    }
+    return painted;
 }
 
 fn territory_border_color(owner: u32, darkness: f32) -> vec3<f32> {
@@ -1503,6 +1528,28 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
     if paint_land && (has_border || capture_near || !is_land) {
         contour = territory_contour(pixel_coords, local_pos, owner_packed);
     }
+    // Only change presentation. Mask both sides of the AA seam, including the
+    // sliver of local colour drawn on unclaimed land outside the footprint.
+    var deploy_fill = 1.0;
+    var deploy_rim = 0.0;
+    let local_id = u32(globals.my_player_id);
+    if globals.deploy_reveal.w > 0.0 && (contour.owner == local_id || contour.other == local_id) {
+        let wave = globals.deploy_reveal;
+        deploy_fill = 0.0;
+        if wave.z > 0.0 {
+            let delta = in.world - wave.xy;
+            let warp = 0.14 * sin(dot(delta, vec2<f32>(2.2, 1.7)) + wave.w * 31.0)
+                     + 0.09 * sin(dot(delta, vec2<f32>(-3.1, 2.5)) + wave.w * 13.0);
+            let behind = wave.z - length(delta) - warp;
+            let feather = clamp(pixel_world * 0.85, 0.24, 0.54);
+            deploy_fill = smoothstep(-feather, feather, behind) * smoothstep(0.0, 0.56, wave.z);
+            deploy_rim = deploy_fill * (1.0 - smoothstep(0.0, 0.72, behind));
+        }
+        if deploy_fill <= 0.0 {
+            if contour.owner == local_id { contour.owner = 0u; }
+            if contour.other == local_id { contour.other = 0u; }
+        }
+    }
     let owner_id = contour.owner;
     let contour_aa = clamp(pixel_world * 0.5, 0.001, 0.35);
     let main_coverage = smoothstep(-contour_aa, contour_aa, contour.distance);
@@ -1631,12 +1678,32 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         relief_light = relief_surface_gain(relief_light, amount);
     }
 
+    var burn_age = -1.0;
     if paint_land {
         let motif_pixels = 10.0 / max(pixel_world, 0.001);
-        base_color = territory_fill(base_srgb, owner_id, terrain_light, relief_light, in.world, motif_pixels);
+        base_color = territory_fill(base_srgb, owner_id, terrain_light, relief_light, in.world, motif_pixels, deploy_fill);
         if contour.distance < contour_aa {
-            let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, relief_light, in.world, motif_pixels);
+            let neighbour_fill = territory_fill(base_srgb, contour.other, terrain_light, relief_light, in.world, motif_pixels, deploy_fill);
             base_color = mix(neighbour_fill, base_color, main_coverage);
+        }
+        if owner_id == local_id && deploy_rim > 0.0 {
+            base_color = mix(base_color, vec3<f32>(1.0, 0.62, 0.19), 0.42 * deploy_rim);
+        }
+        if globals.attack_burn.z > 0.0 && is_land && owner_id == local_id && tile_owner == local_id {
+            burn_age = attack_burn_age(pixel_coords);
+        }
+        if burn_age >= 0.0 {
+            // Live ember, soot that clears, and cooling cracks on freshly taken ground.
+            let a = burn_age;
+            let heat = globals.attack_burn.w;
+            let seed = globals.attack_burn.z;
+            let n = terrain_band(in.world + vec2<f32>(seed * 13.0, globals.time * 0.35), 1.6, 0.0) + 0.5;
+            let n2 = terrain_band(in.world + vec2<f32>(-seed * 7.0, 3.0), 3.4, 0.0) + 0.5;
+            let soot = smoothstep(0.08, 0.4, a) * (1.0 - smoothstep(1.6, 3.0, a)) * (0.55 + 0.45 * n);
+            base_color = base_color * (1.0 - min(0.45 * heat, 0.6) * soot);
+            let ember = (1.0 - smoothstep(0.05, 0.45, a)) * (0.7 + 0.3 * n);
+            let crack = (1.0 - smoothstep(0.0, 0.07, abs(n2 - 0.5))) * smoothstep(0.1, 0.25, a) * (1.0 - smoothstep(0.3, 1.6, a));
+            base_color = mix(base_color, vec3<f32>(1.0, 0.42, 0.08), clamp(0.55 * ember * heat + 0.7 * crack, 0.0, 0.8));
         }
         let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;
         if SURFACE_DETAIL && generated_relief && detail_amount > 0.0 && pixel_world < 0.85 {
@@ -1822,6 +1889,9 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             if owner_id == 0u || contour.other == 0u {
                 border_t *= select(1.0 - main_coverage, main_coverage, owner_id > 0u);
             }
+            if border_owner == local_id {
+                border_t *= deploy_fill;
+            }
             if is_green_border {
                 let border_col = globals.shader_params[__MAP_BORDER_TRIBE_COLOR__].rgb * border_darkness;
                 base_color = mix(base_color, border_col, border_t);
@@ -1879,6 +1949,14 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 }
 
                 base_color = mix(base_color, border_albedo, border_t);
+            }
+
+            if border_owner == local_id && deploy_rim > 0.0 {
+                base_color = mix(base_color, vec3<f32>(1.0, 0.80, 0.38), border_t * deploy_rim);
+            }
+            // The edge the fire just took burns red-hot before it settles.
+            if border_owner == local_id && burn_age >= 0.0 {
+                base_color = mix(base_color, vec3<f32>(1.0, 0.30, 0.05), border_t * 0.85 * (1.0 - smoothstep(0.0, 0.6, burn_age)));
             }
 
             // ── Dialog Terms Border Glow (overrides normal/tribe border) ──

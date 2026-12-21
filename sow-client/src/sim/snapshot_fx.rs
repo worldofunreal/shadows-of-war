@@ -16,6 +16,10 @@ impl SowApp {
         let mut being_attacked_triggered = false;
         let mut under_attack_sound_triggered = false;
         let now = web_time::Instant::now();
+        // This tick's own gains, before they merge with an unconsumed snapshot below.
+        self.ui
+            .blast_scene
+            .feed_attack_gains(&snap.dirty_tiles, my_id, self.sim.map_w, now);
         let live_upgrades = my_id != 0
             && self.ui.app.phase == crate::ClientPhase::Playing
             && !self.ui.is_spectating

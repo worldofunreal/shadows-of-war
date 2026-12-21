@@ -62,6 +62,11 @@ pub struct MapGlobals {
     pub deploy_zone: [f32; 4],
     /// Deploy zone tint: sRGB team color and seconds for its motion (0 = still).
     pub deploy_zone_color: [f32; 4],
+    /// Resolved home XY, wave radius in tiles, 1 + seed (zero disables the reveal).
+    pub deploy_reveal: [f32; 4],
+    /// Attack fire burn window in 64 Hz ticks ago: [start, end (negative while open), 1 + seed,
+    /// heat]. Zero disables it. See docs/attack-vfx.md.
+    pub attack_burn: [f32; 4],
     pub effect_vignette: f32,
     pub preview_effect: f32,
     pub preview_phase: f32,

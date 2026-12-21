@@ -400,6 +400,26 @@ impl SowApp {
                         if toggle_changed {
                             force_fog_upload = true;
                         }
+                        // A snapshot only contains ownership deltas since the previous snapshot.
+                        // A fresh renderer (including after surface recreation) needs the complete
+                        // board before visibility and frontier packing, even if those deltas are gone.
+                        if let Some(mr) = self.gfx.map_renderer.as_mut()
+                            && mr.last_update.is_none()
+                            && let Some(engine) = self.sim.engine.as_ref()
+                            && (mr.width, mr.height)
+                                == (engine.state.map.width, engine.state.map.height)
+                        {
+                            let states = engine.state.map.owner_states();
+                            for (owner, &state) in mr.owners.iter_mut().zip(states) {
+                                *owner = state & sow_core::map::GameMap::PLAYER_ID_MASK;
+                            }
+                            // These changes are already in the baseline, not new conquests.
+                            if let Some(snap) = &mut self.sim.current_snapshot {
+                                snap.dirty_tiles.clear();
+                            }
+                            self.sim.fog_dirty = true;
+                            force_fog_upload = true;
+                        }
                         if self.sim.fog_dirty || toggle_changed {
                             if let (Some(snap_ref), Some(mr_ref)) = (
                                 self.sim.current_snapshot.as_ref(),
@@ -1005,6 +1025,20 @@ impl SowApp {
                             betrayal_owners,
                             deploy_zone,
                             deploy_zone_color,
+                            deploy_reveal: if dev.vfx_blasts && my_id != 0
+                                && !self.ui.app.settings_state.reduced_motion
+                            {
+                                self.ui.blast_scene.deploy_map(current_time)
+                            } else {
+                                [0.0; 4]
+                            },
+                            attack_burn: if dev.vfx_blasts && my_id != 0
+                                && !self.ui.app.settings_state.reduced_motion
+                            {
+                                self.ui.blast_scene.attack_map(current_time)
+                            } else {
+                                [0.0; 4]
+                            },
                             effect_vignette: if dev.vfx_screen_vignette && high_gfx {
                                 1.0
                             } else {
@@ -1075,7 +1109,12 @@ impl SowApp {
                                 .is_some_and(|snapshot| !snapshot.projectiles.is_empty());
                         let active_blasts = dev.vfx_blasts && self.ui.blast_scene.has_active();
                         // Arming a weapon can start the shader before the pointer reaches the map.
-                        let needs_blast_renderer = active_blasts || indicators || selected.is_some();
+                        let prepare_deploy = dev.vfx_blasts && self.gfx.blast_renderer.is_none()
+                            && snapshot.is_some_and(|s| {
+                                matches!(s.phase, sow_core::game::GamePhase::Spawning { .. })
+                            });
+                        let needs_blast_renderer =
+                            prepare_deploy || active_blasts || indicators || selected.is_some();
                         let mut blasts_render_us = 0u64;
                         if needs_blast_renderer {
                             let blasts_started_at = crate::diag::startup_perf_timer();

@@ -1014,6 +1014,14 @@ impl TextRenderer {
         self.upload_instances.len()
     }
 
+    /// Fade the just-painted plate as a unit, including sprite edges and glyph outlines.
+    pub fn fade_nameplate_since(&mut self, start: usize, opacity: f32) {
+        for instance in &mut self.upload_instances[start..] {
+            instance.color[3] *= opacity;
+            instance.outline_color[3] *= opacity;
+        }
+    }
+
     pub fn upload_bytes(&self) -> u32 {
         (self.upload_instances.len() * std::mem::size_of::<TextInstanceGpu>())
             .min(u32::MAX as usize) as u32

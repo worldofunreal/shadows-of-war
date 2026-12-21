@@ -16,6 +16,18 @@ pub const BLAST_KIND_MIRV_SPLIT: f32 = 7.0;
 pub const BLAST_KIND_SALVO_BEACON: f32 = 8.0;
 pub const BLAST_KIND_THERMAL_GLINT: f32 = 9.0;
 pub const BLAST_KIND_ENTITY_DEATH: f32 = 10.0;
+pub const BLAST_KIND_DEPLOY_GROUND: f32 = 11.0;
+pub const BLAST_KIND_DEPLOY_BEAM: f32 = 12.0;
+pub const BLAST_KIND_DEPLOY_FIGURE: f32 = 13.0;
+pub const BLAST_KIND_DEPLOY_SHADOW: f32 = 14.0;
+pub const BLAST_KIND_DEPLOY_ROCK: f32 = 15.0;
+// Attack tap fire, see docs/attack-vfx.md.
+pub const BLAST_KIND_ATTACK_STRIKE: f32 = 16.0;
+pub const BLAST_KIND_ATTACK_FIRE: f32 = 17.0;
+pub const BLAST_KIND_ATTACK_FLAME: f32 = 18.0;
+pub const BLAST_KIND_ATTACK_EMBER: f32 = 19.0;
+pub const BLAST_KIND_ATTACK_SMOKE: f32 = 20.0;
+pub const BLAST_KIND_ATTACK_GLOW: f32 = 21.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -76,9 +88,11 @@ impl BlastRenderer {
 
         let layout = <BlastShaderData as gpu::ShaderData>::layout();
         let vertex_layout = <BlastInstanceGpu as gpu::Vertex>::layout();
+        // Premultiplied: fs_main writes (rgb * a, a * (1 - additive)). Ordinary layers match the
+        // old SrcAlpha blend exactly; fire can add light, smoke still covers.
         let blend = gpu::BlendState {
             color: gpu::BlendComponent {
-                src_factor: gpu::BlendFactor::SrcAlpha,
+                src_factor: gpu::BlendFactor::One,
                 dst_factor: gpu::BlendFactor::OneMinusSrcAlpha,
                 operation: gpu::BlendOperation::Add,
             },
