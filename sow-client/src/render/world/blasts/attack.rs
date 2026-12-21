@@ -1,31 +1,42 @@
-//! Attack tap fire that follows the conquered front. See docs/attack-vfx.md.
+//! Attack tap VFX that follows the conquered front, in one of several themes.
+//! Shared engine: docs/attack-vfx.md. Each theme's score: docs/attack-themes.md.
 use super::{BlastInstanceGpu, BlastPackParams, BlastScene, Instant};
 use crate::ui::settings::GraphicsQuality;
+use sow_core::era::Era;
 use sow_core::protocol::DirtyTile;
 use sow_render::{
     BLAST_KIND_ATTACK_EMBER, BLAST_KIND_ATTACK_FIRE, BLAST_KIND_ATTACK_FLAME,
-    BLAST_KIND_ATTACK_GLOW, BLAST_KIND_ATTACK_SMOKE, BLAST_KIND_ATTACK_STRIKE,
+    BLAST_KIND_ATTACK_GLOW, BLAST_KIND_ATTACK_SMOKE, BLAST_KIND_ATTACK_SNUFF,
+    BLAST_KIND_ATTACK_STRIKE, BLAST_KIND_FORAGE_DUST, BLAST_KIND_FORAGE_HUSH,
+    BLAST_KIND_FORAGE_LEAF, BLAST_KIND_FORAGE_RUSTLE, BLAST_KIND_FORAGE_TWIG,
 };
 use std::collections::VecDeque;
 
 const STRIKE_LIFE: f32 = 0.62;
 const REDUCED_STRIKE_LIFE: f32 = 0.42;
 const RESOLVE_WAIT: f32 = 0.9;
-const SPREAD_TAIL: f32 = 1.4;
+const SPREAD_TAIL: f32 = 1.0;
 /// Mirrors the `attack_burn` decay in map.wgsl.
-const BURN_SECS: f32 = 3.0;
+const BURN_SECS: f32 = 2.0;
 /// The head glides between ticks instead of snapping to each new tip.
 const HEAD_EASE: f32 = 0.3;
 const RETIRE_FADE: f32 = 0.25;
 const RESTRIKE_GAP: f32 = 0.07;
 const MAX_FIRES: usize = 3;
+const SNUFF_LIFE: f32 = 1.0;
+/// Cease fire: the farewell bloom lives this much longer than the push's own particles.
+const FAREWELL_LIFE: f32 = 1.4;
+const MAX_CEASES: usize = 3;
 const MAX_STRIKES: usize = 4;
 const LEAD: usize = 6;
 const SAMPLE: usize = 12;
 const FRONT: usize = 12;
-/// Stream emission per second for one fire, by quality tier, before heat.
-const STREAM_RATE: [f32; 3] = [45.0, 90.0, 160.0];
-const POOL: [usize; 3] = [140, 280, 480];
+/// Stream emission per second for one push, by quality tier, before heat and the theme's rate.
+const STREAM_RATE: [f32; 3] = [30.0, 90.0, 160.0];
+/// Live particles by tier. Low also halves the per-frame stream cap and the shader drops
+/// noise octaves (`BlastGlobals::detail`).
+const POOL: [usize; 3] = [96, 280, 480];
+const STREAM_FRAME_CAP: [usize; 3] = [8, 12, 16];
 
 /// Seconds until `tick * 4` catches the full angular penalty of `directional_bias`.
 fn directional_secs(tick_secs: f32) -> f32 {
@@ -58,8 +69,130 @@ fn hash(mut h: u32) -> f32 {
     (h & 0x00FF_FFFF) as f32 * (1.0 / 16_777_215.0)
 }
 
+/// What an attack looks like. Swap a theme by giving it its own [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttackTheme {
+    /// Wilderness: troops search through brush, leaves and dirt tracks.
+    Forage,
+    /// Ancient: a struck match, then a flamethrower front.
+    Fire,
+}
+
+impl AttackTheme {
+    /// Wilderness is foraged in every era; a rival is attacked in the attacker's era look.
+    /// Eras whose look is not built yet use fire (docs/attack-themes.md).
+    pub fn pick(target_owner: u16, era: Era) -> Self {
+        if target_owner == 0 {
+            return Self::Forage;
+        }
+        match era {
+            Era::Ancient
+            | Era::Classical
+            | Era::Medieval
+            | Era::Renaissance
+            | Era::Industrial
+            | Era::Atomic
+            | Era::Modern
+            | Era::Future => Self::Fire,
+        }
+    }
+
+    fn look(self) -> &'static Look {
+        match self {
+            Self::Forage => &FORAGE,
+            Self::Fire => &FIRE,
+        }
+    }
+}
+
+/// The particle kinds a theme casts in each role of the score, and its ground and camera.
+struct Look {
+    strike: f32,
+    /// Cease-fire mark at the head when the player recalls the troops.
+    snuff: f32,
+    /// Sprayed from the tap with the strike.
+    spray: f32,
+    /// Continuous stream along the front: kind, rate against [`STREAM_RATE`], speed range.
+    stream: f32,
+    stream_rate: f32,
+    stream_speed: [f32; 2],
+    /// Cone out of the border when the order resolves, and its speed range.
+    burst: f32,
+    burst_speed: [f32; 2],
+    /// At each fresh tile, in place.
+    lick: f32,
+    /// Ballistic flecks off the lead while the push is directional.
+    spark: f32,
+    /// Slow plume over the fresh ground.
+    smoke: Option<f32>,
+    /// Light pool under the head.
+    glow: bool,
+    /// Scorches the fresh ground in map.wgsl.
+    burns: bool,
+    /// Camera kick on the burst, px.
+    shake: f32,
+}
+
+const FIRE: Look = Look {
+    strike: BLAST_KIND_ATTACK_STRIKE,
+    snuff: BLAST_KIND_ATTACK_SNUFF,
+    spray: BLAST_KIND_ATTACK_EMBER,
+    stream: BLAST_KIND_ATTACK_FIRE,
+    stream_rate: 1.0,
+    stream_speed: [0.3, 1.2],
+    burst: BLAST_KIND_ATTACK_FIRE,
+    burst_speed: [1.8, 2.4],
+    lick: BLAST_KIND_ATTACK_FLAME,
+    spark: BLAST_KIND_ATTACK_EMBER,
+    smoke: Some(BLAST_KIND_ATTACK_SMOKE),
+    glow: true,
+    burns: true,
+    shake: 1.3,
+};
+
+const FORAGE: Look = Look {
+    strike: BLAST_KIND_FORAGE_RUSTLE,
+    snuff: BLAST_KIND_FORAGE_HUSH,
+    spray: BLAST_KIND_FORAGE_LEAF,
+    stream: BLAST_KIND_FORAGE_DUST,
+    stream_rate: 0.3,
+    stream_speed: [0.15, 0.7],
+    burst: BLAST_KIND_FORAGE_LEAF,
+    burst_speed: [1.2, 1.6],
+    lick: BLAST_KIND_FORAGE_LEAF,
+    spark: BLAST_KIND_FORAGE_TWIG,
+    smoke: None,
+    glow: false,
+    burns: false,
+    shake: 0.0,
+};
+
+/// `(delay, life)` in seconds from two uniforms. Squaring `b` keeps most particles brief and
+/// lets a few linger, so the same kind never reads as one beat.
+fn timing(kind: f32, a: f32, b: f32) -> (f32, f32) {
+    let b2 = b * b;
+    if kind == BLAST_KIND_ATTACK_SMOKE {
+        (0.08 + 0.3 * a, 0.9 + 2.0 * b2)
+    } else if kind == BLAST_KIND_ATTACK_EMBER {
+        (0.08 * a, 0.15 + 0.65 * b2)
+    } else if kind == BLAST_KIND_ATTACK_FIRE {
+        (0.0, 0.16 + 0.5 * b2)
+    } else if kind == BLAST_KIND_FORAGE_LEAF {
+        (0.1 * a, 0.45 + 1.1 * b2)
+    } else if kind == BLAST_KIND_FORAGE_DUST {
+        (0.05 * a, 0.35 + 0.9 * b2)
+    } else if kind == BLAST_KIND_FORAGE_TWIG {
+        (0.06 * a, 0.25 + 0.5 * b2)
+    } else {
+        (0.08 * a, 0.2 + 0.5 * b2)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Strike {
+    kind: f32,
+    /// Seed of the push that struck it.
+    from: f32,
     world: [f32; 2],
     angle: f32,
     start: Instant,
@@ -69,6 +202,7 @@ struct Strike {
 #[derive(Clone, Copy)]
 struct Fire {
     target: u16,
+    theme: AttackTheme,
     tap: [f32; 2],
     /// Latest tap: the core restarts its directional wave on each one.
     start: Instant,
@@ -92,6 +226,8 @@ struct Fire {
     heat_at: Instant,
     dir_secs: f32,
     retired: Option<Instant>,
+    /// The player recalled the troops: the push stops dead.
+    ceased: bool,
 }
 
 impl Fire {
@@ -133,12 +269,15 @@ impl Fire {
         let Some(ignited) = self.ignited else {
             return 0.0;
         };
+        if self.ceased {
+            return 0.0;
+        }
         let retire = self
             .retired
             .map_or(1.0, |at| 1.0 - secs(now, at) / RETIRE_FADE);
         retire.max(0.0)
             * smooth01(secs(now, ignited) / 0.12)
-            * (1.0 - smooth01((secs(now, self.last_gain) - 0.45) / 0.25))
+            * (1.0 - smooth01((secs(now, self.last_gain) - 0.3) / 0.2))
             * (1.0 - 0.55 * smooth01((secs(now, self.start) - self.dir_secs) / 0.9))
     }
 }
@@ -156,21 +295,42 @@ struct Particle {
     heat: f32,
 }
 
+/// A recalled push's snuff mark at its head.
+#[derive(Clone, Copy)]
+struct Cease {
+    kind: f32,
+    world: [f32; 2],
+    angle: f32,
+    start: Instant,
+    seed: f32,
+}
+
+fn plume(kind: f32) -> bool {
+    kind == BLAST_KIND_ATTACK_SMOKE || kind == BLAST_KIND_FORAGE_DUST
+}
+
 #[derive(Default)]
 pub(super) struct AttackFx {
     fires: Vec<Fire>,
     strikes: VecDeque<Strike>,
+    ceases: VecDeque<Cease>,
     particles: VecDeque<Particle>,
     rng: u32,
     quality: Option<GraphicsQuality>,
     last_jet: Option<Instant>,
     shake: Option<(Instant, f32)>,
+    /// Defense walls in the way: particles born near one move at half speed.
+    walls: Vec<[f32; 2]>,
 }
 
 impl AttackFx {
     fn rand(&mut self) -> f32 {
         self.rng = self.rng.wrapping_add(1);
         hash(self.rng ^ 0xA77A_C4E5)
+    }
+
+    pub(super) fn set_walls(&mut self, walls: Vec<[f32; 2]>) {
+        self.walls = walls;
     }
 
     fn tier(&self) -> usize {
@@ -194,15 +354,12 @@ impl AttackFx {
         heat: f32,
     ) {
         let (a, b) = (self.rand(), self.rand());
-        let (delay, life) = if kind == BLAST_KIND_ATTACK_SMOKE {
-            (0.15 + 0.3 * a, 2.2 + 1.4 * b)
-        } else if kind == BLAST_KIND_ATTACK_EMBER {
-            (0.1 * a, 0.45 + 0.45 * b)
-        } else if kind == BLAST_KIND_ATTACK_FIRE {
-            (0.0, 0.4 + 0.35 * b)
-        } else {
-            (0.1 * a, 0.5 + 0.4 * b)
-        };
+        let (delay, life) = timing(kind, a, b);
+        let blocked = self
+            .walls
+            .iter()
+            .any(|w| (w[0] - world[0]).powi(2) + (w[1] - world[1]).powi(2) < 2.25);
+        let speed = if blocked { speed * 0.5 } else { speed };
         let angle = angle + (self.rand() - 0.5) * spread;
         let seed = self.rand();
         let cap = POOL[self.tier()];
@@ -222,14 +379,39 @@ impl AttackFx {
         });
     }
 
-    /// Continuous flamethrower stream from the burning front, paid from an absolute clock.
+    /// Cease-fire farewell: every particle kind of the theme blooms once from the front, in all
+    /// directions, a little hotter and longer-lived than the push itself.
+    fn farewell(&mut self, look: &Look, spots: &[[f32; 2]], now: Instant, angle: f32, heat: f32) {
+        let tier = self.tier();
+        let mut roles = vec![
+            (look.stream, [10, 18, 28][tier], look.stream_speed),
+            (look.lick, [8, 12, 18][tier], [0.0, 0.8]),
+            (look.spark, [6, 10, 16][tier], [1.0, 2.2]),
+        ];
+        if let Some(smoke) = look.smoke {
+            roles.insert(0, (smoke, [3, 5, 8][tier], [0.0, 0.0]));
+        }
+        for (kind, count, speed) in roles {
+            for i in 0..count {
+                let at = spots[i % spots.len()];
+                let v = speed[0] + speed[1] * self.rand();
+                self.emit(kind, at, now, angle, std::f32::consts::TAU, v, heat);
+                if let Some(q) = self.particles.back_mut() {
+                    q.life *= FAREWELL_LIFE;
+                }
+            }
+        }
+    }
+
+    /// Continuous stream from the live front, paid from an absolute clock.
     fn emit_streams(&mut self, now: Instant) {
         let rate = STREAM_RATE[self.tier()];
         for i in 0..self.fires.len() {
             let fire = self.fires[i];
+            let look = fire.theme.look();
             let strength = fire.intensity(now);
             let owed = secs(now, fire.emitted);
-            let per_sec = rate * strength * (0.7 + 0.5 * (fire.heat(now) - 1.0));
+            let per_sec = rate * look.stream_rate * strength * (0.7 + 0.5 * (fire.heat(now) - 1.0));
             // An idle fire or a suspended tab never pays a backlog.
             if owed > 0.25 || per_sec <= 0.0 {
                 self.fires[i].emitted = now;
@@ -244,7 +426,7 @@ impl AttackFx {
             let head = fire.head(now);
             let angle = fire.angle();
             let heat = fire.heat(now);
-            for _ in 0..count.min(16) {
+            for _ in 0..count.min(STREAM_FRAME_CAP[self.tier()]) {
                 let pick = self.rand();
                 let at = if fire.front_len > 0 && pick < 0.6 {
                     fire.front[(self.rand() * fire.front_len as f32) as usize % fire.front_len]
@@ -252,14 +434,17 @@ impl AttackFx {
                     let j = (self.rand() - 0.5) * 1.6;
                     [head[0] - fire.dir[1] * j, head[1] + fire.dir[0] * j]
                 };
-                let speed = 0.4 + 0.9 * self.rand();
-                self.emit(BLAST_KIND_ATTACK_FIRE, at, now, angle, 0.8, speed, heat);
+                let speed = look.stream_speed[0] + look.stream_speed[1] * self.rand();
+                self.emit(look.stream, at, now, angle, 0.8, speed, heat);
             }
         }
     }
 
     pub(super) fn active(&self) -> bool {
-        !self.fires.is_empty() || !self.strikes.is_empty() || !self.particles.is_empty()
+        !self.fires.is_empty()
+            || !self.strikes.is_empty()
+            || !self.particles.is_empty()
+            || !self.ceases.is_empty()
     }
 
     pub(super) fn shake(&self, now: Instant) -> [f32; 2] {
@@ -282,6 +467,7 @@ impl BlastScene {
         target: u16,
         tap: [f32; 2],
         from: Option<[f32; 2]>,
+        theme: AttackTheme,
         now: Instant,
     ) {
         let seed = self.alloc_seed();
@@ -290,6 +476,7 @@ impl BlastScene {
         let guess = from.and_then(|f| unit([tap[0] - f[0], tap[1] - f[1]]));
         let restrike;
         let angle;
+        let push_seed;
         if let Some(fire) = fx
             .fires
             .iter_mut()
@@ -300,6 +487,7 @@ impl BlastScene {
             fire.heat_at = now;
             fire.start = now;
             fire.tap = tap;
+            fire.theme = theme;
             fire.pending = Some(now);
             if fire.origin.is_none()
                 && let Some(dir) = guess
@@ -307,6 +495,7 @@ impl BlastScene {
                 fire.dir = dir;
             }
             angle = fire.angle();
+            push_seed = fire.seed;
         } else {
             if fx.fires.iter().filter(|f| f.retired.is_none()).count() >= MAX_FIRES
                 && let Some(oldest) = fx
@@ -320,6 +509,7 @@ impl BlastScene {
             let dir = guess.unwrap_or([1.0, 0.0]);
             fx.fires.push(Fire {
                 target,
+                theme,
                 tap,
                 start: now,
                 seed,
@@ -338,7 +528,9 @@ impl BlastScene {
                 heat_at: now,
                 dir_secs: directional_secs(0.1),
                 retired: None,
+                ceased: false,
             });
+            push_seed = seed;
             restrike = true;
             angle = dir[1].atan2(dir[0]);
         }
@@ -348,15 +540,18 @@ impl BlastScene {
         if fx.strikes.len() >= MAX_STRIKES {
             fx.strikes.pop_front();
         }
+        let look = theme.look();
         fx.strikes.push_back(Strike {
+            kind: look.strike,
+            from: push_seed,
             world: tap,
             angle,
             start: now,
             seed,
         });
         for _ in 0..[6, 10, 14][fx.tier()] {
-            let speed = 1.2 + 1.2 * fx.rand();
-            fx.emit(BLAST_KIND_ATTACK_EMBER, tap, now, angle, 1.8, speed, 0.8);
+            let speed = 0.9 + 1.7 * fx.rand();
+            fx.emit(look.spray, tap, now, angle, 1.8, speed, 0.8);
         }
     }
 
@@ -399,13 +594,14 @@ impl BlastScene {
         fire.emitted = now;
         fire.ignited.get_or_insert(now);
         let (seed, angle, heat) = (fire.seed, fire.angle(), fire.heat(now));
-        // Flamethrower burst: a fast cone of fireballs out of the border.
+        let look = fire.theme.look();
+        // A fast cone out of the border: the flamethrower's first breath, a spray of leaves.
         for _ in 0..[10, 18, 28][fx.tier()] {
-            let speed = 2.2 + 1.6 * fx.rand();
-            fx.emit(BLAST_KIND_ATTACK_FIRE, origin, now, angle, 0.7, speed, heat);
+            let speed = look.burst_speed[0] + look.burst_speed[1] * fx.rand();
+            fx.emit(look.burst, origin, now, angle, 0.7, speed, heat);
         }
-        if fx.last_jet.is_none_or(|at| secs(now, at) >= 0.6) {
-            fx.shake = Some((now, 1.3 + 0.6 * seed));
+        if look.shake > 0.0 && fx.last_jet.is_none_or(|at| secs(now, at) >= 0.6) {
+            fx.shake = Some((now, look.shake + 0.6 * seed));
         }
         fx.last_jet = Some(now);
     }
@@ -504,28 +700,77 @@ impl BlastScene {
             }
             let heat = fire.heat(now);
             let angle = fire.angle();
+            let look = fire.theme.look();
             let spread = secs(now, fire.start) > fire.dir_secs;
             let rate = |n: usize| if spread { n.div_ceil(2) } else { n };
             let licks = rate([5, 9, 14][tier] + 2 * usize::from(heat > 1.3));
             for &spot in leads.iter().chain(&samples).take(licks) {
-                fx.emit(BLAST_KIND_ATTACK_FLAME, spot, now, angle, 0.0, 0.0, heat);
+                let speed = 0.6 * fx.rand();
+                fx.emit(look.lick, spot, now, angle, 2.4, speed, heat);
             }
-            for &spot in samples.iter().take(rate([2, 3, 5][tier])) {
-                fx.emit(BLAST_KIND_ATTACK_SMOKE, spot, now, angle, 0.0, 0.0, heat);
+            if let Some(smoke) = look.smoke {
+                for &spot in samples.iter().take(rate([2, 3, 5][tier])) {
+                    fx.emit(smoke, spot, now, angle, 0.0, 0.0, heat);
+                }
             }
             if !spread {
                 for &spot in leads.iter().cycle().take([3, 5, 8][tier]) {
-                    let speed = 1.6 + 1.4 * fx.rand();
-                    fx.emit(BLAST_KIND_ATTACK_EMBER, spot, now, angle, 1.8, speed, heat);
+                    let speed = 1.2 + 2.0 * fx.rand();
+                    fx.emit(look.spark, spot, now, angle, 1.8, speed, heat);
                 }
             }
+        }
+    }
+
+    /// The player recalled the troops sent at `target`: the push stops feeding at once and
+    /// signs off with a farewell bloom of all its particle kinds and a snuff mark at the head.
+    pub(crate) fn cease_attack(&mut self, target: u16, now: Instant) {
+        let fx = &mut self.attack;
+        let Some(fire) = fx
+            .fires
+            .iter_mut()
+            .filter(|f| f.target == target && !f.ceased && f.retired.is_none())
+            .max_by_key(|f| f.start)
+        else {
+            return;
+        };
+        fire.ceased = true;
+        fire.retired = Some(now);
+        fire.pending = None;
+        let look = fire.theme.look();
+        let from = fire.seed;
+        let head = if fire.ignited.is_some() {
+            fire.head(now)
+        } else {
+            fire.tap
+        };
+        let mut spots = vec![head];
+        spots.extend_from_slice(&fire.front[..fire.front_len]);
+        let (angle, heat) = (fire.angle(), fire.heat(now) + 0.3);
+        let shake = look.shake * 0.6;
+        let kind = look.snuff;
+        fx.strikes.retain(|s| s.from != from);
+        if fx.ceases.len() >= MAX_CEASES {
+            fx.ceases.pop_front();
+        }
+        let seed = fx.rand();
+        fx.ceases.push_back(Cease {
+            kind,
+            world: head,
+            angle,
+            start: now,
+            seed,
+        });
+        fx.farewell(look, &spots, now, angle, heat);
+        if shake > 0.0 {
+            fx.shake = Some((now, shake));
         }
     }
 
     /// `[start_ago, end_ago, seed + 1, heat]` in 64 Hz ticks for map.wgsl's burn.
     pub(crate) fn attack_map(&self, now: Instant) -> [f32; 4] {
         let mut window: Option<(Instant, Instant, f32, f32)> = None;
-        for fire in &self.attack.fires {
+        for fire in self.attack.fires.iter().filter(|f| f.theme.look().burns) {
             let Some(start) = fire.ignited else {
                 continue;
             };
@@ -572,6 +817,7 @@ impl AttackFx {
             STRIKE_LIFE
         };
         self.strikes.retain(|s| secs(now, s.start) < strike_life);
+        self.ceases.retain(|c| secs(now, c.start) < SNUFF_LIFE);
         if p.reduced_motion {
             self.particles.clear();
         } else {
@@ -613,7 +859,7 @@ impl AttackFx {
             for fire in &self.fires {
                 let alpha = fire.intensity(now);
                 let head = fire.head(now);
-                if alpha > 0.01 && visible(head, r * 1.8) {
+                if fire.theme.look().glow && alpha > 0.01 && visible(head, r * 1.8) {
                     let age = fire.ignited.map_or(0.0, |at| secs(now, at));
                     let mut glow = inst(
                         BLAST_KIND_ATTACK_GLOW,
@@ -630,10 +876,10 @@ impl AttackFx {
                 }
             }
         }
-        // Smoke first so the fire stays on top of it in the aerial batch.
+        // Plumes first so the bright particles stay on top of them in the aerial batch.
         for smoke in [true, false] {
             for q in &self.particles {
-                if (q.kind == BLAST_KIND_ATTACK_SMOKE) != smoke {
+                if plume(q.kind) != smoke {
                     continue;
                 }
                 let age = secs(now, q.born) - q.delay;
@@ -652,7 +898,7 @@ impl AttackFx {
             if visible(s.world, r) {
                 let reduced = if p.reduced_motion { -1.0 } else { 1.0 };
                 let mut strike = inst(
-                    BLAST_KIND_ATTACK_STRIKE,
+                    s.kind,
                     s.world,
                     age,
                     strike_life,
@@ -663,6 +909,17 @@ impl AttackFx {
                 );
                 strike.bound_radius = r * 0.55;
                 push(true, strike);
+            }
+        }
+        for c in &self.ceases {
+            let age = secs(now, c.start);
+            let reduced = if p.reduced_motion { -1.0 } else { 1.0 };
+            if visible(c.world, r) {
+                let mut snuff = inst(
+                    c.kind, c.world, age, SNUFF_LIFE, 1.0, c.angle, reduced, c.seed,
+                );
+                snuff.bound_radius = r * 0.8;
+                push(true, snuff);
             }
         }
     }

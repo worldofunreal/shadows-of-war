@@ -39,8 +39,9 @@ function addVelvetPulse(
 }
 
 /**
- * Redesigned `AttackOrder` (#1) — ZERO marimba, ZERO tarola/snare, ZERO noise hiss.
- * Warm, deep, resonant mini-`Umbral` harmonic pulses differentiated by register and weight.
+ * Redesigned `AttackOrder` (#1) — ZERO marimba, ZERO tarola/snare, ZERO noise hiss, except
+ * Wilderness, whose forest foley (brush, footfall, twig) the owner approved with filtered noise.
+ * Rivals keep warm, deep, resonant mini-`Umbral` harmonic pulses differentiated by register and weight.
  */
 export function renderAttackOrderPcm(
     kindRaw: number,
@@ -62,10 +63,28 @@ export function renderAttackOrderPcm(
     const weight = 0.74 + 0.3 * intensity;
 
     if (kind === CombatAudioSubtype.Wilderness) {
-        // Soft warm mid-low pulse (cello/glass warmth, calm and clean).
-        const root = 146.83 * slotShift * lift; // D3
-        addVelvetPulse(left, right, length, root, 9.8, 0.78 * weight, pan, 0.65, 0, 0.012);
-        if (accent) addVelvetPulse(left, right, length, root * 1.498, 7.6, 0.34 * weight, -pan, 0.5, 0.045, 0.016);
+        // Forest foley, the Forage school (docs/attack-themes.md): filtered noise is approved here.
+        // Brush rustle grains, a footfall on dirt and a twig snap, over a faint D3 so combos still climb.
+        const seed = (slot * 7919 + step * 104729 + 1) | 1;
+        const jitter = (n: number) => {
+            let h = Math.imul(seed ^ Math.imul(n + 1, 0x9e3779b9), 0x85ebca6b);
+            h ^= h >>> 13;
+            h = Math.imul(h, 0xc2b2ae35);
+            return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+        };
+        const grains = accent ? 3 : 2;
+        for (let g = 0; g < grains; g++) {
+            const from = (2400 + 1800 * jitter(g)) * lift;
+            const side = g % 2 === 0 ? pan : -pan;
+            addNoiseSweep(left, right, length, from, from * (1.5 + 0.6 * jitter(g + 7)), 1.1, 0.06 + 0.06 * jitter(g + 3),
+                0.5 * weight, side * 2, -side * 1.5, seed + g * 977, 0.035 * g + 0.02 * jitter(g + 5), 0.3);
+        }
+        addNoise(left, right, length, 170 * slotShift, 140, 38, 0.55 * weight, 0, seed ^ 0x5bd1, 0, 0.004);
+        addPartial(left, right, length, 88 * slotShift, 30, 0.3 * weight, 0, 0, 0.003);
+        const snap = 0.05 + 0.08 * jitter(11);
+        addNoise(left, right, length, (2600 + 1400 * jitter(13)) * lift, 1600, 320, 0.4 * weight, -pan * 3, seed ^ 0x2c9f, snap, 0.0005);
+        addPartial(left, right, length, (1500 + 700 * jitter(17)) * lift, 140, 0.12 * weight, -pan * 3, snap, 0.0005);
+        addVelvetPulse(left, right, length, 146.83 * slotShift * lift, 9.8, 0.18 * weight, pan, 0.4, 0, 0.012);
     } else if (kind === CombatAudioSubtype.Tribe) {
         // Deeper earthy A2 pulse with warm body.
         const root = 110.0 * slotShift * lift; // A2
@@ -326,4 +345,99 @@ export function playStreakStinger(v: VoiceRenderCtx, kind: number, tier: number)
     const masked = kind & 15;
     const gain = masked === StreakStingerSubtype.TerritoryAdvance ? 0.52 : 0.86;
     playStreak(v, `${masked}:${clamp(Math.round(tier), 1, 8)}`, gain);
+}
+
+/**
+ * `Defense` (#70): a post in the sound school of its Era (docs/defense-vfx.md).
+ * `moment` 0 raise, 1 volley, 2 breach; `variant` 0–3 reseeds the grains.
+ */
+export function renderDefensePcm(eraRaw: number, momentRaw: number, variantRaw: number): StereoPcm {
+    const era = clamp(Math.round(eraRaw), 0, 7);
+    const moment = clamp(Math.round(momentRaw), 0, 2);
+    const variant = clamp(Math.round(variantRaw), 0, 3);
+    const { left, right, length } = createStereo(moment === 1 ? 0.42 : 0.6);
+    const seed = (era * 7919 + moment * 104729 + variant * 15485863 + 1) | 1;
+    const j = (n: number) => {
+        let h = Math.imul(seed ^ Math.imul(n + 1, 0x9e3779b9), 0x85ebca6b);
+        h ^= h >>> 13;
+        h = Math.imul(h, 0xc2b2ae35);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    const pan = (j(0) - 0.5) * 0.4;
+    const heavy = moment === 2 ? 1.35 : 1;
+
+    switch (era) {
+        case 0: // Wood: sling whirr, then knocks of stone on stakes.
+            addNoiseSweep(left, right, length, 380, 1300, 1.4, 0.14, 0.32, -pan, pan, seed, 0, 0.5);
+            for (let k = 0; k < 2; k++) {
+                const at = 0.12 + 0.06 * k + 0.02 * j(k + 1);
+                addPartial(left, right, length, (170 + 60 * j(k + 3)) * heavy, 38, 0.5, pan, at, 0.002);
+                addNoise(left, right, length, 900, 700, 120, 0.3, pan, seed + k, at, 0.001);
+            }
+            break;
+        case 1: // Bronze: bowstrings and a shield ring.
+            for (let k = 0; k < 3; k++) {
+                addNoiseSweep(left, right, length, 2600, 1500, 3, 0.07, 0.18, pan, -pan, seed + k * 31, 0.025 * k, 0.15);
+            }
+            addCobre(left, right, length, 0.75 + 0.1 * j(4), 1.2 * heavy, 0.55, pan, 0.16, 0.25, 0.7);
+            break;
+        case 2: // Stone: crossbow twang and a dry stone thud.
+            addPartial(left, right, length, 196 * (1 + 0.04 * j(5)), 22, 0.32, pan, 0, 0.001);
+            addPartial(left, right, length, 392 * (1 + 0.04 * j(5)), 30, 0.14, pan, 0, 0.001);
+            addSubDrop(left, right, length, 120 * heavy, 60, 14, 11, 0.4, 1.5, 0.12, 0.1, pan);
+            addNoise(left, right, length, 600, 500, 60, 0.28, pan, seed, 0.1, 0.002);
+            break;
+        case 3: // Powder: a cannon report and its rolling tail.
+            addSubDrop(left, right, length, 110 * heavy, 42, 16, 6, 0.7, 1.5, 0.18, 0, pan);
+            addNoise(left, right, length, 320, 380, 18, 0.45, pan, seed, 0, 0.003);
+            addNoise(left, right, length, 1400, 1200, 70, 0.18, pan, seed + 9, 0.004, 0.001);
+            break;
+        case 4: // Machine gun: a burst of five rattles over trench mud.
+            for (let k = 0; k < 5; k++) {
+                const at = 0.045 * k + 0.008 * j(k + 2);
+                addNoise(left, right, length, 1300 + 400 * j(k + 6), 900, 150, 0.36, pan, seed + k * 17, at, 0.0008);
+                addPartial(left, right, length, 140, 60, 0.18, pan, at, 0.001);
+            }
+            break;
+        case 5: // Flak: two airy thumps under a low siren.
+            addPartial(left, right, length, 233 + 12 * j(7), 3.2, 0.12, -pan, 0, 0.06);
+            for (let k = 0; k < 2; k++) {
+                addSubDrop(left, right, length, 150 * heavy, 70, 20, 10, 0.42, 1.5, 0.12, 0.06 + 0.13 * k, pan);
+                addNoise(left, right, length, 700, 600, 45, 0.24, pan, seed + k, 0.06 + 0.13 * k, 0.002);
+            }
+            break;
+        case 6: // Modern: radar chirps, then a tight interceptor burst.
+            addPartial(left, right, length, 1760, 40, 0.16, pan, 0, 0.002);
+            addPartial(left, right, length, 2350, 40, 0.13, pan, 0.06, 0.002);
+            for (let k = 0; k < 3; k++) {
+                addNoise(left, right, length, 2200, 1400, 220, 0.26, pan, seed + k * 5, 0.12 + 0.03 * k, 0.0006);
+            }
+            addSubDrop(left, right, length, 130 * heavy, 80, 22, 14, 0.3, 1.5, 0.1, 0.13, pan);
+            break;
+        default: // Energy: a rising charge and a shimmering hit on the field.
+            addNoiseSweep(left, right, length, 300, 3400, 6, 0.18, 0.26, -pan, pan, seed, 0, 0.7);
+            addPartial(left, right, length, 880 * heavy, 7, 0.22, pan, 0.14, 0.004);
+            addPartial(left, right, length, 880 * 1.498, 9, 0.12, -pan, 0.15, 0.004);
+            addPartial(left, right, length, 880 * 2.01, 12, 0.08, pan, 0.16, 0.004);
+            break;
+    }
+    if (moment === 0) {
+        // Raise: the school's gesture lands on a calm rising fifth so a new wall reads as good news.
+        addVelvetPulse(left, right, length, 146.83, 6.5, 0.5, pan, 0.9, 0.05, 0.02);
+        addVelvetPulse(left, right, length, 220.0, 6.0, 0.4, -pan, 0.9, 0.14, 0.02);
+    } else if (moment === 2) {
+        // Breach: debris and a falling body under the school's hit.
+        addNoise(left, right, length, 500, 650, 22, 0.3, pan, seed ^ 0x77, 0.02, 0.003);
+        addSubDrop(left, right, length, 95, 45, 12, 5.5, 0.45, 1.5, 0.1, 0.02, pan);
+    }
+    return finalizePcm(left, right, moment === 1 ? 0.56 : 0.68, 0.06);
+}
+
+const playDefenseVoice = createPcmPlayer((k) => {
+    const [a, b, c] = k.split(":").map(Number);
+    return renderDefensePcm(a, b, c);
+});
+
+export function playDefense(v: VoiceRenderCtx, era: number, moment: number, variant: number): void {
+    playDefenseVoice(v, `${era & 7}:${moment & 3}:${variant & 3}`, moment === 1 ? 0.7 : 0.86);
 }

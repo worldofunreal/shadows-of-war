@@ -1082,7 +1082,11 @@ impl SowApp {
                             time: self.time.start_time.elapsed().as_secs_f32() % 1000.0,
                             screen_size: [self.input.screen_w, self.input.screen_h],
                             board_y_scale: 1.0,
-                            _pad: 0.0,
+                            detail: if quality == crate::ui::settings::GraphicsQuality::Low {
+                                0.0
+                            } else {
+                                1.0
+                            },
                         };
                         let reduced = self.ui.app.settings_state.reduced_motion;
                         let selected = self.ui.app.hud_state.selected_nuke_kind;

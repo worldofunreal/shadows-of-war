@@ -127,6 +127,9 @@ export const AudioCue = {
 
     // ── Era Policy Perks (69, TS-only) ─────────────────────────────────
     UiEraPerk: 69,
+
+    // ── Defense posts by Era (70, shared with Rust) ────────────────────
+    Defense: 70,
 } as const;
 
 export type AudioCueId = (typeof AudioCue)[keyof typeof AudioCue];

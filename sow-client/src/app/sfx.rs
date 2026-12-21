@@ -20,6 +20,7 @@ use crate::app::audio::{
 
 const DEPLOY_GAP: Duration = Duration::from_millis(160);
 const ATTACK_ORDER_GAP: Duration = Duration::from_millis(130);
+const DEFENSE_GAP: Duration = Duration::from_millis(280);
 const ATTACK_STALLED_GAP: Duration = Duration::from_millis(550);
 const CASCADE_GAP: Duration = Duration::from_millis(95);
 const LAND_EXPAND_GAP: Duration = Duration::from_millis(1400);
@@ -85,6 +86,7 @@ pub(crate) struct SfxDirector {
     seed_seq: u32,
     last_deploy: Option<Instant>,
     last_attack_order: Option<Instant>,
+    last_defense: Option<Instant>,
     last_attack_stalled: Option<Instant>,
     last_cascade: Option<Instant>,
     last_kill_streak: Option<Instant>,
@@ -128,6 +130,7 @@ impl Default for SfxDirector {
             seed_seq: 0x534f_5701,
             last_deploy: None,
             last_attack_order: None,
+            last_defense: None,
             last_attack_stalled: None,
             last_cascade: None,
             last_kill_streak: None,
@@ -294,6 +297,22 @@ impl SfxDirector {
             commitment.clamp(0.01, 1.0),
             None,
         );
+    }
+
+    /// A defense post in its Era's sound school: `moment` 0 raise, 1 volley, 2 breach.
+    pub(crate) fn play_defense(
+        &mut self,
+        now: Instant,
+        era: u8,
+        moment: u8,
+        spatial: SpatialSoundParams,
+    ) {
+        if !self.playing_allowed() || !Self::open_gap(&mut self.last_defense, now, DEFENSE_GAP) {
+            return;
+        }
+        let variant = ((self.seed_seq >> 5) & 0x03) as u8;
+        let subtype = (era & 0x07) | ((moment & 0x03) << 3) | (variant << 5);
+        self.push_spatial(AudioCue::Defense, subtype, spatial, 0.8, None);
     }
 
     pub(crate) fn play_attack_stalled(

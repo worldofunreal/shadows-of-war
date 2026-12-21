@@ -315,6 +315,9 @@ impl SowApp {
                     })
                 {
                     self.ui.combat_streaks.reset_advance_for(target_owner);
+                    self.ui
+                        .blast_scene
+                        .cease_attack(target_owner, web_time::Instant::now());
                 }
                 self.sfx.play_attack_cancelled();
             }
@@ -449,9 +452,23 @@ impl SowApp {
                             .find(|p| p.id == my_id && (p.centroid_x != 0.0 || p.centroid_y != 0.0))
                             .map(|p| [p.centroid_x, p.centroid_y])
                     });
-                    self.ui
-                        .blast_scene
-                        .spawn_attack(attack.target_owner, [wx, wy], from, now);
+                    let era = self
+                        .sim
+                        .engine
+                        .as_ref()
+                        .and_then(|engine| engine.eras.player(my_id))
+                        .map_or(sow_core::era::Era::Ancient, |cards| cards.era());
+                    let theme = crate::render::world::blasts::AttackTheme::pick(
+                        attack.target_owner,
+                        era,
+                    );
+                    self.ui.blast_scene.spawn_attack(
+                        attack.target_owner,
+                        [wx, wy],
+                        from,
+                        theme,
+                        now,
+                    );
                 }
                 if attack.target_owner != 0 {
                     let flash = crate::app::BorderFlashInstance {

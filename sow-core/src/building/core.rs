@@ -745,6 +745,17 @@ pub struct DefenseInfluence {
     pub attacker_loss_multiplier: f64,
 }
 
+/// The defense post that covers a tile most, for presentation (`docs/defense-vfx.md`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DefensePost {
+    pub x: u32,
+    pub y: u32,
+    pub active_level: u8,
+    pub range: i32,
+    /// 1 inside three quarters of the range, falling to 0 at its edge.
+    pub coverage: f64,
+}
+
 impl DefenseInfluence {
     pub(crate) const NONE: Self = Self {
         capture_multiplier: 1.0,
@@ -898,6 +909,19 @@ impl DefenseGrid {
         }
     }
 
+    /// Full inside three quarters of the range, linear to 0 at its edge; `None` outside.
+    #[inline]
+    fn tower_coverage(tower: &DefenseTower, tile_x: u32, tile_y: u32) -> Option<f64> {
+        let distance = hex_distance(tile_x as i32, tile_y as i32, tower.x as i32, tower.y as i32);
+        (tower.range > 0 && distance <= tower.range).then(|| {
+            if distance * 4 <= tower.range * 3 {
+                1.0
+            } else {
+                (4 * (tower.range - distance)) as f64 / tower.range as f64
+            }
+        })
+    }
+
     #[inline]
     fn add_weighted_coverage<const NEED_CAPTURE_FALLOFF: bool>(
         tower: &DefenseTower,
@@ -906,13 +930,7 @@ impl DefenseGrid {
         weighted_levels: &mut f64,
         strongest_coverage: &mut f64,
     ) {
-        let distance = hex_distance(tile_x as i32, tile_y as i32, tower.x as i32, tower.y as i32);
-        if tower.range > 0 && distance <= tower.range {
-            let coverage = if distance * 4 <= tower.range * 3 {
-                1.0
-            } else {
-                (4 * (tower.range - distance)) as f64 / tower.range as f64
-            };
+        if let Some(coverage) = Self::tower_coverage(tower, tile_x, tile_y) {
             *weighted_levels += coverage * tower.defense_weight;
             if NEED_CAPTURE_FALLOFF {
                 *strongest_coverage = strongest_coverage.max(coverage * tower.capture_weight);
@@ -989,6 +1007,53 @@ impl DefenseGrid {
         }
 
         (weighted_levels, strongest_coverage)
+    }
+
+    /// `target_owner`'s post that covers the tile most (coverage × defense weight). Read-only,
+    /// for presentation; combat uses [`Self::influence`].
+    pub fn strongest_post(
+        &self,
+        tile_x: u32,
+        tile_y: u32,
+        target_owner: u16,
+    ) -> Option<DefensePost> {
+        if target_owner == 0 || self.cell_size == 0 || self.grid_w == 0 {
+            return None;
+        }
+        let reach = self
+            .owner_max_range
+            .get(usize::from(target_owner))
+            .copied()
+            .unwrap_or(MAX_TOWER_REACH);
+        let cx_min = tile_x.saturating_sub(reach) / self.cell_size;
+        let cx_max = ((tile_x + reach) / self.cell_size).min(self.grid_w - 1);
+        let cy_min = tile_y.saturating_sub(reach) / self.cell_size;
+        let cy_max = ((tile_y + reach) / self.cell_size).min(self.grid_h - 1);
+        let mut best: Option<(f64, DefensePost)> = None;
+        for cy in cy_min..=cy_max {
+            for cx in cx_min..=cx_max {
+                let cell = &self.cells[(cy * self.grid_w + cx) as usize];
+                for tower in cell.iter().filter(|t| t.owner_id == target_owner) {
+                    let Some(coverage) = Self::tower_coverage(tower, tile_x, tile_y) else {
+                        continue;
+                    };
+                    let score = coverage * tower.defense_weight;
+                    if best.is_none_or(|(b, _)| score > b) {
+                        best = Some((
+                            score,
+                            DefensePost {
+                                x: tower.x,
+                                y: tower.y,
+                                active_level: tower.active_level,
+                                range: tower.range,
+                                coverage,
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        best.map(|(_, post)| post)
     }
 
     /// Calculate only the defense contribution needed to order a frontier tile.

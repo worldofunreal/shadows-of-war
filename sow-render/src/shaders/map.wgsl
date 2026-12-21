@@ -196,7 +196,7 @@ fn attack_burn_age(cell: vec2<i32>) -> f32 {
     }
     let age = f32(now - start);
     let w = globals.attack_burn;
-    if age > w.x || age < w.y || age >= 192.0 {
+    if age > w.x || age < w.y || age >= 128.0 {
         return -1.0;
     }
     return age / 64.0;
@@ -1699,10 +1699,10 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             let seed = globals.attack_burn.z;
             let n = terrain_band(in.world + vec2<f32>(seed * 13.0, globals.time * 0.35), 1.6, 0.0) + 0.5;
             let n2 = terrain_band(in.world + vec2<f32>(-seed * 7.0, 3.0), 3.4, 0.0) + 0.5;
-            let soot = smoothstep(0.08, 0.4, a) * (1.0 - smoothstep(1.6, 3.0, a)) * (0.55 + 0.45 * n);
+            let soot = smoothstep(0.06, 0.3, a) * (1.0 - smoothstep(1.0, 2.0, a)) * (0.55 + 0.45 * n);
             base_color = base_color * (1.0 - min(0.45 * heat, 0.6) * soot);
-            let ember = (1.0 - smoothstep(0.05, 0.45, a)) * (0.7 + 0.3 * n);
-            let crack = (1.0 - smoothstep(0.0, 0.07, abs(n2 - 0.5))) * smoothstep(0.1, 0.25, a) * (1.0 - smoothstep(0.3, 1.6, a));
+            let ember = (1.0 - smoothstep(0.04, 0.32, a)) * (0.7 + 0.3 * n);
+            let crack = (1.0 - smoothstep(0.0, 0.07, abs(n2 - 0.5))) * smoothstep(0.08, 0.2, a) * (1.0 - smoothstep(0.25, 1.1, a));
             base_color = mix(base_color, vec3<f32>(1.0, 0.42, 0.08), clamp(0.55 * ember * heat + 0.7 * crack, 0.0, 0.8));
         }
         let detail_amount = globals.shader_params[__MAP_RELIEF_SURFACE_DETAIL__].x;

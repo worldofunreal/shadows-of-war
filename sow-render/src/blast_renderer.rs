@@ -21,13 +21,28 @@ pub const BLAST_KIND_DEPLOY_BEAM: f32 = 12.0;
 pub const BLAST_KIND_DEPLOY_FIGURE: f32 = 13.0;
 pub const BLAST_KIND_DEPLOY_SHADOW: f32 = 14.0;
 pub const BLAST_KIND_DEPLOY_ROCK: f32 = 15.0;
-// Attack tap fire, see docs/attack-vfx.md.
+// Attack tap themes, see docs/attack-vfx.md and docs/attack-themes.md. Fire (Ancient):
 pub const BLAST_KIND_ATTACK_STRIKE: f32 = 16.0;
 pub const BLAST_KIND_ATTACK_FIRE: f32 = 17.0;
 pub const BLAST_KIND_ATTACK_FLAME: f32 = 18.0;
 pub const BLAST_KIND_ATTACK_EMBER: f32 = 19.0;
 pub const BLAST_KIND_ATTACK_SMOKE: f32 = 20.0;
 pub const BLAST_KIND_ATTACK_GLOW: f32 = 21.0;
+// Forage (wilderness):
+pub const BLAST_KIND_FORAGE_RUSTLE: f32 = 22.0;
+pub const BLAST_KIND_FORAGE_LEAF: f32 = 23.0;
+pub const BLAST_KIND_FORAGE_DUST: f32 = 24.0;
+pub const BLAST_KIND_FORAGE_TWIG: f32 = 25.0;
+// Cease fire on a recall: fire snuff, forage hush.
+pub const BLAST_KIND_ATTACK_SNUFF: f32 = 26.0;
+pub const BLAST_KIND_FORAGE_HUSH: f32 = 27.0;
+// Defense posts, by role; the Era rides in `outer_radius` (docs/defense-vfx.md).
+pub const BLAST_KIND_DEFENSE_MARK: f32 = 28.0;
+pub const BLAST_KIND_DEFENSE_WALL: f32 = 29.0;
+pub const BLAST_KIND_DEFENSE_SHOT: f32 = 30.0;
+pub const BLAST_KIND_DEFENSE_HIT: f32 = 31.0;
+pub const BLAST_KIND_DEFENSE_SHARD: f32 = 32.0;
+pub const BLAST_KIND_DEFENSE_WAVE: f32 = 33.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -37,7 +52,8 @@ pub struct BlastGlobals {
     pub time: f32,
     pub screen_size: [f32; 2],
     pub board_y_scale: f32,
-    pub _pad: f32,
+    /// 1 normally, 0 on Low graphics: the shader skips noise octaves and domain warp.
+    pub detail: f32,
 }
 
 /// One localized blast instance rendered as an inscribed octagon (6 triangles).

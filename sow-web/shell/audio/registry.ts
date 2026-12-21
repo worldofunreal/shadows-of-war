@@ -35,6 +35,7 @@ import {
     synthPlayerEliminated,
     synthStreakStinger,
     synthUnderAttack,
+    synthDefense,
 } from "./recipes/combat.ts";
 import {
     synthAllianceEnded,
@@ -714,6 +715,15 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         cooldownMs: 260,
         gain: 0.84,
         voiceWeight: 2,
+    },
+    [AudioCue.Defense]: {
+        synth: synthDefense,
+        category: "combat",
+        priority: "normal",
+        spatial: true,
+        cooldownMs: 260,
+        gain: 0.74,
+        voiceWeight: 1,
     },
     [AudioCue.UiEraPerk]: {
         synth: synthUiEraPerk,

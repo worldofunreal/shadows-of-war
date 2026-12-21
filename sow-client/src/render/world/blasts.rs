@@ -1,5 +1,8 @@
 mod attack;
+mod defense;
 mod deploy;
+
+pub(crate) use attack::AttackTheme;
 
 use sow_core::bitset::DenseBitSet;
 use sow_core::game::{BuildingKind, UnitType};
@@ -336,6 +339,7 @@ impl BlastPackParams<'_> {
 #[derive(Default)]
 pub struct BlastScene {
     attack: attack::AttackFx,
+    defense: defense::DefenseFx,
     deploy: deploy::DeployFx,
     ground_blasts: Vec<ActiveBlast>,
     air_blasts: Vec<ActiveBlast>,
@@ -354,6 +358,7 @@ impl BlastScene {
 
     pub fn clear(&mut self) {
         self.attack = Default::default();
+        self.defense = Default::default();
         self.deploy = Default::default();
         self.ground_blasts.clear();
         self.air_blasts.clear();
@@ -368,6 +373,7 @@ impl BlastScene {
     pub fn has_active(&self) -> bool {
         self.deploy.active()
             || self.attack.active()
+            || self.defense.active()
             || !self.ground_blasts.is_empty()
             || !self.air_blasts.is_empty()
             || !self.dying_buildings.is_empty()
@@ -787,7 +793,8 @@ impl BlastScene {
         let Some(start) = self.shake.start_time else {
             let [dx, dy] = self.deploy.shake(now);
             let [ax, ay] = self.attack.shake(now);
-            return [dx + ax, dy + ay];
+            let [fx, fy] = self.defense.shake(now);
+            return [dx + ax + fx, dy + ay + fy];
         };
         let elapsed = now.saturating_duration_since(start).as_secs_f32();
         if elapsed >= CAMERA_SHAKE_DURATION_SECS {
@@ -822,6 +829,7 @@ impl BlastScene {
     ) {
         self.deploy.pack(params, &mut push);
         self.attack.pack(params, &mut push);
+        self.defense.pack(params, &mut push);
         self.advance_dying_buildings(params.now);
         self.advance_dying_ships(params.now);
 

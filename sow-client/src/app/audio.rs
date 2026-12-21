@@ -89,6 +89,10 @@ pub enum AudioCue {
 
     // ── Activity & Posture Streaks (68, matching TS `types.ts`) ────────
     StreakStinger = 68,
+
+    // ── Defense posts by Era (70, matching TS `types.ts`) ──────────────
+    /// Subtype: era (bits 0–2) | moment << 3 (0 raise, 1 volley, 2 breach) | variant << 5.
+    Defense = 70,
 }
 
 /// Streak stinger categories (matches `StreakStingerSubtype` in TS).

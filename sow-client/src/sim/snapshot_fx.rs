@@ -20,6 +20,23 @@ impl SowApp {
         self.ui
             .blast_scene
             .feed_attack_gains(&snap.dirty_tiles, my_id, self.sim.map_w, now);
+        if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts)
+            && let Some(engine) = self.sim.engine.as_ref()
+        {
+            self.ui.blast_scene.feed_defense(
+                engine,
+                &snap.attacks,
+                &snap.dirty_tiles,
+                my_id,
+                now,
+            );
+        }
+        // One defense sound per snapshot: raises queued last tick are heard here too.
+        if let Some(sound) = self.ui.blast_scene.take_defense_sound() {
+            let spatial = self.spatial_sound_params(sound.world[0], sound.world[1]);
+            self.sfx
+                .play_defense(now, sound.era, sound.kind as u8, spatial);
+        }
         let live_upgrades = my_id != 0
             && self.ui.app.phase == crate::ClientPhase::Playing
             && !self.ui.is_spectating
@@ -351,6 +368,11 @@ impl SowApp {
                     && b_old.under_construction == b_new.under_construction
                 {
                     continue;
+                }
+                if vfx_blasts && let Some(engine) = self.sim.engine.as_ref() {
+                    self.ui
+                        .blast_scene
+                        .raise_defense(engine, b_old, b_new, my_id, now);
                 }
                 if live_upgrades
                     && old_owner == my_id

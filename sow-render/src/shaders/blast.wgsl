@@ -10,7 +10,8 @@ struct BlastGlobals {
     time: f32,
     screen_size: vec2<f32>,
     board_y_scale: f32,
-    _pad: f32,
+    // 0 on Low graphics: procedural noise drops to one octave and no domain warp.
+    detail: f32,
 }
 
 // Per-instance attributes (instanced vertex buffer, divisor = 1).
@@ -81,7 +82,9 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
     var opacity = inst.lifetime_secs;
     if inst.kind > 15.5 {
         offset = attack_offset(local, inst);
-        if inst.kind > 16.5 && inst.kind < 20.5 {
+        // Particles carry speed in `lifetime_secs`, not opacity.
+        if (inst.kind > 16.5 && inst.kind < 20.5) || (inst.kind > 22.5 && inst.kind < 25.5)
+            || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5 {
             opacity = 1.0;
         }
     } else if inst.kind > 11.5 {
@@ -115,7 +118,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         }
     }
     // Upright in screen space, except the ground glow under the fire head.
-    let stretch = select(globals.board_y_scale, 1.0, inst.kind > 13.5 && inst.kind < 20.5);
+    let stretch = select(globals.board_y_scale, 1.0,
+        inst.kind > 13.5 && (inst.kind < 20.5 || inst.kind > 21.5) && abs(inst.kind - 33.0) > 0.5);
     let world = inst.world_pos + offset * inst.bound_radius * vec2<f32>(1.0, stretch);
 
     var out: VertexOutput;
@@ -1273,16 +1277,63 @@ fn shade_deploy(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rock, 1.0 - smoothstep(0.58, 0.75, edge));
 }
 
-// ── Attack tap fire (docs/attack-vfx.md) ───────────────────────────────────
-// Units of the instance radius (the fire's composition radius R), screen Y down.
+// ── Attack tap themes (docs/attack-vfx.md, docs/attack-themes.md) ─────────
+// Units of the instance radius (the push's composition radius R), screen Y down.
 // `inner_radius` = world push angle, `outer_radius` = heat, `expand_dur` = life,
-// and for particles (17–20) `lifetime_secs` = speed in R per second.
+// and for particles (17–20, 23–25) `lifetime_secs` = speed in R per second.
+// Fire (Ancient) 16–21, Forage (wilderness) 22–25. Cease fire: snuff 26, hush 27.
 
 fn attack_dir(angle: f32) -> vec2<f32> {
     return normalize(vec2<f32>(cos(angle), sin(angle) * globals.board_y_scale) + vec2<f32>(1e-5, 0.0));
 }
 
+// Ballistic arc for embers and twigs: `lift` is the apex height in R.
+fn fleck_path(d: vec2<f32>, speed: f32, age: f32, u: f32, lift: f32) -> vec2<f32> {
+    return d * speed * age * (1.0 - 0.4 * u) - vec2<f32>(0.0, 4.0 * lift * u * (1.0 - u));
+}
+
+fn leaf_flip(age: f32, seed: f32) -> f32 {
+    return cos(age * (4.0 + 4.0 * hash11(seed * 97.0)) + seed * 9.0);
+}
+
+fn forage_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    let d = attack_dir(inst.inner_radius);
+    let n = vec2<f32>(-d.y, d.x);
+    let age = max(inst.age_secs, 0.0);
+    let u = clamp(age / max(inst.expand_dur, 0.001), 0.0, 1.0);
+    let h = hash11(inst.seed * 97.0);
+    let speed = inst.lifetime_secs;
+    if inst.kind < 23.5 {
+        // Leaf: kicked up and out of the brush, drag kills the push, then it falls slowly,
+        // swaying and tumbling (the width flips as it turns over).
+        let along = speed * (1.0 - exp(-2.8 * age)) / 2.8;
+        let y = -(0.35 + 0.45 * h) * (1.0 - exp(-5.0 * age)) + 0.3 * age;
+        let sway = sin(age * 6.0 + inst.seed * 40.0) * 0.12 * smoothstep(0.0, 0.3, age);
+        let spin = inst.seed * 6.283 + age * (3.0 + 5.0 * h) * select(-1.0, 1.0, h > 0.5);
+        let flip = max(abs(leaf_flip(age, inst.seed)), 0.18);
+        let size = 0.055 + 0.06 * hash11(inst.seed * 31.0);
+        return d * along + n * sway + vec2<f32>(0.0, y) + rotate2(local * size * vec2<f32>(1.0, 0.55 * flip), spin);
+    }
+    if inst.kind < 24.5 {
+        // Dust: kicked along the push, hugging the ground, spreading wide and low.
+        let ease = 1.0 - (1.0 - u) * (1.0 - u);
+        let drift = d * speed * ease * 0.6 + n * (h - 0.5) * 0.4 * ease - vec2<f32>(0.0, 0.08 + 0.25 * ease);
+        return drift + local * (0.16 + 0.12 * h) * (0.6 + 1.6 * sqrt(u)) * vec2<f32>(1.3, 0.85);
+    }
+    // Twig: a short low arc, spinning end over end.
+    let spin = inst.seed * 6.283 + age * (10.0 + 10.0 * h);
+    let axis = vec2<f32>(cos(spin), sin(spin));
+    let q = local * vec2<f32>(0.05 + 0.03 * h, 0.012);
+    return fleck_path(d, speed, age, u, 0.15 + 0.3 * h) + axis * q.x + vec2<f32>(-axis.y, axis.x) * q.y;
+}
+
 fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind > 27.5 {
+        return defense_offset(local, inst);
+    }
+    if inst.kind > 22.5 && inst.kind < 25.5 {
+        return forage_offset(local, inst);
+    }
     if inst.kind < 16.5 || inst.kind > 20.5 {
         return local;
     }
@@ -1308,7 +1359,7 @@ fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
     if inst.kind < 19.5 {
         // Ember: ballistic arc, streak quad aligned with its velocity.
         let lift = 0.3 + 0.4 * hash11(inst.seed * 13.0);
-        let path = d * speed * age * (1.0 - 0.4 * u) - vec2<f32>(0.0, 4.0 * lift * u * (1.0 - u));
+        let path = fleck_path(d, speed, age, u, lift);
         let vel = d * speed * (1.0 - 0.8 * u) - vec2<f32>(0.0, 4.0 * lift * (1.0 - 2.0 * u) / life);
         let a = normalize(vel + vec2<f32>(1e-4, 0.0));
         let q = local * vec2<f32>(0.04 + 0.03 * length(vel), 0.022);
@@ -1328,8 +1379,19 @@ fn fire_ramp(h: f32) -> vec3<f32> {
 }
 
 fn fbm3(p: vec2<f32>) -> f32 {
+    if globals.detail < 0.5 {
+        return vnoise2(p) * 0.6 + 0.2;
+    }
     return vnoise2(p) * 0.5 + vnoise2(p * 2.03 + vec2<f32>(3.1, 7.7)) * 0.3
         + vnoise2(p * 4.07 + vec2<f32>(9.2, 1.3)) * 0.2;
+}
+
+// Domain warp from two noises at `q` and `q + o`, centred on 0. Skipped on Low.
+fn warp2(q: vec2<f32>, o: vec2<f32>) -> vec2<f32> {
+    if globals.detail < 0.5 {
+        return vec2<f32>(0.0);
+    }
+    return vec2<f32>(vnoise2(q), vnoise2(q + o)) - 0.5;
 }
 
 fn rotate2(p: vec2<f32>, a: f32) -> vec2<f32> {
@@ -1349,7 +1411,7 @@ struct BlastColor {
 fn fire_puff(p: vec2<f32>, age: f32, u: f32, seed: f32, heat: f32) -> BlastColor {
     let q = rotate2(p, seed * 6.283 + age * (hash11(seed * 7.0) - 0.5) * 4.0);
     let scroll = vec2<f32>(seed * 31.0, age * 3.2);
-    let warp = vec2<f32>(vnoise2(q * 2.1 + scroll), vnoise2(q * 2.1 + scroll + vec2<f32>(5.2, 1.3))) - 0.5;
+    let warp = warp2(q * 2.1 + scroll, vec2<f32>(5.2, 1.3));
     let n = fbm3(q * 3.3 + warp * 1.7 + vec2<f32>(seed * 11.0, age * 4.5));
     let density = (1.0 - smoothstep(0.15, 1.0, length(p + warp * 0.25))) * (0.35 + n);
     let thr = 0.16 + 0.12 * u + 0.7 * u * u;
@@ -1397,8 +1459,7 @@ fn attack_strike(p: vec2<f32>, t: f32, angle: f32, seed: f32, reduced: bool) -> 
 fn attack_smoke(p: vec2<f32>, age: f32, life: f32, seed: f32, heat: f32) -> BlastColor {
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
     let q = rotate2(p, (seed - 0.5) * 2.4 * u) * 1.4 + vec2<f32>(seed * 23.0, age * 0.45);
-    let warp = vec2<f32>(vnoise2(q * 1.3 + vec2<f32>(0.0, age * 0.2)),
-        vnoise2(q * 1.3 + vec2<f32>(4.1, 2.7 - age * 0.2))) - 0.5;
+    let warp = warp2(q * 1.3 + vec2<f32>(0.0, age * 0.2), vec2<f32>(4.1, 2.7 - age * 0.4));
     let n = fbm3(q * 1.8 + warp * 1.4);
     let density = (1.0 - smoothstep(0.2, 1.0, length(p + warp * 0.3))) * (0.4 + 0.9 * n);
     let thr = 0.12 + 0.55 * u;
@@ -1410,6 +1471,117 @@ fn attack_smoke(p: vec2<f32>, age: f32, life: f32, seed: f32, heat: f32) -> Blas
     return BlastColor(mix(soot, vec3<f32>(0.75, 0.28, 0.05), lit * 0.55), a, lit * 0.35);
 }
 
+// Brush parting at the tap: grass blades lean out of a soil hollow over a rolling dust ring.
+fn forage_rustle(p: vec2<f32>, t: f32, seed: f32, reduced: bool) -> BlastColor {
+    let r = length(p);
+    let fade = 1.0 - smoothstep(0.3, 0.62, t);
+    let dust_col = vec3<f32>(0.62, 0.52, 0.37);
+    if reduced {
+        let rim = 1.0 - smoothstep(0.03, 0.09, abs(r - 0.34));
+        return BlastColor(dust_col, rim * 0.7 * (1.0 - smoothstep(0.14, 0.42, t)), 0.0);
+    }
+    let ring_r = 0.12 + 0.6 * (1.0 - exp(-7.0 * t));
+    let n = fbm3(p * 4.0 + vec2<f32>(seed * 17.0, t * 2.0));
+    let ring = (1.0 - smoothstep(0.0, 0.12 + 0.1 * t, abs(r - ring_r))) * (0.4 + 0.8 * n)
+        * (1.0 - smoothstep(0.15, 0.6, t));
+    // Blades lean out in 100 ms, then half spring back.
+    let lean = smoothstep(0.0, 0.1, t) * (1.0 - 0.6 * smoothstep(0.1, 0.4, t));
+    let f = (atan2(p.y, p.x) + 3.141593) / 6.283185 * 13.0;
+    let bh = hash11(floor(f) + seed * 71.0);
+    let len = (0.32 + 0.4 * bh) * smoothstep(0.0, 0.06, t);
+    let taper = clamp(1.0 - r / max(len, 0.01), 0.0, 1.0);
+    let w = abs(fract(f) - 0.5) * 2.0;
+    let hole = 0.06 + 0.14 * lean;
+    let blade = step(0.3, bh) * (1.0 - smoothstep(0.32 * taper, 0.32 * taper + 0.1, w))
+        * step(hole, r) * step(r, len) * fade;
+    let blade_col = mix(vec3<f32>(0.11, 0.22, 0.06), vec3<f32>(0.46, 0.6, 0.18), 1.0 - taper + 0.3 * bh);
+    let soil = (1.0 - smoothstep(hole * 0.6, hole, r)) * lean * 0.6 * fade;
+    var rgb = dust_col;
+    rgb = mix(rgb, vec3<f32>(0.22, 0.15, 0.09), step(ring, soil));
+    rgb = mix(rgb, blade_col, blade);
+    return BlastColor(rgb, max(max(ring * 0.75, soil), blade), 0.0);
+}
+
+// A pointed blade along x with a midrib; its face darkens as it turns over.
+fn forage_leaf(p: vec2<f32>, age: f32, u: f32, seed: f32) -> BlastColor {
+    let half_w = 0.55 * (1.0 - p.x * p.x) * (1.0 + 0.25 * p.x);
+    let body = (1.0 - smoothstep(-0.08, 0.04, abs(p.y) - half_w)) * step(abs(p.x), 1.0);
+    let rib = 1.0 - smoothstep(0.0, 0.08, abs(p.y));
+    let green = mix(vec3<f32>(0.18, 0.36, 0.09), vec3<f32>(0.42, 0.56, 0.14), hash11(seed * 5.0));
+    let autumn = mix(vec3<f32>(0.78, 0.56, 0.12), vec3<f32>(0.5, 0.24, 0.08), hash11(seed * 9.0));
+    let side = leaf_flip(age, seed);
+    var rgb = mix(green, autumn, step(0.72, hash11(seed * 53.0)));
+    rgb *= select(0.7, 1.05, side > 0.0) * (0.75 + 0.25 * abs(side));
+    rgb = mix(rgb, rgb * 0.62, rib * 0.6);
+    return BlastColor(rgb, body * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.75, 1.0, u)), 0.0);
+}
+
+// Dirt-track dust: a low tan billow, lit from above, that thins as it spreads.
+fn forage_dust(p: vec2<f32>, age: f32, u: f32, seed: f32) -> BlastColor {
+    let q = rotate2(p, (seed - 0.5) * 1.6 * u) * 1.6 + vec2<f32>(seed * 19.0, age * 0.3);
+    let warp = warp2(q * 1.4, vec2<f32>(3.3, 8.1));
+    let n = fbm3(q * 2.2 + warp * 1.3);
+    let density = (1.0 - smoothstep(0.2, 1.0, length(p + warp * 0.3))) * (0.45 + 0.9 * n);
+    let thr = 0.15 + 0.6 * u;
+    let body = smoothstep(thr, thr + 0.3, density);
+    let shade = clamp(0.55 - p.y * 0.35 + (n - 0.5) * 0.5, 0.0, 1.0);
+    let rgb = mix(vec3<f32>(0.33, 0.26, 0.17), vec3<f32>(0.74, 0.64, 0.47), shade);
+    return BlastColor(rgb, body * 0.6 * smoothstep(0.0, 0.1, u) * (1.0 - smoothstep(0.5, 1.0, u)), 0.0);
+}
+
+// Snuffed fire: a hot ring collapses into the head, the last spark pops, then a gray "pfft"
+// and a thin wick wisp curling up.
+fn attack_snuff(p: vec2<f32>, t: f32, seed: f32, reduced: bool) -> BlastColor {
+    let r = length(p);
+    if reduced {
+        let rim = 1.0 - smoothstep(0.03, 0.09, abs(r - 0.3));
+        return BlastColor(vec3<f32>(0.5, 0.48, 0.46), rim * 0.7 * (1.0 - smoothstep(0.1, 0.4, t)), 0.0);
+    }
+    let ring_r = mix(0.85, 0.0, smoothstep(0.0, 0.09, t));
+    let ring = (1.0 - smoothstep(0.02, 0.07, abs(r - ring_r))) * (1.0 - smoothstep(0.07, 0.1, t));
+    let pop = exp(-60.0 * r * r) * smoothstep(0.07, 0.09, t) * (1.0 - smoothstep(0.09, 0.17, t));
+    let hot = max(ring, pop);
+    let st = max(t - 0.08, 0.0);
+    let su = clamp(st / 0.9, 0.0, 1.0);
+    var puff = attack_smoke((p - vec2<f32>(0.0, -0.5 * su)) * 2.2, st, 0.9, seed, 0.0);
+    puff.a *= step(0.08, t);
+    let top = -0.95 * smoothstep(0.08, 0.6, t);
+    let wx = 0.1 * sin(p.y * 9.0 + t * 4.0 + seed * 6.0) * -p.y;
+    let wisp = (1.0 - smoothstep(0.012, 0.035, abs(p.x - wx))) * step(top, p.y) * step(p.y, 0.02)
+        * smoothstep(top, top + 0.3, p.y) * (1.0 - smoothstep(0.5, 1.0, t)) * 0.7;
+    var rgb = mix(puff.rgb, vec3<f32>(0.55, 0.53, 0.5), wisp);
+    var a = max(puff.a, wisp);
+    rgb = mix(rgb, fire_ramp(0.75 + 0.25 * pop), hot);
+    a = max(a, hot);
+    return BlastColor(rgb, a, 0.85 * hot);
+}
+
+// Hushed brush: the dust ring rolls back into the head and a low puff settles.
+fn forage_hush(p: vec2<f32>, t: f32, seed: f32, reduced: bool) -> BlastColor {
+    let r = length(p);
+    let dust_col = vec3<f32>(0.62, 0.52, 0.37);
+    if reduced {
+        let rim = 1.0 - smoothstep(0.03, 0.09, abs(r - 0.3));
+        return BlastColor(dust_col, rim * 0.7 * (1.0 - smoothstep(0.1, 0.4, t)), 0.0);
+    }
+    let ring_r = mix(0.85, 0.08, smoothstep(0.0, 0.12, t));
+    let n = fbm3(p * 4.0 + vec2<f32>(seed * 17.0, t * 2.0));
+    let ring = (1.0 - smoothstep(0.0, 0.1, abs(r - ring_r))) * (0.5 + 0.7 * n) * (1.0 - smoothstep(0.1, 0.16, t));
+    let st = max(t - 0.1, 0.0);
+    var puff = forage_dust(p * 1.8, st, clamp(st / 0.9, 0.0, 1.0), seed);
+    puff.a *= step(0.1, t);
+    return BlastColor(mix(puff.rgb, dust_col, step(puff.a, ring)), max(ring * 0.8, puff.a), 0.0);
+}
+
+fn shade_forage(kind: f32, p: vec2<f32>, age: f32, u: f32, seed: f32, reduced: bool) -> BlastColor {
+    if kind < 22.5 { return forage_rustle(p, age, seed, reduced); }
+    if kind < 23.5 { return forage_leaf(p, age, u, seed); }
+    if kind < 24.5 { return forage_dust(p, age, u, seed); }
+    let core = 1.0 - smoothstep(0.55, 1.0, length(p));
+    let rgb = mix(vec3<f32>(0.24, 0.15, 0.07), vec3<f32>(0.5, 0.38, 0.2), hash11(seed * 3.0));
+    return BlastColor(rgb, core * smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.7, 1.0, u)), 0.0);
+}
+
 fn shade_attack(in: VertexOutput) -> BlastColor {
     let kind = in.params.z;
     let p = in.local_pos;
@@ -1418,6 +1590,10 @@ fn shade_attack(in: VertexOutput) -> BlastColor {
     let seed = in.params.w;
     let heat = in.radii_age.z;
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind > 27.5 { return shade_defense(in); }
+    if kind > 26.5 { return forage_hush(p, age, seed, heat < 0.0); }
+    if kind > 25.5 { return attack_snuff(p, age, seed, heat < 0.0); }
+    if kind > 21.5 { return shade_forage(kind, p, age, u, seed, heat < 0.0); }
     if kind < 16.5 { return attack_strike(p, age, in.radii_age.y, seed, heat < 0.0); }
     if kind < 18.5 { return fire_puff(p, age, u, seed, heat); }
     if kind < 19.5 {
@@ -1431,6 +1607,378 @@ fn shade_attack(in: VertexOutput) -> BlastColor {
     let r = length(p);
     let flick = 0.85 + 0.15 * vnoise1(age * 7.0 + seed * 10.0);
     return BlastColor(vec3<f32>(1.0, 0.45, 0.12), exp(-2.6 * r * r) * 0.55 * flick * (1.0 - smoothstep(0.8, 1.0, r)), 1.0);
+}
+
+// ── Defense posts (docs/defense-vfx.md) ──────────────────────────────────
+// Kinds by role: 28 mark, 29 wall, 30 shot, 31 hit, 32 shard, 33 wave.
+// `outer_radius` = era (0 Ancient … 7 Future) + 0.99 × strength. Walls stand upright on a
+// ground line at y = 0.45 of their quad and rise from it.
+
+fn def_era(code: f32) -> i32 {
+    return i32(clamp(floor(code), 0.0, 7.0));
+}
+
+fn def_strength(code: f32) -> f32 {
+    return clamp(fract(code) / 0.99, 0.0, 1.0);
+}
+
+fn def_base(e: i32) -> vec3<f32> {
+    var c = array<vec3<f32>, 8>(
+        vec3<f32>(0.40, 0.26, 0.13), vec3<f32>(0.72, 0.50, 0.22), vec3<f32>(0.52, 0.50, 0.47),
+        vec3<f32>(0.45, 0.36, 0.22), vec3<f32>(0.47, 0.43, 0.30), vec3<f32>(0.56, 0.56, 0.54),
+        vec3<f32>(0.32, 0.35, 0.38), vec3<f32>(0.25, 0.90, 1.00));
+    return c[e];
+}
+
+fn def_accent(e: i32) -> vec3<f32> {
+    var c = array<vec3<f32>, 8>(
+        vec3<f32>(1.0, 0.60, 0.15), vec3<f32>(1.0, 0.86, 0.52), vec3<f32>(0.86, 0.83, 0.76),
+        vec3<f32>(0.96, 0.93, 0.86), vec3<f32>(1.0, 0.85, 0.32), vec3<f32>(1.0, 0.78, 0.40),
+        vec3<f32>(1.0, 0.18, 0.12), vec3<f32>(0.85, 1.0, 1.0));
+    return c[e];
+}
+
+// How much of each Era's light adds instead of covering.
+fn def_glow(e: i32) -> f32 {
+    var g = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.6, 0.5, 0.8, 1.0);
+    return g[e];
+}
+
+// Lay an added light over a covering body.
+fn over_light(body: BlastColor, light_rgb: vec3<f32>, light: f32) -> BlastColor {
+    let a = max(body.a, light);
+    let w = clamp(light / max(a, 0.001), 0.0, 1.0);
+    return BlastColor(mix(body.rgb, light_rgb, w), a, mix(body.add, 1.0, w));
+}
+
+// Signed distance-like value to the nearest hexagon edge: 0 on the edge, ~0.5 at the centre.
+fn hex_edge(p: vec2<f32>) -> f32 {
+    let r = vec2<f32>(1.0, 1.7320508);
+    let h = r * 0.5;
+    let a = p - r * floor(p / r) - h;
+    let b = (p - h) - r * floor((p - h) / r) - h;
+    let g = select(b, a, dot(a, a) < dot(b, b));
+    let q = abs(g);
+    return 0.5 - max(dot(q, vec2<f32>(0.5, 0.8660254)), q.x);
+}
+
+// Ancient: sharpened stakes leaning toward the attacker, one torch per segment.
+fn wall_palisade(q: vec2<f32>, t: f32, seed: f32, d: vec2<f32>) -> BlastColor {
+    let base = 0.45;
+    let lean = (base - q.y) * 0.25 * d.x;
+    let cell = (q.x - lean + 1.0) * 2.0;
+    let id = floor(cell);
+    let h = 0.55 + 0.3 * hash11(id + seed * 37.0);
+    let top = base - h;
+    let cx = fract(cell) - 0.5;
+    let k = clamp((base - q.y) / h, 0.0, 1.0);
+    let half_w = 0.32 * (1.0 - smoothstep(0.72, 1.0, k));
+    let inside = (1.0 - smoothstep(half_w - 0.06, half_w + 0.02, abs(cx))) * step(top, q.y)
+        * step(q.y, base) * step(abs(q.x), 0.98);
+    let grain = 0.85 + 0.15 * sin(q.y * 40.0 + id * 3.0);
+    var rgb = vec3<f32>(0.40, 0.26, 0.13) * grain * (0.8 + 0.4 * (0.5 - cx));
+    rgb = mix(rgb, vec3<f32>(0.12, 0.07, 0.03), smoothstep(half_w - 0.12, half_w, abs(cx)));
+    let torch = floor(hash11(seed * 13.0) * 4.0);
+    let th = 0.55 + 0.3 * hash11(torch + seed * 37.0);
+    let tp = vec2<f32>((torch + 0.5) * 0.5 - 1.0 + th * 0.25 * d.x, base - th - 0.07);
+    let flick = 0.75 + 0.25 * vnoise1(t * 14.0 + seed * 40.0);
+    let tq = (q - tp) * vec2<f32>(1.0, 0.7);
+    let flame = exp(-110.0 * dot(tq, tq)) * flick;
+    return over_light(BlastColor(rgb, inside, 0.0), fire_ramp(0.6 + 0.4 * flame), flame);
+}
+
+// Classical: overlapping bronze shields with a red band, spears behind, a shine that sweeps.
+fn wall_shields(q: vec2<f32>, t: f32, f: f32, seed: f32) -> BlastColor {
+    let base = 0.45;
+    var rgb = vec3<f32>(0.0);
+    var a = 0.0;
+    for (var i = 0; i < 2; i++) {
+        let x = -0.3 + 0.6 * f32(i);
+        let spear = (1.0 - smoothstep(0.015, 0.035, abs(q.x - x))) * step(-0.62, q.y) * step(q.y, base - 0.3);
+        let tip = (1.0 - smoothstep(0.0, 0.02, abs(q.x - x) - (q.y + 0.72) * 0.45)) * step(-0.72, q.y) * step(q.y, -0.6);
+        let s = max(spear, tip);
+        rgb = mix(rgb, select(vec3<f32>(0.35, 0.25, 0.15), vec3<f32>(0.75, 0.75, 0.78), tip > spear), s);
+        a = max(a, s);
+    }
+    for (var i = 0; i < 3; i++) {
+        let c = vec2<f32>(-0.6 + 0.6 * f32(i), base - 0.3);
+        let r = length(q - c);
+        let disc = 1.0 - smoothstep(0.28, 0.31, r);
+        let rim = smoothstep(0.22, 0.27, r);
+        let boss = 1.0 - smoothstep(0.04, 0.07, r);
+        var col = mix(vec3<f32>(0.72, 0.50, 0.22), vec3<f32>(0.42, 0.28, 0.12), rim);
+        col = mix(col, vec3<f32>(0.62, 0.13, 0.08), (1.0 - smoothstep(0.035, 0.05, abs(q.y - c.y))) * (1.0 - rim) * 0.6);
+        col = mix(col, vec3<f32>(1.0, 0.9, 0.6), boss);
+        col *= 0.8 + 0.35 * clamp(0.5 - (q.y - c.y) * 1.5 - (q.x - c.x), 0.0, 1.0);
+        rgb = mix(rgb, col, disc);
+        a = max(a, disc);
+    }
+    let sweep = fract(t * 0.6 + seed) * 2.6 - 1.3;
+    let shine = exp(-60.0 * pow(q.x - q.y * 0.5 - sweep, 2.0)) * a * (0.3 + 0.7 * f);
+    return over_light(BlastColor(rgb, a, 0.0), vec3<f32>(1.0, 0.9, 0.65), shine * 0.8);
+}
+
+// Medieval: a stone wall with merlons and offset brick courses.
+fn wall_merlons(q: vec2<f32>, seed: f32) -> BlastColor {
+    let base = 0.45;
+    let body = step(base - 0.4, q.y) * step(q.y, base);
+    let merlon = step(base - 0.62, q.y) * step(q.y, base - 0.4) * step(fract((q.x + 1.0) * 1.75), 0.55);
+    let inside = max(body, merlon) * step(abs(q.x), 0.95);
+    let row = floor((base - q.y) / 0.1);
+    let offset = (row - 2.0 * floor(row * 0.5)) * 0.5;
+    let col = (q.x + 1.0) * 5.0 + offset;
+    let mortar = max(step(fract((base - q.y) / 0.1), 0.12), step(fract(col), 0.08));
+    let shade = 0.82 + 0.3 * hash21(vec2<f32>(floor(col), row) + seed * 17.0);
+    var rgb = vec3<f32>(0.52, 0.50, 0.47) * shade;
+    rgb = mix(rgb, vec3<f32>(0.22, 0.21, 0.2), mortar * 0.8);
+    rgb *= 0.85 + 0.25 * smoothstep(base, base - 0.6, q.y);
+    return BlastColor(rgb, inside, 0.0);
+}
+
+// Renaissance: a sloped earthwork salient topped with wicker gabions.
+fn wall_bastion(q: vec2<f32>, t: f32, seed: f32) -> BlastColor {
+    let base = 0.45;
+    let top = base - 0.42 + 0.22 * abs(q.x);
+    let earth = step(top, q.y) * step(q.y, base) * step(abs(q.x), 0.95);
+    var rgb = vec3<f32>(0.45, 0.36, 0.22) * (0.8 + 0.3 * vnoise2(q * 9.0 + seed * 20.0));
+    rgb = mix(rgb, vec3<f32>(0.32, 0.42, 0.16), (1.0 - smoothstep(0.0, 0.05, q.y - top)) * 0.8);
+    var a = earth;
+    for (var i = 0; i < 3; i++) {
+        let x = -0.45 + 0.45 * f32(i);
+        let c = vec2<f32>(x, base - 0.42 + 0.22 * abs(x) - 0.08);
+        let r = length((q - c) * vec2<f32>(1.0, 1.2));
+        let g = 1.0 - smoothstep(0.1, 0.125, r);
+        let weave = 0.75 + 0.25 * sin(q.y * 90.0 + sin(q.x * 60.0) * 2.0);
+        rgb = mix(rgb, vec3<f32>(0.52, 0.38, 0.19) * weave, g);
+        a = max(a, g);
+    }
+    return BlastColor(rgb, a, 0.0);
+}
+
+// Industrial: two courses of sandbags and a barbed-wire line that shivers under fire.
+fn wall_trench(q: vec2<f32>, t: f32, f: f32) -> BlastColor {
+    let base = 0.45;
+    var rgb = vec3<f32>(0.0);
+    var a = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let top_row = i >= 5;
+        let j = select(f32(i), f32(i - 5), top_row);
+        let c = select(vec2<f32>(-0.8 + 0.4 * j, base - 0.09), vec2<f32>(-0.6 + 0.4 * j, base - 0.27), top_row);
+        let e = (q - c) / vec2<f32>(0.21, 0.1);
+        let bag = 1.0 - smoothstep(0.85, 1.0, length(e));
+        let col = vec3<f32>(0.52, 0.47, 0.32) * (0.7 + 0.4 * clamp(0.5 - e.y * 0.5, 0.0, 1.0));
+        rgb = mix(rgb, col, bag);
+        a = max(a, bag);
+    }
+    let jit = 0.012 * sin(t * 40.0) * f;
+    for (var s = 0; s < 2; s++) {
+        let y0 = base - 0.6 - 0.1 * f32(s);
+        let zig = y0 + 0.04 * (abs(fract(q.x * 6.0 + f32(s) * 0.5) - 0.5) * 4.0 - 1.0) + jit;
+        let wire = (1.0 - smoothstep(0.008, 0.022, abs(q.y - zig))) * step(abs(q.x), 0.8);
+        rgb = mix(rgb, vec3<f32>(0.18, 0.17, 0.16), wire);
+        a = max(a, wire);
+    }
+    let post = (1.0 - smoothstep(0.015, 0.03, abs(abs(q.x) - 0.75))) * step(base - 0.78, q.y) * step(q.y, base - 0.34);
+    rgb = mix(rgb, vec3<f32>(0.25, 0.18, 0.1), post);
+    return BlastColor(rgb, max(a, post), 0.0);
+}
+
+// Atomic: a concrete bunker with a firing slit and a searchlight that sweeps the attacker.
+fn wall_bunker(q: vec2<f32>, t: f32, f: f32, seed: f32, d: vec2<f32>) -> BlastColor {
+    let base = 0.45;
+    let c = vec2<f32>(0.0, base - 0.21);
+    let half_size = vec2<f32>(0.8, 0.21);
+    let k = abs(q - c) - half_size + vec2<f32>(0.08);
+    let box = length(max(k, vec2<f32>(0.0))) + min(max(k.x, k.y), 0.0) - 0.08;
+    let inside = 1.0 - smoothstep(-0.01, 0.01, box);
+    var rgb = vec3<f32>(0.56, 0.56, 0.54) * (0.78 + 0.3 * vnoise2(q * 7.0 + seed * 9.0));
+    rgb *= 0.8 + 0.3 * smoothstep(base, base - 0.42, q.y);
+    let slit = step(base - 0.3, q.y) * step(q.y, base - 0.24) * step(abs(q.x), 0.45);
+    rgb = mix(rgb, vec3<f32>(0.04), slit);
+    let s = vec2<f32>(0.3, base - 0.27);
+    let axis = rotate2(normalize(vec2<f32>(d.x, -0.6)), 0.5 * sin(t * 1.3 + seed * 6.0));
+    let v = q - s;
+    let along = dot(v, axis);
+    let across = abs(dot(v, vec2<f32>(-axis.y, axis.x)));
+    let beam = step(0.0, along) * (1.0 - smoothstep(0.1, 0.2, across / max(along, 0.02)))
+        * (1.0 - smoothstep(0.3, 1.2, along)) * (0.4 + 0.6 * f);
+    return over_light(BlastColor(rgb, inside, 0.0), vec3<f32>(1.0, 0.86, 0.52), beam * 0.6);
+}
+
+// Modern: a radar arc with a sweeping tick and red designator dots over a low pad.
+fn wall_radar(q: vec2<f32>, t: f32, f: f32, seed: f32) -> BlastColor {
+    let base = 0.45;
+    let pad = step(base - 0.12, q.y) * step(q.y, base) * step(abs(q.x), 0.7);
+    let body = BlastColor(vec3<f32>(0.32, 0.35, 0.38) * (0.85 + 0.2 * step(base - 0.06, q.y)), pad, 0.0);
+    let c = vec2<f32>(0.0, base - 0.05);
+    let v = q - c;
+    let r = length(v);
+    let upper = step(v.y, 0.0);
+    let arc = (1.0 - smoothstep(0.0, 0.03, abs(r - 0.6))) * upper;
+    let sweep = -1.5708 + 1.3 * sin(t * 2.0 + seed * 5.0);
+    let wedge = (1.0 - smoothstep(0.0, 0.14, abs(atan2(v.y, v.x) - sweep))) * step(r, 0.6) * upper;
+    var light = arc * 0.55 + wedge * 0.22;
+    var lit = mix(vec3<f32>(0.75, 1.0, 0.85), vec3<f32>(1.0), wedge);
+    var out = over_light(body, lit, light * (0.5 + 0.5 * f));
+    for (var i = 0; i < 2; i++) {
+        let fi = f32(i);
+        let dp = vec2<f32>(-0.4 + 0.8 * fi + 0.2 * (hash11(seed * 7.0 + fi) - 0.5), base - 0.5 - 0.2 * hash11(seed * 11.0 + fi));
+        let dot_light = exp(-400.0 * dot(q - dp, q - dp)) * (0.6 + 0.4 * sin(t * 10.0 + fi * 2.0));
+        out = over_light(out, vec3<f32>(1.0, 0.18, 0.12), dot_light);
+    }
+    return out;
+}
+
+// Future: a hexagonal force panel that ripples outward while it holds.
+fn wall_field(q: vec2<f32>, t: f32, f: f32, seed: f32) -> BlastColor {
+    let base = 0.45;
+    let panel = step(base - 0.8, q.y) * step(q.y, base) * (1.0 - smoothstep(0.85, 0.95, abs(q.x)));
+    let edge = 1.0 - smoothstep(0.0, 0.06, hex_edge(q * 5.0 + vec2<f32>(seed * 3.0, 0.0)));
+    let c = vec2<f32>(0.0, base - 0.4);
+    let wave_r = fract(t * 1.5 + seed) * 1.2;
+    let ripple = (1.0 - smoothstep(0.0, 0.08, abs(length(q - c) - wave_r))) * (0.3 + 0.7 * f);
+    let shimmer = 0.85 + 0.15 * sin(t * 6.0 + q.y * 12.0);
+    let light = (edge * 0.55 + 0.08 + ripple * 0.6) * panel * shimmer;
+    let rgb = mix(vec3<f32>(0.25, 0.9, 1.0), vec3<f32>(1.0, 0.55, 0.95), ripple * 0.35);
+    return BlastColor(mix(rgb, vec3<f32>(1.0), ripple * 0.4), clamp(light, 0.0, 1.0), 1.0);
+}
+
+fn def_wall(p: vec2<f32>, t: f32, angle: f32, e: i32, f: f32, seed: f32, reduced: bool) -> BlastColor {
+    let base = 0.45;
+    var rise = 1.0;
+    if !reduced {
+        let x = clamp(t / 0.16, 0.0, 1.0);
+        rise = x * (1.0 + 0.25 * sin(x * 3.1416));
+    }
+    let q = vec2<f32>(p.x, base - (base - p.y) / max(rise, 0.05));
+    let d = attack_dir(angle);
+    switch e {
+        case 0: { return wall_palisade(q, t, seed, d); }
+        case 1: { return wall_shields(q, t, f, seed); }
+        case 2: { return wall_merlons(q, seed); }
+        case 3: { return wall_bastion(q, t, seed); }
+        case 4: { return wall_trench(q, t, f); }
+        case 5: { return wall_bunker(q, t, f, seed, d); }
+        case 6: { return wall_radar(q, t, f, seed); }
+        default: { return wall_field(q, t, f, seed); }
+    }
+}
+
+// Shot in its velocity-aligned quad, head at +x: stones, arrows, bolts, balls, tracers,
+// flak shells, interceptors and light pulses.
+fn def_shot(p: vec2<f32>, e: i32) -> BlastColor {
+    var cols = array<vec3<f32>, 8>(
+        vec3<f32>(0.5, 0.48, 0.45), vec3<f32>(0.35, 0.25, 0.15), vec3<f32>(0.25, 0.25, 0.27),
+        vec3<f32>(0.1, 0.1, 0.1), vec3<f32>(1.0, 0.85, 0.35), vec3<f32>(0.3, 0.3, 0.3),
+        vec3<f32>(1.0, 1.0, 1.0), vec3<f32>(0.45, 0.95, 1.0));
+    let core = 1.0 - smoothstep(0.55, 1.0, length(p));
+    let g = def_glow(e);
+    let tail = select(1.0, smoothstep(-1.0, 0.7, p.x), g > 0.5);
+    var rgb = cols[e];
+    if e == 1 || e == 2 {
+        rgb = mix(rgb, vec3<f32>(0.62, 0.62, 0.65), step(0.55, p.x));
+    }
+    return BlastColor(rgb, core * tail, g);
+}
+
+fn def_hit(p: vec2<f32>, t: f32, life: f32, e: i32, f: f32, seed: f32) -> BlastColor {
+    let u = clamp(t / max(life, 0.001), 0.0, 1.0);
+    let r = length(p);
+    let flash = exp(-28.0 * r * r) * (1.0 - smoothstep(0.0, 0.1, t));
+    let ring = (1.0 - smoothstep(0.0, 0.07, abs(r - (0.15 + 0.7 * sqrt(u))))) * (1.0 - u);
+    if e == 7 {
+        let hx = 1.0 - smoothstep(0.0, 0.08, hex_edge(p * 4.0 + seed * 5.0));
+        return BlastColor(mix(vec3<f32>(0.25, 0.9, 1.0), vec3<f32>(1.0), flash),
+            clamp(ring * (0.4 + 0.6 * hx) * step(r, 1.0) + flash, 0.0, 1.0), 1.0);
+    }
+    var body: BlastColor;
+    if e == 5 || e == 6 {
+        body = attack_smoke(p * 1.4, t, life, seed, 0.0);
+        body.rgb = select(body.rgb, body.rgb * 1.8 + 0.1, e == 6);
+    } else {
+        body = forage_dust(p * 1.3, t, u, seed);
+        body.rgb = mix(body.rgb, def_base(e), 0.35);
+    }
+    let bright = select(0.35, 1.0, def_glow(e) > 0.0 || e == 1 || e == 3);
+    return over_light(body, def_accent(e), max(flash, ring * 0.6) * bright);
+}
+
+fn def_shard(p: vec2<f32>, t: f32, life: f32, e: i32, seed: f32) -> BlastColor {
+    let u = clamp(t / max(life, 0.001), 0.0, 1.0);
+    let body = 1.0 - smoothstep(0.6, 1.0, max(abs(p.x), abs(p.y)));
+    let rgb = def_base(e) * (0.7 + 0.5 * hash11(seed * 3.0));
+    return BlastColor(rgb, body * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.7, 1.0, u)), def_glow(e));
+}
+
+// The Era's emblem over a post that rises: triangle, shield, merlon, star, hexagon, square, dish.
+fn def_mark(p: vec2<f32>, t: f32, e: i32, reduced: bool) -> BlastColor {
+    var sides = array<f32, 8>(3.0, 24.0, 4.0, 5.0, 6.0, 4.0, 24.0, 6.0);
+    let n = sides[e];
+    let ang = atan2(p.y, p.x) + 1.5708;
+    let seg = 6.283185 / n;
+    let k = cos(seg * 0.5) / cos(ang - seg * floor(ang / seg) - seg * 0.5);
+    let star = select(1.0, 0.65 + 0.35 * abs(cos(ang * 2.5)), e == 3);
+    let x = clamp(t / 0.3, 0.0, 1.0);
+    let size = select(0.55 * x * (1.0 + 0.3 * sin(x * 3.1416)), 0.55, reduced);
+    let line = 1.0 - smoothstep(0.03, 0.07, abs(length(p) - size * k * star));
+    let fade = 1.0 - smoothstep(0.55, 0.9, t);
+    return BlastColor(def_accent(e), line * fade, max(def_glow(e), 0.4));
+}
+
+// Ground ring that runs out to the post's reach (its quad is the reach).
+fn def_wave(p: vec2<f32>, t: f32, life: f32, e: i32) -> BlastColor {
+    let u = clamp(t / max(life, 0.001), 0.0, 1.0);
+    let rr = 1.0 - (1.0 - u) * (1.0 - u);
+    let r = length(p);
+    let rim = 1.0 - smoothstep(0.0, 0.025, abs(r - rr));
+    let fill = step(r, rr) * 0.06;
+    return BlastColor(def_accent(e), (rim * 0.7 + fill) * (1.0 - smoothstep(0.7, 1.0, u)) * step(r, 1.0), 0.5);
+}
+
+fn shade_defense(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let life = in.params.x;
+    let seed = in.params.w;
+    let e = def_era(in.radii_age.z);
+    let f = def_strength(in.radii_age.z);
+    if kind < 28.5 { return def_mark(p, age, e, life < 0.0); }
+    if kind < 29.5 { return def_wall(p, age, in.radii_age.y, e, f, seed, life < 0.0); }
+    if kind < 30.5 { return def_shot(p, e); }
+    if kind < 31.5 { return def_hit(p, age, life, e, f, seed); }
+    if kind < 32.5 { return def_shard(p, age, life, e, seed); }
+    return def_wave(p, age, life, e);
+}
+
+// Shots fly from the post with their Era's arc; shards tumble off a broken wall.
+fn defense_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    let e = def_era(inst.outer_radius);
+    let age = max(inst.age_secs, 0.0);
+    let u = clamp(age / max(inst.expand_dur, 0.001), 0.0, 1.0);
+    if abs(inst.kind - 30.0) < 0.5 {
+        var arcs = array<f32, 8>(0.22, 0.3, 0.03, 0.12, 0.0, 0.08, 0.02, 0.0);
+        var dims = array<vec2<f32>, 8>(
+            vec2<f32>(0.5, 0.45), vec2<f32>(1.0, 0.14), vec2<f32>(0.8, 0.16), vec2<f32>(0.5, 0.5),
+            vec2<f32>(1.4, 0.12), vec2<f32>(0.45, 0.4), vec2<f32>(1.1, 0.14), vec2<f32>(1.8, 0.2));
+        let a = inst.inner_radius;
+        let line = vec2<f32>(cos(a), sin(a) * globals.board_y_scale) * inst.lifetime_secs;
+        let arc = arcs[e] * inst.lifetime_secs;
+        let pos = line * u - vec2<f32>(0.0, 4.0 * arc * u * (1.0 - u));
+        let vel = line - vec2<f32>(0.0, 4.0 * arc * (1.0 - 2.0 * u));
+        let ax = normalize(vel + vec2<f32>(1e-4, 0.0));
+        let q = local * dims[e];
+        return pos + ax * q.x + vec2<f32>(-ax.y, ax.x) * q.y;
+    }
+    if abs(inst.kind - 32.0) < 0.5 {
+        let h = hash11(inst.seed * 97.0);
+        let d = attack_dir(inst.inner_radius);
+        let spin = inst.seed * 6.283 + age * (8.0 + 12.0 * h);
+        let axis = vec2<f32>(cos(spin), sin(spin));
+        let q = local * vec2<f32>(0.06 + 0.05 * h, 0.035);
+        return fleck_path(d, inst.lifetime_secs, age, u, 0.2 + 0.35 * h) + axis * q.x + vec2<f32>(-axis.y, axis.x) * q.y;
+    }
+    return local;
 }
 
 fn shade_out(in: VertexOutput) -> BlastColor {
