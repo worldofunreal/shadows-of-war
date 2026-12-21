@@ -111,7 +111,7 @@ impl Era {
     pub const fn cards(self) -> [Card; 3] {
         use Card::*;
         match self {
-            Era::Ancient => [TerraNullius, GoodFences, SquattersRights],
+            Era::Ancient => [GoodFences, TerraNullius, SquattersRights],
             Era::Classical => [CivilizingMission, SpoilsOfWar, BreadAndCircuses],
             Era::Medieval => [DivineRight, FeudalObligations, RoyalTreasury],
             Era::Renaissance => [TacticalWithdrawal, HoldTheLine, MaritimeEconomy],
