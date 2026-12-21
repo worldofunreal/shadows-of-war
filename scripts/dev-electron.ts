@@ -35,15 +35,23 @@ const CSS_FILES = [
 function findLiveAssetsDir(): string {
   const candidates = [
     path.join(ROOT, "dist", "web", "assets"),
+    path.join(ROOT, "dist", ".sow-state", "runtime-assets"),
     path.join(ROOT, "dist", ".sow-state", "local-runtime-assets"),
     path.join(ROOT, "dist", ".sow-state", "prod-runtime-assets"),
   ];
+  // Use the most recently built asset tree, so a stale one never hides new art.
+  let best = "";
+  let bestTime = -1;
   for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, "gameplay")) && fs.existsSync(path.join(dir, "shell"))) {
-      return dir;
+    const icons = path.join(dir, "gameplay", "icons");
+    if (!fs.existsSync(icons) || !fs.existsSync(path.join(dir, "shell"))) continue;
+    const time = fs.statSync(icons).mtimeMs;
+    if (time > bestTime) {
+      best = dir;
+      bestTime = time;
     }
   }
-  return candidates[0];
+  return best || candidates[0];
 }
 
 function resolveElectronBin(): string {
@@ -240,6 +248,8 @@ async function buildShell(
     const src = fs.existsSync(fromDist) ? fromDist : fromShell;
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(OUT_DIR, assetName));
   }
+  const siteManifest = path.join(ROOT, "sow-web", "site", "manifest.webmanifest");
+  if (fs.existsSync(siteManifest)) fs.copyFileSync(siteManifest, path.join(OUT_DIR, "manifest.webmanifest"));
   const controlsCss = path.join(SHELL_DIR, "sow-controls.css");
   if (fs.existsSync(controlsCss)) fs.copyFileSync(controlsCss, path.join(OUT_DIR, "sow-controls.css"));
 
