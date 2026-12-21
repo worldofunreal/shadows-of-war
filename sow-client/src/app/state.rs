@@ -225,6 +225,14 @@ pub enum TutorialPausedAction {
     SpawnStayPaused,
     /// Holds the game while the era card offer is open; choosing a card is the only action.
     EraOfferStayPaused,
+    /// Recalls an outgoing attack/expansion while paused, then resumes so troops march home.
+    CancelAttackThenResume,
+    /// Accepts an incoming alliance offer while paused, then resumes for the sealed beat.
+    AcceptAllianceThenResume,
+    /// Accepts or rejects an incoming resource request while paused, then resumes.
+    ResolveResourceRequestThenResume,
+    /// Switches selected warships to patrol while paused, then resumes.
+    PatrolWarshipsThenResume,
 }
 
 #[derive(Default)]

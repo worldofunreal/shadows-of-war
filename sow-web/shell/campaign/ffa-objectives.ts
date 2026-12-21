@@ -62,7 +62,6 @@ export const lessons = {
     ],
     emojis: ["emote_help", "emote_threat"],
     development: [
-        "gold_intro",
         "city_intro",
         "city_place",
         "city_ready",
@@ -187,6 +186,7 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
     const WATCH_MS = 2400;
     let reachSince = 0;
     let tribesAtFind: number | null = null;
+    let attackBase: number | null = null;
     const huntSince: Record<string, number> = {};
     const watching = (cue: string) => Date.now() - (tappedAt.get(cue) ?? 0) < WATCH_MS;
     const celebratedSchools = new Set<string>();
@@ -416,31 +416,22 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             if (watching("expand")) return "expand_watch";
             learned.add("expansion_done");
         }
-        // Troops come home first: explain the return, then recall the wilderness push.
+        // Recall any open-land push before building the City (free recall — Six Sky's hint says you can).
         if (!learned.has("tribe_recall")) {
             if (satisfied && active === "tribe_recall") learned.add("tribe_recall");
-            else if (!f.expanding) for (const cue of ["tribe_return_intro", "tribe_recall"]) learned.add(cue);
-            else if (!learned.has("tribe_return_intro")) return "tribe_return_intro";
+            else if (!f.expanding) learned.add("tribe_recall");
             else return "tribe_recall";
         }
         // Build the first City right after expanding so its Ancient Era policy offer lands before tribe combat.
         if (!ready.City && !learned.has("development")) {
-            if (!learned.has("gold_intro") && !busy.City) return "gold_intro";
             if (!learned.has("city_intro") && !busy.City) return "city_intro";
             return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";
         }
-        if (!learned.has("combat")) {
-            if (ui.attack_ratio && Number(f.attack_ratio) >= 0.25 - 0.005) learned.add("ratio");
-            if (!learned.has("ratio")) return learned.has("ratio_intro") ? "ratio" : "ratio_intro";
-            learned.add("combat");
-        }
-
         if (!learned.has("tribes")) {
             const alive = ["tribe", "tribe_2", "tribe_3"].filter((role) => !dead(role));
             const bordering: string[] = Array.isArray(f.bordering_faction_ids)
                 ? f.bordering_faction_ids
                 : f.contact_faction_ids || [];
-            // The ratio lesson already announced the tribe, so contact goes straight to the attack.
             // `tribe_found` marks a wilderness push to call back first; `tribe_spotted` has none.
             if (
                 !learned.has("tribe_found") &&
@@ -449,6 +440,15 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
             )
                 learned.add(f.expanding ? "tribe_found" : "tribe_spotted");
             const found = learned.has("tribe_found") || learned.has("tribe_spotted");
+            // The troop-bar lesson lands after two hits on the first tribe, so the jump from a little to a lot is felt.
+            if (found && learned.has("tribe_attack") && !learned.has("combat")) {
+                const hits = Number(f.attacks) - (attackBase ?? Number(f.attacks));
+                if (hits >= 2 || learned.has("tribe_conquer") || dead("tribe")) {
+                    if (ui.attack_ratio && Number(f.attack_ratio) >= 0.25 - 0.005) learned.add("ratio");
+                    if (!learned.has("ratio")) return learned.has("ratio_intro") ? "ratio" : "ratio_intro";
+                    learned.add("combat");
+                }
+            }
             if (!found) {
                 // A tribe out of reach (water, walled in) must not block the tutorial.
                 if (!reachSince) reachSince = seconds;
@@ -467,10 +467,17 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
                 // Eaten: one tribe fewer than when it was found.
                 tribesAtFind ??= alive.length;
                 if (alive.length < tribesAtFind) learned.add("tribe_conquer");
-                else return learned.has("tribe_attack") ? "tribe_conquer" : "tribe_attack";
+                else {
+                    if (!learned.has("tribe_attack")) attackBase ??= Number(f.attacks);
+                    return learned.has("tribe_attack") ? "tribe_conquer" : "tribe_attack";
+                }
             }
-            // Three tribes in all before alliances; one out of reach must not block the tutorial.
+            // Only explain troop return right after the player actually defeats a tribe (not if an AI ate one).
             if (learned.has("tribe_conquer")) {
+                const playerDefeatedTribe = ["tribe", "tribe_2", "tribe_3"].some((role) =>
+                    f.defeated_faction_ids?.includes(role),
+                );
+                if (playerDefeatedTribe && !learned.has("tribe_return_intro")) return "tribe_return_intro";
                 for (const [role, cue] of [["tribe", "tribe_hunt"], ["tribe_2", "tribe_hunt_2"], ["tribe_3", "tribe_hunt_3"]]) {
                     if (learned.has(cue)) continue;
                     huntSince[cue] ??= seconds;
@@ -529,7 +536,6 @@ export function createFfaObjectives(initialLearned?: Iterable<string>) {
         }
 
         if (!learned.has("development")) {
-            if (!learned.has("gold_intro") && !ready.City && !busy.City) return "gold_intro";
             if (!learned.has("city_intro") && !ready.City && !busy.City) return "city_intro";
             if (!ready.City)
                 return busy.City?.level >= 1 ? "city_era2_ready" : busy.City ? "city_ready" : "city_place";

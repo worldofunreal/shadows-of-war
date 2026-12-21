@@ -87,6 +87,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode } =
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
+    let cityPreviewOrigin: { x: number; y: number } | null = null;
+    let cityPreviewMoved = false;
 
     function targetPlayer(step: CampaignRecord | null, hud: CampaignRecord | null | undefined) {
         // A target list is worked in order, so its current target is the marker's.
@@ -239,6 +241,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return { ...window.SOWCampaignView.resolveUiAnchor(control), control, instruction };
         };
         const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
+        if (!placement && step.id === "deploy_ffa_city_place") {
+            cityPreviewOrigin = null;
+            cityPreviewMoved = false;
+        }
         if (placement) {
             if (placement.pending) return null;
             if (placement.kind !== kind)
@@ -246,11 +252,31 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="cancel"]`),
                     tr("lobbies.cancel"),
                 );
-            if (placement.can_confirm)
+            if (placement.can_confirm) {
+                if (step.id === "deploy_ffa_city_place" && kind === "City") {
+                    const ax = Number(placement.anchor_x);
+                    const ay = Number(placement.anchor_y);
+                    if (Number.isFinite(ax) && Number.isFinite(ay)) {
+                        if (!cityPreviewOrigin) cityPreviewOrigin = { x: ax, y: ay };
+                        else if (ax !== cityPreviewOrigin.x || ay !== cityPreviewOrigin.y) cityPreviewMoved = true;
+                    }
+                    if (!cityPreviewMoved) {
+                        const arrow = document.querySelector<HTMLElement>(
+                            "#sow-hud-placement-overlay:not(.hidden) [data-placement-nudge]:not(:disabled)",
+                        );
+                        if (arrow?.getClientRects().length) {
+                            const label = hasText("tutorial.campaign_deploy_ffa_city_move_hint")
+                                ? tr("tutorial.campaign_deploy_ffa_city_move_hint")
+                                : tr("hud.build_placement");
+                            return { ...window.SOWCampaignView.resolveUiAnchor(arrow), control: arrow, instruction: label };
+                        }
+                    }
+                }
                 return controlAnchor(
                     document.querySelector<HTMLElement>(`${placementPanel} [data-placement-action="confirm"]`),
                     tr("hud.build_confirm"),
                 );
+            }
             const site = mapGuideAnchor(tutorial.build_site);
             if (site && !site.offscreen) return { ...site, instruction: tr("hud.build_placement") };
             // Only a coastal City lesson reports an off-screen site: point the way to the coast.

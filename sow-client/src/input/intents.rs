@@ -95,6 +95,22 @@ fn paused_tutorial_intent_allowed(
             Some(TutorialPausedAction::EraOfferStayPaused) => {
                 matches!(intent, GameplayIntent::ChooseEraCard { .. })
             }
+            Some(TutorialPausedAction::CancelAttackThenResume) => {
+                matches!(intent, GameplayIntent::CancelAttack { .. })
+            }
+            Some(TutorialPausedAction::AcceptAllianceThenResume) => {
+                matches!(intent, GameplayIntent::AcceptAlliance { .. })
+            }
+            Some(TutorialPausedAction::ResolveResourceRequestThenResume) => {
+                matches!(
+                    intent,
+                    GameplayIntent::AcceptResourceRequest { .. }
+                        | GameplayIntent::RejectResourceRequest { .. }
+                )
+            }
+            Some(TutorialPausedAction::PatrolWarshipsThenResume) => {
+                matches!(intent, GameplayIntent::PatrolWarships { .. })
+            }
             None => false,
         }
 }
@@ -154,6 +170,12 @@ fn paused_tutorial_progress(
             ..
         } => Some(observation.nuke_queues_started),
         GameplayIntent::LaunchNuke { .. } => Some(observation.seen_nukes.len() as u64),
+        GameplayIntent::AcceptAlliance { .. } => Some(observation.alliances_formed),
+        GameplayIntent::AcceptResourceRequest { .. }
+        | GameplayIntent::RejectResourceRequest { .. } => Some(
+            (observation.resource_requests_accepted_faction_ids.len()
+                + observation.resource_requests_rejected_faction_ids.len()) as u64,
+        ),
         _ => None,
     }
 }
@@ -491,10 +513,40 @@ impl SowApp {
                 self.apply_paused_tutorial_intent(intent);
                 return true;
             }
+            let cancel_attack_was_live = match &intent {
+                GameplayIntent::CancelAttack { attack_id } => {
+                    let my_id = self
+                        .sim
+                        .my_player_id
+                        .unwrap_or(self.ui.app.hud_state.my_player_id);
+                    self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot.attacks.iter().any(|attack| {
+                            attack.id == *attack_id && attack.owner_id == my_id && !attack.retreating
+                        })
+                    })
+                }
+                _ => false,
+            };
+            let patrol_units_non_empty = matches!(
+                &intent,
+                GameplayIntent::PatrolWarships { unit_ids } if !unit_ids.is_empty()
+            );
             let before = paused_tutorial_progress(&self.sim.tutorial_observation, &intent);
             self.apply_paused_tutorial_intent(intent.clone());
             let after = paused_tutorial_progress(&self.sim.tutorial_observation, &intent);
-            let accepted = paused_tutorial_action_accepted(before, after);
+            let accepted = match &intent {
+                GameplayIntent::CancelAttack { attack_id } => {
+                    cancel_attack_was_live
+                        && !self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
+                            snapshot
+                                .attacks
+                                .iter()
+                                .any(|attack| attack.id == *attack_id && !attack.retreating)
+                        })
+                }
+                GameplayIntent::PatrolWarships { .. } => patrol_units_non_empty,
+                _ => paused_tutorial_action_accepted(before, after),
+            };
             if accepted {
                 let resume_after_attack = matches!(
                     self.ui.tutorial_paused_action,
@@ -505,6 +557,10 @@ impl SowApp {
                             | TutorialPausedAction::QueueWarshipUntilStarted
                             | TutorialPausedAction::QueueNukeUntilStarted
                             | TutorialPausedAction::LaunchNukeUntilFired
+                            | TutorialPausedAction::CancelAttackThenResume
+                            | TutorialPausedAction::AcceptAllianceThenResume
+                            | TutorialPausedAction::ResolveResourceRequestThenResume
+                            | TutorialPausedAction::PatrolWarshipsThenResume
                     )
                 );
                 self.ui.tutorial_paused_action = None;
