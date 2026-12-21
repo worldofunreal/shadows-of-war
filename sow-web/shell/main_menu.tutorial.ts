@@ -139,6 +139,8 @@ interface TutorialRuntime {
     cameraFocusToken: number;
     cameraFocusKey: string | null;
     cameraFocusOwnerStepId: string | null;
+    cameraFocusSentStepId: string | null;
+    cameraFocusSentAt: number;
     expandFocusStepId: string | null;
     guideAutoFocusStepId: string | null;
     guideAutoFocusKey: string | null;
@@ -241,6 +243,8 @@ interface TutorialRuntime {
         cameraFocusToken: 0,
         cameraFocusKey: null,
         cameraFocusOwnerStepId: null,
+        cameraFocusSentStepId: null,
+        cameraFocusSentAt: 0,
         expandFocusStepId: null,
         guideAutoFocusStepId: null,
         guideAutoFocusKey: null,
@@ -1105,6 +1109,7 @@ interface TutorialRuntime {
 
     const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
     const WARSHIP_SELECT_CAMERA_DELAY_MS = 360;
+    const CAMERA_FOCUS_ACK_MS = 280;
 
     function clearCameraFocusRetry() {
         runtime.lastCameraFocusRetryAt = 0;
@@ -1122,6 +1127,10 @@ interface TutorialRuntime {
         runtime.cameraFocusTimer = null;
         runtime.cameraFocusKey = null;
         runtime.cameraFocusOwnerStepId = null;
+        if (!keyPrefix) {
+            runtime.cameraFocusSentStepId = null;
+            runtime.cameraFocusSentAt = 0;
+        }
     }
 
     function scheduleTutorialCameraMove(
@@ -1150,8 +1159,30 @@ interface TutorialRuntime {
                 cameraInputActive(runtime.latestHud) ||
                 String((runtime.machine && runtime.machine.state.id) || "") !== stepId ||
                 (isCurrent && !isCurrent())
-            )
+            ) {
+                // If FocusPanel was held for this canceled move, reveal it immediately.
+                if (
+                    runtime.generation === generation &&
+                    runtime.active &&
+                    runtime.latestHud &&
+                    String((runtime.machine && runtime.machine.state.id) || "") === stepId
+                ) {
+                    redrawCampaign();
+                }
                 return;
+            }
+            runtime.cameraFocusSentStepId = stepId;
+            runtime.cameraFocusSentAt = Date.now();
+            window.setTimeout(function () {
+                if (
+                    runtime.generation === generation &&
+                    runtime.active &&
+                    runtime.cameraFocusSentStepId === stepId &&
+                    runtime.latestHud
+                ) {
+                    redrawCampaign();
+                }
+            }, CAMERA_FOCUS_ACK_MS + 16);
             send("focus_world", fields);
         }, fields.shot?.machinima ? 0 : delayMs);
         runtime.cameraFocusTimer = timer;
@@ -3002,18 +3033,86 @@ interface TutorialRuntime {
         });
     }
 
+    // Single owner keeping FocusPanel + hand locked to moving or resizing guided controls
+    // (placement panel shifts, image/font loads, sheet resizes) without per-step special cases.
+    let guidedResizeObserver: ResizeObserver | null = null;
+    let guidedObservedKey = "";
+    let guidedObservedRectKey = "";
+    function rectSignature(el: Element): string {
+        const r = el.getBoundingClientRect();
+        return `${Math.round(r.left * 2)},${Math.round(r.top * 2)},${Math.round(r.width * 2)},${Math.round(r.height * 2)}`;
+    }
+    function observeGuidedControl(control: Element | null | undefined) {
+        if (!control || typeof ResizeObserver !== "function") {
+            if (guidedResizeObserver) guidedResizeObserver.disconnect();
+            guidedObservedKey = "";
+            guidedObservedRectKey = "";
+            return;
+        }
+        const host = control.closest("#sow-hud-placement-panel, .sow-hud__sheet, .sow-era");
+        const targets = host && host !== control ? [control, host] : [control];
+        const key = targets.map((el) => el.tagName + "#" + el.id + "." + el.className).join("|");
+        if (guidedObservedControlRef === control && guidedObservedKey === key) {
+            guidedObservedRectKey = rectSignature(control);
+            return;
+        }
+        if (!guidedResizeObserver) {
+            guidedResizeObserver = new ResizeObserver(() => {
+                const liveControl = guidedObservedControlRef;
+                if (!liveControl || !liveControl.isConnected || !runtime.latestHud) return;
+                const nextRect = rectSignature(liveControl);
+                if (nextRect === guidedObservedRectKey) return;
+                guidedObservedRectKey = nextRect;
+                redrawCampaign();
+            });
+        } else {
+            guidedResizeObserver.disconnect();
+        }
+        guidedObservedControlRef = control;
+        guidedObservedKey = key;
+        guidedObservedRectKey = rectSignature(control);
+        targets.forEach((el) => guidedResizeObserver!.observe(el));
+    }
+    let guidedObservedControlRef: Element | null = null;
+
     function redrawCampaign(currentView?: CampaignMachineView, precomputedAnchor?: TutorialAnchor | null) {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
         const model = currentView || runtime.machine.view();
-        if (model.waiting && !model.holding && !waitingForEmoteGuide(model)) runtime.view.render(null);
-        else {
+        if (model.waiting && !model.holding && !waitingForEmoteGuide(model)) {
+            observeGuidedControl(null);
+            runtime.view.render(null);
+        } else {
             revealGuidedUiTarget(model.step);
             const anchor =
                 precomputedAnchor !== undefined
                     ? precomputedAnchor
                     : anchorFor(model.step, runtime.latestHud);
-            runtime.view.render(model, renderContext(model.step, runtime.latestHud, anchor, model));
+            const context = renderContext(model.step, runtime.latestHud, anchor, model);
+            const camera = runtime.latestHud.tutorial?.camera;
+            const motionActive = camera?.motion_active === true;
+            if (motionActive && runtime.cameraFocusSentStepId) {
+                runtime.cameraFocusSentStepId = null;
+                runtime.cameraFocusSentAt = 0;
+            }
+            const cameraMovePending = Boolean(
+                runtime.cameraFocusTimer !== null &&
+                runtime.cameraFocusOwnerStepId === model.step.id,
+            );
+            const cameraMoveAwaitingStart = Boolean(
+                runtime.cameraFocusSentStepId === model.step.id &&
+                Date.now() - runtime.cameraFocusSentAt < CAMERA_FOCUS_ACK_MS &&
+                !camera?.user_interacting,
+            );
+            if (
+                anchor &&
+                !anchor.control &&
+                (motionActive || cameraMovePending || cameraMoveAwaitingStart || anchor.offscreen)
+            ) {
+                context.deferFocus = true;
+            }
+            runtime.view.render(model, context);
+            observeGuidedControl(anchor?.control);
             redrawWhenAnimationsEnd(anchor?.control);
         }
     }
@@ -3264,7 +3363,15 @@ interface TutorialRuntime {
         const step = runtime.machine.view().step;
         const tutorial = runtime.latestHud.tutorial;
         const guide = step?.guide;
-        if (!tutorial || guide?.kind !== "world") return;
+        if (!tutorial || !guide) return;
+        if (
+            runtime.latestHud.building_placement &&
+            !runtime.latestHud.building_placement.pending
+        ) {
+            redrawCampaign();
+            return;
+        }
+        if (guide.kind !== "world") return;
         let point: CampaignRecord | null = null;
         if (guide.target === "landing" && Number(tutorial.facts?.boats_in_flight || 0) > 0) {
             point = tutorial.active_boat;
@@ -3272,14 +3379,6 @@ interface TutorialRuntime {
             point = tutorial.warship;
         } else if (guide.target === "second_place_city" && step.trigger?.type === "nuke_landed") {
             point = tutorial.active_nuke;
-        } else if (
-            guide.target === "build_site" &&
-            step.id === "deploy_ffa_city_place" &&
-            runtime.latestHud.building_placement &&
-            !runtime.latestHud.building_placement.pending
-        ) {
-            redrawCampaign();
-            return;
         } else {
             return;
         }
@@ -3338,6 +3437,8 @@ interface TutorialRuntime {
         clearTutorialCameraMove();
         if (runtime.machine) runtime.machine.dispose();
         clearStepRevealTimer();
+        observeGuidedControl(null);
+        guidedObservedControlRef = null;
         syncTransferGuide(null);
         runtime.priorChoices = Object.create(null);
         removeDefeatModal();
