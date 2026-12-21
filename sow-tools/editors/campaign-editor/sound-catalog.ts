@@ -695,19 +695,19 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     burstCount: 4,
   },
   [AudioCue.UiEraAdvance]: {
-    description: "Ocho variaciones del pulso de Micelio, una por cada cambio de era.",
+    description: "Síntesis modal pura (Umbral = Classical 1:1) con identidad acústica propia para cada una de las 8 eras.",
     recipeFile: "recipes/eras.ts",
     defaultIntensity: 0.85,
-    burstIntervalMs: 2100,
+    burstIntervalMs: 1950,
     variants: [
-      { label: "0 · Ancient", subtype: 0 },
-      { label: "1 · Classical", subtype: 1 },
-      { label: "2 · Medieval", subtype: 2 },
-      { label: "3 · Renaissance", subtype: 3 },
-      { label: "4 · Industrial", subtype: 4 },
-      { label: "5 · Atomic", subtype: 5 },
-      { label: "6 · Modern", subtype: 6 },
-      { label: "7 · Future", subtype: 7 },
+      { label: "0 · Ancient (Tierra y membrana)", subtype: 0 },
+      { label: "1 · Classical (Umbral 1:1)", subtype: 1 },
+      { label: "2 · Medieval (Bronce y escudo)", subtype: 2 },
+      { label: "3 · Renaissance (Brújula y cuerda)", subtype: 3 },
+      { label: "4 · Industrial (Yunque y vapor)", subtype: 4 },
+      { label: "5 · Atomic (Sub-armónico)", subtype: 5 },
+      { label: "6 · Modern (Vidrio y sub)", subtype: 6 },
+      { label: "7 · Future (Celosía cristalina)", subtype: 7 },
     ],
   },
   [AudioCue.GoldFlow]: {
@@ -737,7 +737,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.UiEraPerk]: {
-    description: "Las 25 políticas tienen un sonido al elegirlas y otro al llegar al HUD.",
+    description: "Miniaturas modales puras por era: cada una de las 25 políticas hereda el material de su época (elección y HUD).",
     recipeFile: "recipes/eras.ts",
     defaultIntensity: 0.92,
     burstIntervalMs: 380,
@@ -815,10 +815,10 @@ const CUE_INSTRUMENTS: Partial<Record<AudioCueId, readonly Sound[]>> = {
   [AudioCue.UiInfoTab]: ["pod", "drop", "pollen", "spray", "call", "answer"],
   [AudioCue.UiPurchaseAction]: ["pod", "drop", "inward", "spray", "fall", "call", "croak"],
   [AudioCue.UiBattleLaunch]: ["pod", "drop", "pollen", "bloom", "soil", "call", "rise", "trill", "root", "thump", "canopy", "cicada"],
-  [AudioCue.UiEraAdvance]: ["pod", "drop", "inward", "spray", "bloom", "fall", "soil", "call", "answer", "croak", "rise", "chirp", "trill", "root", "sink", "thump", "canopy", "cicada", "surf", "rupture"],
+  [AudioCue.UiEraAdvance]: [],
   [AudioCue.GoldFlow]: ["drop", "inward", "pollen", "spray"],
   [AudioCue.StreakStinger]: ["pod", "drop", "inward", "spray", "bloom", "soil", "call", "answer", "rise", "chirp", "trill", "sink", "thump", "canopy", "surf", "rupture"],
-  [AudioCue.UiEraPerk]: ["pod", "drop", "inward", "pollen", "spray", "bloom", "fall", "soil", "call", "answer", "croak", "rise", "chirp", "sink", "thump", "canopy", "cicada", "surf", "rupture"],
+  [AudioCue.UiEraPerk]: [],
 };
 
 function defaultRecipeFileForCategory(category: AudioCategory): string {
