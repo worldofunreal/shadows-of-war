@@ -216,6 +216,7 @@ export function reconcileRequestToastDeck(
         toastTtlMs?: number;
         maxVisible?: number;
         filter?: (request: HudInboxRequest) => boolean;
+        pinAllianceToasts?: boolean;
     } = {},
 ): RequestToastDeckView {
     const filter = options.filter ?? isPopupEligibleRequest;
@@ -246,8 +247,9 @@ export function reconcileRequestToastDeck(
         return EMPTY_DECK_VIEW;
     }
 
+    const pinAlliance = Boolean(options.pinAllianceToasts);
     for (const sig of state.dismissedSignatures) {
-        if (!scratchActiveSignatures.has(sig)) {
+        if (!scratchActiveSignatures.has(sig) || (pinAlliance && sig.startsWith("alliance:"))) {
             state.dismissedSignatures.delete(sig);
         }
     }
@@ -264,7 +266,8 @@ export function reconcileRequestToastDeck(
         if (!live) continue;
         if (live.signature !== entry.signature) continue;
         if (state.dismissedSignatures.has(entry.signature)) continue;
-        if (entry.toastExpiresAtMs <= nowMs) {
+        const isPinned = pinAlliance && live.request.kind === "alliance";
+        if (!isPinned && entry.toastExpiresAtMs <= nowMs) {
             state.dismissedSignatures.add(entry.signature);
             continue;
         }
@@ -274,6 +277,7 @@ export function reconcileRequestToastDeck(
         }
         retained.push({
             ...entry,
+            toastExpiresAtMs: isPinned ? nowMs + 86_400_000 : entry.toastExpiresAtMs,
             request: live.request,
         });
     }
@@ -283,10 +287,12 @@ export function reconcileRequestToastDeck(
     scratchIncomingKeys.clear();
     for (const [key, live] of scratchCurrentByKey.entries()) {
         const prevSig = state.knownSignatures.get(key);
-        const isNewOrUpdated = !prevSig || prevSig !== live.signature;
+        const isPinned = pinAlliance && live.request.kind === "alliance";
+        const isRetained = retained.some((entry) => entry.key === key && entry.signature === live.signature);
+        const isNewOrUpdated = !prevSig || prevSig !== live.signature || (isPinned && !isRetained);
         if (!isNewOrUpdated) continue;
-        if (state.dismissedSignatures.has(live.signature)) continue;
-        if (options.inboxOpen || incoming.length >= openSlots) {
+        if (!isPinned && state.dismissedSignatures.has(live.signature)) continue;
+        if (options.inboxOpen || (!isPinned && incoming.length >= openSlots)) {
             // Smart k-queue: when all visible toast slots are occupied, silence excess spam into Inbox.
             state.dismissedSignatures.add(live.signature);
             continue;
@@ -295,8 +301,8 @@ export function reconcileRequestToastDeck(
         const requestRemainingMs = countdown
             ? Math.max(0, countdown.expiresAtMs - nowMs)
             : toastTtlMs;
-        if (requestRemainingMs <= 0) continue;
-        const durationMs = Math.min(toastTtlMs, requestRemainingMs);
+        if (!isPinned && requestRemainingMs <= 0) continue;
+        const durationMs = isPinned ? 86_400_000 : Math.min(toastTtlMs, requestRemainingMs);
         scratchIncomingKeys.add(key);
         incoming.push({
             key,

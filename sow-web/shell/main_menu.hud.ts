@@ -509,6 +509,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let hudScreenSize: HudScreenSize | null = null;
   let activeHudPanel: HudPanel = null;
   let requestDecisionInboxOpened = false;
+  let allianceOfferToastPinned = false;
+  let allianceOfferOverlayCleared = false;
   let betrayalOpen = false;
   let emoteTextKey = "";
   let emoteTextTarget: Window["SOW_menu_command"] | null = null;
@@ -9455,6 +9457,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       ":" +
       (inboxOpen ? "1" : "0") +
       ":" +
+      (allianceOfferToastPinned ? "1" : "0") +
+      ":" +
       maxVisible;
     if (!force && inputKey === requestToastRenderKey) {
       return;
@@ -9470,7 +9474,11 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       requests,
       requestCountdowns,
       nowMs,
-      { inboxOpen: inboxOpen, maxVisible: maxVisible },
+      {
+        inboxOpen: inboxOpen,
+        maxVisible: maxVisible,
+        pinAllianceToasts: allianceOfferToastPinned,
+      },
     );
     if (requestToastExpiryTimer) {
       window.clearTimeout(requestToastExpiryTimer);
@@ -10834,6 +10842,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       eraView?.render(null);
       hudRoot.dataset.notificationsVisible = "false";
       hudRoot.dataset.requestToastsVisible = "false";
+      hudRoot.dataset.pinRequestToasts = "false";
+      allianceOfferToastPinned = false;
+      allianceOfferOverlayCleared = false;
       if (hudRefs && hudRefs.mapMenu) hudRefs.mapMenu.classList.add("hidden");
       leaderboardRows = Object.create(null);
       leaderboardTeamRows = Object.create(null);
@@ -11435,6 +11446,27 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (activeHudPanel !== "inbox") setHudPanel("inbox");
     } else if (!requestDecisionFocus) {
       requestDecisionInboxOpened = false;
+    }
+    const nextAllianceOfferPinned =
+      hud.tutorial?.facts?.guide_focus === "alliance_offer";
+    if (nextAllianceOfferPinned !== allianceOfferToastPinned) {
+      allianceOfferToastPinned = nextAllianceOfferPinned;
+      requestToastStateVersion++;
+    }
+    if (nextAllianceOfferPinned && !allianceOfferOverlayCleared) {
+      allianceOfferOverlayCleared = true;
+      if (inboxFilter !== "all") inboxFilter = "all";
+      if (activeHudPanel !== null && activeHudPanel !== "inbox") {
+        setHudPanel(null);
+      }
+      if (hud.map_menu?.open) send("close_map_context_menu");
+    } else if (!nextAllianceOfferPinned) {
+      allianceOfferOverlayCleared = false;
+    }
+    if (hudRoot) {
+      hudRoot.dataset.pinRequestToasts = String(
+        allianceOfferToastPinned && activeHudPanel !== "inbox",
+      );
     }
     const fleetControlEl = document.getElementById("sow-hud-fleet-control");
     if (fleetControlEl) {
@@ -12164,6 +12196,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         renderHud();
       }
       if (
+        !allianceOfferToastPinned &&
         hudRefs.requestToasts &&
         !hudRefs.requestToasts.hidden &&
         !hudRefs.requestToasts.contains(target) &&
@@ -12496,7 +12529,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
       const btn = target.closest<HTMLElement>("[data-command]");
       if (!btn) {
-        if (target.closest(".sow-hud__request-toast")) {
+        if (!allianceOfferToastPinned && target.closest(".sow-hud__request-toast")) {
           const front = requestToastDeck.entries[0];
           if (front) pendingToastExitModes.set(front.key, "dismiss");
           if (dismissFrontRequestToast(requestToastDeck)) {

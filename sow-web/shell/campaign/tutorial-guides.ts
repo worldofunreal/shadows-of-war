@@ -1305,6 +1305,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     y: Number(point.y),
                     ...(point.offscreen != null ? { offscreen: Boolean(point.offscreen) } : {}),
                     ...anchorWorld(point),
+                    ...(guide.target === "nameplate" && step.dim_outside === true && !point.offscreen
+                        ? { width: 112, height: 112, round: true }
+                        : {}),
                 };
             }
         } else {
@@ -1397,6 +1400,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 lookupFacts,
             );
             if (!source || source.matches(":disabled") || source.getClientRects().length === 0) {
+                if (
+                    guide.target === "alliance_accept" &&
+                    document.querySelector("#sow-hud-inbox.hidden")
+                ) {
+                    const inboxBtn = window.SOWCampaignView.resolveUiTarget("hud_inbox", document);
+                    if (inboxBtn && !inboxBtn.matches(":disabled") && inboxBtn.getClientRects().length > 0) {
+                        return {
+                            ...window.SOWCampaignView.resolveUiAnchor(inboxBtn),
+                            control: inboxBtn,
+                            instruction: tr("tutorial.campaign_deploy_ffa_offer_accept_hint"),
+                        };
+                    }
+                }
                 if (
                     guide.target === "resource_request_card" &&
                     (guideFacts || hud?.tutorial?.facts)?.guide_focus === "requests" &&

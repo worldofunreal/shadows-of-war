@@ -1328,22 +1328,25 @@ impl SowApp {
                             .state
                             .player(actor)
                             .is_some_and(|player| player.alliances.contains(&human));
-                        if !engine.state.config.tutorial
-                            || allied
-                            || engine.has_alliance_proposal(actor, human)
-                        {
+                        if !engine.state.config.tutorial || allied {
                             return None;
                         }
+                        if engine.has_alliance_proposal(actor, human) {
+                            return Some((actor, false));
+                        }
                         engine.alliance_request_cooldown_until.remove(&(actor, human));
-                        Some(actor)
+                        Some((actor, true))
                     });
-                    if let Some(actor) = actor {
-                        self.apply_paused_tutorial_intent_as(
-                            actor,
-                            sow_core::protocol::GameplayIntent::ProposeAlliance {
-                                target_player: human,
-                            },
-                        );
+                    if let Some((actor, should_send)) = actor {
+                        if should_send {
+                            self.apply_paused_tutorial_intent_as(
+                                actor,
+                                sow_core::protocol::GameplayIntent::ProposeAlliance {
+                                    target_player: human,
+                                },
+                            );
+                        }
+                        self.sim.last_synced_hud_key = None;
                     }
                 }
                 WebMenuCommand::OfferCampaignResourceRequest {
