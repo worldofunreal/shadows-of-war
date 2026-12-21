@@ -201,8 +201,8 @@ pub struct TutorialObservation {
     pub camera_pan_marker_id: Option<u16>,
     /// Per-tick cache of resolved upgrade/upgrading building anchors so camera pans only re-project.
     pub building_anchors_cache_key: Option<(u64, u16, usize)>,
-    pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
-    pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
+    pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)>,
+    pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)>,
     pub cached_top_city_military_camps: usize,
 }
 
@@ -1586,6 +1586,9 @@ pub struct UiState {
     pub tutorial_active: bool,
     /// Monotonic local campaign generation; delayed JS commands from prior episodes are ignored.
     pub campaign_session_id: u32,
+    /// Bumped whenever the tutorial lends gold to cover a build, upgrade, or nuke shortfall.
+    pub campaign_gold_loan_seq: u32,
+    pub campaign_gold_loan_amount: f64,
     pub tutorial_camera_only: bool,
     pub tutorial_paused_action: Option<TutorialPausedAction>,
     /// Which scripted campaign the running tutorial match belongs to.

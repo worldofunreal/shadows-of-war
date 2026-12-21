@@ -2495,14 +2495,21 @@ impl SowApp {
         self.input.camera_focus_target = None;
         self.input.camera_focus_waiting_for_input_release = false;
         self.close_map_context_menu();
-        // Phones close in on the site; the tutorial's City lesson does the same on any screen.
-        let tutorial_city = self.ui.tutorial_active && kind == sow_core::game::BuildingKind::City;
-        if crate::web_canvas::has_mobile_pointer() || tutorial_city {
+        // Phones close in on the site; the tutorial's build lessons do the same on any screen,
+        // much closer, so the building grid reads as a different mode.
+        let tutorial_build = self.ui.tutorial_active;
+        if crate::web_canvas::has_mobile_pointer() || tutorial_build {
             let sf = crate::web_canvas::device_pixel_ratio() as f32;
             self.input.target_zoom =
                 self.input
                     .target_zoom
-                    .max(14.0 * sf)
+                    .max(
+                        if tutorial_build {
+                            crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS
+                        } else {
+                            14.0
+                        } * sf,
+                    )
                     .min(crate::camera_zoom_upper_bound(
                         self.input.screen_w,
                         self.input.screen_h,

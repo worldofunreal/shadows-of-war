@@ -270,6 +270,8 @@ impl SowApp {
                 app,
                 tutorial_active: false,
                 campaign_session_id: 0,
+                campaign_gold_loan_seq: 0,
+                campaign_gold_loan_amount: 0.0,
                 tutorial_camera_only: false,
                 tutorial_paused_action: None,
                 tutorial_campaign: crate::campaign::CampaignId::intro(),

@@ -97,6 +97,7 @@ export interface CampaignViewOptions extends CampaignRecord {
 export interface CampaignView {
     render(view: CampaignMachineView | null, context?: CampaignRecord): void;
     celebrateSchool?(celebration: CampaignSchoolCelebration): void;
+    showGoldLoan?(text: string): void;
     repositionGuide?(x: number, y: number): boolean;
     destroy(): void;
 }
@@ -104,7 +105,17 @@ export interface CampaignView {
 export interface CampaignViewApi {
     mount(root: HTMLElement, options: CampaignViewOptions): CampaignView;
     isCompactViewport(root?: HTMLElement | null, width?: number, height?: number): boolean;
-    compactGuideMetric(step: CampaignStep, progress: CampaignRecord): { text: string } | null;
+    compactGuideMetric(
+        step: CampaignStep,
+        progress: CampaignRecord,
+    ): {
+        text?: string;
+        kind?: string;
+        mode?: string;
+        current?: number;
+        target?: number;
+        label?: string;
+    } | null;
     resolveUiTarget(
         key: string,
         root: ParentNode,

@@ -31,6 +31,47 @@ import type {
     CampaignView,
 } from "./campaign/types.ts";
 
+const TUTORIAL_BUILDING_COST_KEYS: Record<string, { costKey: string; kind: string }> = {
+    city: { costKey: "city", kind: "City" },
+    tower: { costKey: "tower", kind: "Tower" },
+    trading_post: { costKey: "trading_post", kind: "TradingPost" },
+    port: { costKey: "port", kind: "Port" },
+    military_camp: { costKey: "military_camp", kind: "MilitaryCamp" },
+    farm: { costKey: "farm", kind: "Farm" },
+    factory: { costKey: "factory", kind: "Factory" },
+};
+function formatLoanGold(amount: number): string {
+    if (!Number.isFinite(amount) || amount <= 0) return "0";
+    if (amount >= 1_000_000) return (amount / 1_000_000).toFixed(amount >= 10_000_000 ? 0 : 1).replace(/\.0$/, "") + "M";
+    if (amount >= 1_000) return (amount / 1_000).toFixed(amount >= 10_000 ? 0 : 1).replace(/\.0$/, "") + "K";
+    return String(Math.round(amount));
+}
+function tutorialGoldSpec(step: CampaignStep): {
+    nuclearKind?: "AtomBomb" | "HydrogenBomb" | "MIRV";
+    tierIdx?: number;
+    buildingKind?: string;
+    costKey?: string;
+    upgradeKind?: string;
+    targetLevel?: number | null;
+} | null {
+    const nuke = TUTORIAL_NUKE_GOLD_STEPS[step.id];
+    if (nuke) return { nuclearKind: nuke.kind, tierIdx: nuke.tierIdx };
+    const guideTarget = step.guide?.target;
+    const triggerType = String(step.trigger?.type || "");
+    if (guideTarget === "build_site" && TUTORIAL_BUILDING_COST_KEYS[triggerType]) {
+        const entry = TUTORIAL_BUILDING_COST_KEYS[triggerType];
+        return { buildingKind: entry.kind, costKey: entry.costKey };
+    }
+    if (guideTarget === "upgrade_structure") {
+        const upgradeKind = String(step.trigger?.kind || "City");
+        const targetLevel =
+            triggerType === "structure_level" && Number(step.trigger?.value) > 0
+                ? Number(step.trigger.value)
+                : null;
+        return { upgradeKind, targetLevel };
+    }
+    return null;
+}
 const TUTORIAL_NUKE_GOLD_STEPS: Record<
     string,
     { kind: "AtomBomb" | "HydrogenBomb" | "MIRV"; tierIdx: number }
@@ -114,6 +155,9 @@ interface TutorialRuntime {
     rewardedCues: Set<string>;
     lastActionStepId: string | null;
     lastNukeGoldTopUpAt: number;
+    lastGoldTopUpAt: number;
+    seenGoldLoanSeq: number | null;
+    goldLoanCount: number;
     lastAllianceOfferAt: number;
     lastResourceOfferAt: number;
     resourceDecisionEnteredAt: number;
@@ -132,6 +176,8 @@ interface TutorialRuntime {
     guidedAmountControls: HTMLElement[];
     exchangeCues: Map<string, TutorialExchangeCue>;
     cameraCues: CampaignRecord[];
+    menuClosedStepId: string | null;
+    cueRetries: number;
     lastPreDefeatTargets: string | null;
     campaignSessionId: number;
     emoteSerial: number;
@@ -211,6 +257,9 @@ interface TutorialRuntime {
         rewardedCues: new Set(),
         lastActionStepId: null,
         lastNukeGoldTopUpAt: 0,
+        lastGoldTopUpAt: 0,
+        seenGoldLoanSeq: null,
+        goldLoanCount: 0,
         lastAllianceOfferAt: 0,
         lastResourceOfferAt: 0,
         resourceDecisionEnteredAt: 0,
@@ -229,6 +278,8 @@ interface TutorialRuntime {
         guidedAmountControls: [],
         exchangeCues: new Map(),
         cameraCues: [],
+        menuClosedStepId: null,
+        cueRetries: 0,
         lastPreDefeatTargets: null,
         campaignSessionId: 0,
         emoteSerial: 0,
@@ -279,6 +330,9 @@ interface TutorialRuntime {
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.lastNukeGoldTopUpAt = 0;
+        runtime.lastGoldTopUpAt = 0;
+        runtime.seenGoldLoanSeq = null;
+        runtime.goldLoanCount = 0;
         runtime.lastResourceOfferAt = 0;
         runtime.resourceDecisionEnteredAt = 0;
         runtime.sawResourceOffer = false;
@@ -1632,6 +1686,18 @@ interface TutorialRuntime {
         );
         const camera = tutorial.camera || {};
         const moving = camera.motion_active === true;
+        // A step that asks for another hero's menu starts with every menu closed: an open building
+        // card or panel counts as the player using the screen and would hold the camera back.
+        if (
+            targetStep.trigger?.type === "ui" &&
+            targetStep.trigger.action === "map_menu_open" &&
+            hud.map_menu?.open &&
+            !targetMapMenuOpen(targetStep, hud) &&
+            runtime.menuClosedStepId !== stepId
+        ) {
+            runtime.menuClosedStepId = stepId;
+            send("close_map_context_menu");
+        }
         const inputBusy = cameraInputActive(hud);
         if (stepId === "deploy_ffa_camera_focus") {
             runtime.cameraTargetKey = null;
@@ -1744,6 +1810,9 @@ interface TutorialRuntime {
         );
         if (currentStepCue?.camera) {
             if (!inputBusy) syncCameraShot({ ...targetStep, camera: currentStepCue.camera }, hud);
+            // A shot that could not start yet (menu open, hero not placed) is tried again next pass.
+            if (runtime.cameraShotStepId !== stepId && runtime.cueRetries++ < 60) runtime.cameraCues.push(currentStepCue);
+            else runtime.cueRetries = 0;
             runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
             runtime.expandFocusStepId = null;
             runtime.guideAutoFocusKey = null;
@@ -1883,19 +1952,13 @@ interface TutorialRuntime {
 
         const targetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
         if (targetKey !== runtime.cameraTargetKey) {
-            runtime.cameraTargetKey = targetKey;
             const anchor = mainlineTarget
                 ? cameraTargetAnchor({ marker: { target: mainlineTarget } }, hud)
                 : null;
             const player = mainlineTarget ? campaignPlayer(hud, mainlineTarget) : null;
-            if (
-                !isActiveBorderStep &&
-                !inputBusy &&
-                !moving &&
-                awayFromHome(mainlineTarget) &&
-                anchor?.offscreen &&
-                onMap(player)
-            )
+            if (!anchor?.offscreen || isActiveBorderStep || !awayFromHome(mainlineTarget) || !onMap(player)) {
+                runtime.cameraTargetKey = targetKey;
+            } else if (!inputBusy && !moving) {
                 scheduleContextCameraMove(
                     "marker:" + targetKey,
                     stepId,
@@ -1903,7 +1966,7 @@ interface TutorialRuntime {
                     Number(player.centroid_y) + 0.5,
                     function () {
                         const current = runtime.machine?.view();
-                        return Boolean(
+                        const ok = Boolean(
                             runtime.machine?.state.id === stepId &&
                             current &&
                             !current.reactionData &&
@@ -1914,8 +1977,11 @@ interface TutorialRuntime {
                                 runtime.latestHud,
                             )?.offscreen,
                         );
+                        if (ok) runtime.cameraTargetKey = targetKey;
+                        return ok;
                     },
                 );
+            }
         }
 
         if (runtime.guideAutoFocusStepId !== stepId) {
@@ -1924,7 +1990,6 @@ interface TutorialRuntime {
             clearTutorialCameraMove("guide:");
         }
         const isCameraLesson =
-            isActiveBorderStep ||
             targetStep.camera_only === true ||
             ["zoom_in", "zoom_out", "drag", "hover"].includes(targetStep.guide?.gesture || "") ||
             [
@@ -1973,6 +2038,9 @@ interface TutorialRuntime {
                       Math.round(Number(guideAnchor.worldY) / 24)
                     : null;
             const buildFocusPending = Boolean(buildFocusKey && runtime.guideAutoFocusKey !== buildFocusKey);
+            if (guideAnchor && !guideAnchor.offscreen && !buildGuide && !isWarshipGuide) {
+                runtime.guideAutoFocusKey = null;
+            }
             if (
                 guideAnchor &&
                 (guideAnchor.offscreen || needsWarshipFrame || buildFocusPending) &&
@@ -1985,10 +2053,14 @@ interface TutorialRuntime {
                 const wy = Number(guideAnchor.worldY);
                 // A moving ship re-keys on a finer cell so the camera keeps up with it.
                 const focusCell = isWarshipGuide ? 6 : 24;
-                const guideFocusKey =
+                const baseGuideFocusKey =
                     buildGuide && buildPlacing
                         ? stepId + ":placing"
                         : stepId + ":" + Math.round(wx / focusCell) + "," + Math.round(wy / focusCell);
+                const guideFocusKey =
+                    buildGuide && guideAnchor.offscreen && !buildPlacing
+                        ? baseGuideFocusKey + ":offscreen"
+                        : baseGuideFocusKey;
                 if (runtime.guideAutoFocusKey !== guideFocusKey || guideAnchor.refocus) {
                     if (isWarshipGuide) {
                         scheduleTutorialCameraMove(
@@ -2411,11 +2483,19 @@ interface TutorialRuntime {
                     hold_last_tile: assault.hold_last_tile === true,
                 });
             }
-            const nukeStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
-            if (nukeStep) {
+            const goldSpec = tutorialGoldSpec(machineView.step);
+            if (goldSpec) {
                 runtime.lastNukeGoldTopUpAt = Date.now();
+                runtime.lastGoldTopUpAt = Date.now();
                 send("grant_campaign_gold", {
-                    nuclear_kind: nukeStep.kind,
+                    ...(goldSpec.nuclearKind ? { nuclear_kind: goldSpec.nuclearKind } : {}),
+                    ...(goldSpec.buildingKind ? { building_kind: goldSpec.buildingKind } : {}),
+                    ...(goldSpec.upgradeKind
+                        ? {
+                              upgrade_kind: goldSpec.upgradeKind,
+                              ...(goldSpec.targetLevel ? { target_level: goldSpec.targetLevel } : {}),
+                          }
+                        : {}),
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
@@ -2483,20 +2563,57 @@ interface TutorialRuntime {
                 scheduleCampaignWake(machineView.step.id, 16);
             }
         }
-        const nukeGoldStep = TUTORIAL_NUKE_GOLD_STEPS[machineView.step.id];
-        if (nukeGoldStep) {
-            const livePrice = Number(hud.nuclear_prices?.[nukeGoldStep.tierIdx]);
+        const liveLoanSeq = Number(tutorial.gold_loan_seq);
+        if (Number.isFinite(liveLoanSeq)) {
+            if (runtime.seenGoldLoanSeq === null) {
+                runtime.seenGoldLoanSeq = liveLoanSeq;
+            } else if (liveLoanSeq > runtime.seenGoldLoanSeq) {
+                runtime.seenGoldLoanSeq = liveLoanSeq;
+                const loanAmount = Number(tutorial.gold_loan_amount);
+                if (Number.isFinite(loanAmount) && loanAmount >= 1) {
+                    const lineIdx = runtime.goldLoanCount++ % 4;
+                    runtime.view?.showGoldLoan?.(
+                        tr("tutorial.campaign_gold_loan_" + lineIdx, {
+                            gold: formatLoanGold(loanAmount),
+                        }),
+                    );
+                }
+            }
+        }
+        const liveGoldSpec = tutorialGoldSpec(machineView.step);
+        if (liveGoldSpec && Date.now() - runtime.lastGoldTopUpAt >= 1500) {
             const liveGold = Number(hud.gold);
+            let livePrice = NaN;
+            if (liveGoldSpec.nuclearKind && liveGoldSpec.tierIdx != null) {
+                livePrice = Number(hud.nuclear_prices?.[liveGoldSpec.tierIdx]);
+            } else if (liveGoldSpec.costKey) {
+                const placing = hud.building_placement;
+                livePrice =
+                    placing && placing.kind === liveGoldSpec.buildingKind && Number.isFinite(Number(placing.cost))
+                        ? Number(placing.cost)
+                        : Number(hud.building_costs?.[liveGoldSpec.costKey]);
+            } else if (liveGoldSpec.upgradeKind && hud.map_menu?.open && hud.map_menu.view === "building_details") {
+                const upgradeCost = Number(hud.map_menu.upgrade?.cost);
+                if (Number.isFinite(upgradeCost)) livePrice = upgradeCost;
+            }
             if (
                 Number.isFinite(livePrice) &&
                 livePrice > 0 &&
                 Number.isFinite(liveGold) &&
-                liveGold < livePrice &&
-                Date.now() - runtime.lastNukeGoldTopUpAt >= 1000
+                liveGold < livePrice
             ) {
+                runtime.lastGoldTopUpAt = Date.now();
                 runtime.lastNukeGoldTopUpAt = Date.now();
                 send("grant_campaign_gold", {
-                    nuclear_kind: nukeGoldStep.kind,
+                    price: livePrice,
+                    ...(liveGoldSpec.nuclearKind ? { nuclear_kind: liveGoldSpec.nuclearKind } : {}),
+                    ...(liveGoldSpec.buildingKind ? { building_kind: liveGoldSpec.buildingKind } : {}),
+                    ...(liveGoldSpec.upgradeKind
+                        ? {
+                              upgrade_kind: liveGoldSpec.upgradeKind,
+                              ...(liveGoldSpec.targetLevel ? { target_level: liveGoldSpec.targetLevel } : {}),
+                          }
+                        : {}),
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
@@ -3155,6 +3272,14 @@ interface TutorialRuntime {
             point = tutorial.warship;
         } else if (guide.target === "second_place_city" && step.trigger?.type === "nuke_landed") {
             point = tutorial.active_nuke;
+        } else if (
+            guide.target === "build_site" &&
+            step.id === "deploy_ffa_city_place" &&
+            runtime.latestHud.building_placement &&
+            !runtime.latestHud.building_placement.pending
+        ) {
+            redrawCampaign();
+            return;
         } else {
             return;
         }
@@ -3259,6 +3384,9 @@ interface TutorialRuntime {
         runtime.rewardedCues.clear();
         runtime.lastActionStepId = null;
         runtime.lastNukeGoldTopUpAt = 0;
+        runtime.lastGoldTopUpAt = 0;
+        runtime.seenGoldLoanSeq = null;
+        runtime.goldLoanCount = 0;
         runtime.lastResourceOfferAt = 0;
         runtime.resourceDecisionEnteredAt = 0;
         runtime.sawResourceOffer = false;

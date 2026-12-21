@@ -789,7 +789,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "deploy_ffa_diplomacy_intro",
+      "next": "br_req_ally_open",
       "objective": "tribes"
     },
     {
@@ -912,6 +912,17 @@
       "hold_after_complete_ms": 1100
     },
     {
+      "id": "br_has_tower",
+      "type": "branch",
+      "when": {
+        "fact": "towers",
+        "truthy": true
+      },
+      "then": "br_has_farm",
+      "else": "deploy_ffa_tower_intro",
+      "objective": "development"
+    },
+    {
       "id": "deploy_ffa_tower_intro",
       "type": "scene",
       "presentation": "dialogue",
@@ -989,9 +1000,27 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_farm_intro",
+      "next": "br_has_farm",
       "objective": "development",
       "hold_after_complete_ms": 1100
+    },
+    {
+      "id": "deploy_ffa_city_districts_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_city_districts_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_city_districts_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_era2_intro",
+      "objective": "development"
     },
     {
       "id": "deploy_ffa_era2_intro",
@@ -1104,9 +1133,20 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_tower_intro",
+      "next": "br_req_aid_pending",
       "objective": "development",
       "hold_after_complete_ms": 1100
+    },
+    {
+      "id": "br_has_farm",
+      "type": "branch",
+      "when": {
+        "fact": "farms",
+        "truthy": true
+      },
+      "then": "deploy_ffa_ask_intro",
+      "else": "deploy_ffa_farm_intro",
+      "objective": "development"
     },
     {
       "id": "deploy_ffa_farm_intro",
@@ -1186,9 +1226,145 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_era3_intro",
+      "next": "deploy_ffa_ask_intro",
       "objective": "development",
       "hold_after_complete_ms": 1100
+    },
+    {
+      "id": "deploy_ffa_ask_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_ask_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_ask_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_ask_menu",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_ask_menu",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_ask_menu_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_ask_menu_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_menu_open",
+        "value": 1
+      },
+      "guide": {
+        "kind": "world",
+        "target": "nameplate",
+        "gesture": "tap"
+      },
+      "dim_outside": true,
+      "camera": {
+        "shot": "link",
+        "to": "offering_ally",
+        "seconds": 2
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "offering_ally"
+      },
+      "next": "deploy_ffa_ask_transfer",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_ask_transfer",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_ask_transfer_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_ask_transfer_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "map_request",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "map_request",
+        "gesture": "tap"
+      },
+      "dim_outside": true,
+      "camera": {
+        "shot": "link",
+        "to": "offering_ally",
+        "seconds": 2
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "marker": {
+        "target": "offering_ally"
+      },
+      "next": "deploy_ffa_ask_request",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_ask_request",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_ask_request_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_ask_request_hint",
+      "trigger": {
+        "type": "resource_request",
+        "scope": "step",
+        "target": "offering_ally",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "transfer_request",
+        "gesture": "tap"
+      },
+      "dim_outside": true,
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "paused_action": "request_resources_stay_paused",
+      "marker": {
+        "target": "offering_ally"
+      },
+      "next": "deploy_ffa_era3_intro",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "br_has_factory",
+      "type": "branch",
+      "when": {
+        "fact": "factories",
+        "truthy": true
+      },
+      "then": "br_has_trading",
+      "else": "deploy_ffa_factory_intro",
+      "objective": "development"
     },
     {
       "id": "deploy_ffa_factory_intro",
@@ -1269,9 +1445,20 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_trading_intro",
+      "next": "br_has_trading",
       "objective": "development",
       "hold_after_complete_ms": 1100
+    },
+    {
+      "id": "br_has_trading",
+      "type": "branch",
+      "when": {
+        "fact": "trading_posts",
+        "truthy": true
+      },
+      "then": "br_has_camp",
+      "else": "deploy_ffa_trading_intro",
+      "objective": "development"
     },
     {
       "id": "deploy_ffa_trading_intro",
@@ -1351,9 +1538,20 @@
       "marker": {
         "target": "player"
       },
-      "next": "deploy_ffa_camp_school_intro",
+      "next": "br_has_camp",
       "objective": "development",
       "hold_after_complete_ms": 1100
+    },
+    {
+      "id": "br_has_camp",
+      "type": "branch",
+      "when": {
+        "fact": "military_camps",
+        "truthy": true
+      },
+      "then": "br_coastal_site",
+      "else": "deploy_ffa_camp_school_intro",
+      "objective": "development"
     },
     {
       "id": "deploy_ffa_camp_school_intro",
@@ -1436,24 +1634,6 @@
       "objective": "development",
       "next": "br_coastal_site",
       "hold_after_complete_ms": 1100
-    },
-    {
-      "id": "deploy_ffa_diplomacy_intro",
-      "type": "scene",
-      "presentation": "dialogue",
-      "show_title": true,
-      "speaker": "six_sky",
-      "pause_game": true,
-      "title_key": "tutorial.campaign_deploy_ffa_diplomacy_intro_title",
-      "body_key": "tutorial.campaign_deploy_ffa_diplomacy_intro_body",
-      "host": {
-        "sprite": "six_sky_pose",
-        "enter": "slide_left",
-        "idle": "breathe",
-        "side": "left"
-      },
-      "next": "br_req_ally_open",
-      "objective": "diplomacy"
     },
     {
       "id": "deploy_ffa_offer_intro",
@@ -1547,7 +1727,7 @@
         "side": "auto"
       },
       "pause_game": false,
-      "next": "br_req_aid_pending",
+      "next": "deploy_ffa_city_districts_intro",
       "objective": "diplomacy",
       "hold_after_complete_ms": 2600
     },
@@ -1784,7 +1964,7 @@
       "campaign_offer_resource_request_on_enter": {
         "faction_id": "requested_ally"
       },
-      "next": "deploy_ffa_era2_intro",
+      "next": "br_has_tower",
       "objective": "diplomacy",
       "focus": "requests",
       "hold_after_complete_ms": 350
@@ -2523,7 +2703,8 @@
       },
       "grant_gold_on_enter": 85000,
       "next": "deploy_ffa_nuclear_camp_intro",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "hold_after_complete_ms": 600
     },
     {
       "id": "deploy_ffa_nuclear_camp_intro",
@@ -2669,7 +2850,8 @@
       },
       "grant_gold_on_enter": 6000,
       "next": "deploy_ffa_rankings_intro",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "hold_after_complete_ms": 600
     },
     {
       "id": "deploy_ffa_rankings_intro",
@@ -2944,7 +3126,8 @@
       },
       "grant_gold_on_enter": 6500,
       "next": "deploy_ffa_hydrogen_intro",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "hold_after_complete_ms": 600
     },
     {
       "id": "deploy_ffa_hydrogen_intro",
@@ -3115,7 +3298,8 @@
       },
       "grant_gold_on_enter": 12000,
       "next": "deploy_ffa_mirv_intro",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "hold_after_complete_ms": 600
     },
     {
       "id": "deploy_ffa_mirv_intro",
@@ -3267,9 +3451,85 @@
         "target": "landing",
         "gesture": "tap"
       },
-      "next": "deploy_ffa_factory_intro",
+      "next": "deploy_ffa_cross_landed",
       "objective": "navigation",
-      "hold_after_complete_ms": 350
+      "hold_after_complete_ms": 600
+    },
+    {
+      "id": "deploy_ffa_cross_landed",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_cross_landed_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_cross_landed_hint",
+      "trigger": {
+        "type": "landing",
+        "scope": "total",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "landing",
+        "gesture": "tap",
+        "show_label": false
+      },
+      "next": "deploy_ffa_cross_menu_intro",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600
+    },
+    {
+      "id": "deploy_ffa_cross_menu_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_cross_menu_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_cross_menu_intro_body",
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_cross_menu",
+      "objective": "navigation"
+    },
+    {
+      "id": "deploy_ffa_cross_menu",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_cross_menu_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_cross_menu_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "step",
+        "unit": "TransportShip",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "landing",
+        "gesture": "tap"
+      },
+      "next": "br_has_factory",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600
     },
     {
       "id": "deploy_ffa_automator_intro",
@@ -3693,7 +3953,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_offer_intro",
-      "else": "br_req_aid_pending",
+      "else": "deploy_ffa_city_districts_intro",
       "objective": "diplomacy"
     },
     {
@@ -3704,7 +3964,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_resource_request_intro",
-      "else": "deploy_ffa_era2_intro",
+      "else": "br_has_tower",
       "objective": "diplomacy"
     },
     {
@@ -3715,7 +3975,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_boat_intro",
-      "else": "deploy_ffa_factory_intro",
+      "else": "br_has_factory",
       "objective": "navigation"
     },
     {
@@ -3954,10 +4214,6 @@
       "x": 3470,
       "y": 1560
     },
-    "deploy_ffa_diplomacy_intro": {
-      "x": 60,
-      "y": 1810
-    },
     "br_req_ally_open": {
       "x": 370,
       "y": 1810
@@ -4076,6 +4332,38 @@
     },
     "deploy_ffa_cross": {
       "x": 1920,
+      "y": 2310
+    },
+    "deploy_ffa_cross_landed": {
+      "x": 2230,
+      "y": 2480
+    },
+    "br_has_tower": {
+      "x": 0,
+      "y": 2810
+    },
+    "br_has_farm": {
+      "x": 310,
+      "y": 2810
+    },
+    "br_has_factory": {
+      "x": 620,
+      "y": 2810
+    },
+    "br_has_trading": {
+      "x": 930,
+      "y": 2810
+    },
+    "br_has_camp": {
+      "x": 1240,
+      "y": 2810
+    },
+    "deploy_ffa_cross_menu_intro": {
+      "x": 2230,
+      "y": 2310
+    },
+    "deploy_ffa_cross_menu": {
+      "x": 2540,
       "y": 2310
     },
     "deploy_ffa_factory_intro": {
@@ -4381,6 +4669,26 @@
     "deploy_ffa_tribe_attack_last": {
       "x": 1300,
       "y": 1810
+    },
+    "deploy_ffa_city_districts_intro": {
+      "x": 60,
+      "y": 1810
+    },
+    "deploy_ffa_ask_intro": {
+      "x": 3160,
+      "y": 2060
+    },
+    "deploy_ffa_ask_menu": {
+      "x": 3470,
+      "y": 2060
+    },
+    "deploy_ffa_ask_transfer": {
+      "x": 3780,
+      "y": 2060
+    },
+    "deploy_ffa_ask_request": {
+      "x": 4090,
+      "y": 2060
     }
   }
 }

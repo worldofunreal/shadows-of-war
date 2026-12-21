@@ -152,6 +152,28 @@ impl SowEngine {
         );
     }
 
+    /// Milliseconds a campaign ally takes to answer an alliance request.
+    const CAMPAIGN_ALLIANCE_REPLY_MS: f64 = 3000.0;
+
+    fn campaign_alliance_reply_due_for(&self, bot_id: u16, proposer: u16) -> bool {
+        let tick_ms = f64::from(self.state.config.tick_rate_ms.max(1.0));
+        let wait = (Self::CAMPAIGN_ALLIANCE_REPLY_MS / tick_ms).ceil() as u32;
+        let now = self.current_tick_u32();
+        self.alliances_proposed.iter().any(|prop| {
+            prop.target == bot_id
+                && prop.proposer == proposer
+                && now >= prop.created_tick.saturating_add(wait)
+        })
+    }
+
+    /// True once any request to this campaign ally has waited out the reply time.
+    pub(super) fn campaign_alliance_reply_due(&self, bot_id: u16) -> bool {
+        self.campaign_accepts_alliance_requests_ids.contains(&bot_id)
+            && self.alliances_proposed.iter().any(|prop| {
+                prop.target == bot_id && self.campaign_alliance_reply_due_for(bot_id, prop.proposer)
+            })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn nation_run_diplomacy_for_slot_indexed(
         &mut self,
@@ -206,7 +228,9 @@ impl SowEngine {
                     .campaign_accepts_alliance_requests_ids
                     .contains(&bot_id)
                 {
-                    proposals_to_accept.push(proposer);
+                    if self.campaign_alliance_reply_due_for(bot_id, proposer) {
+                        proposals_to_accept.push(proposer);
+                    }
                     continue;
                 }
                 let current_points = self.state.player(bot_id).unwrap().iq_points;

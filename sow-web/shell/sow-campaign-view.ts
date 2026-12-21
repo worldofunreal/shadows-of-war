@@ -43,7 +43,17 @@ export function isCameraCue(step: CampaignStep): boolean {
         ["zoom_in", "zoom_out", "drag", "hover"].includes(step.guide.gesture),
     );
 }
-export function compactGuideMetric(step: CampaignStep, progress: CampaignRecord): { text: string } | null {
+export function compactGuideMetric(
+    step: CampaignStep,
+    progress: CampaignRecord,
+): {
+    text?: string;
+    kind?: string;
+    mode?: string;
+    current?: number;
+    target?: number;
+    label?: string;
+} | null {
     const trigger = (step && step.trigger) || {};
     if (
         !step ||
@@ -70,6 +80,15 @@ export function compactGuideMetric(step: CampaignStep, progress: CampaignRecord)
         const pct = Math.max(0, Math.min(100, current)).toFixed(2);
         return {
             text: pct + "% / " + Math.ceil(target) + "%",
+        };
+    }
+    if (trigger.type === "structure_level" && target > 1) {
+        return {
+            kind: "distance",
+            mode: "progress",
+            current: Math.max(0, Math.min(target, current)),
+            target,
+            label: Math.floor(current).toLocaleString() + " / " + Math.ceil(target).toLocaleString(),
         };
     }
     if (target > 1)
@@ -113,6 +132,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         homeGuideAnimationStep: string | null = null;
     let hostNudgeTimer = 0,
         hostPokeTimer = 0,
+        goldLoanTimer = 0,
+        goldLoanText = "",
+        goldLoanUntil = 0,
         hostNudgeStepId: string | null = null,
         hostNudgeFired = false,
         lastHostStepId: string | null = null,
@@ -537,6 +559,12 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearTimeout(hostPokeTimer);
             hostPokeTimer = 0;
         }
+        if (goldLoanTimer) {
+            clearTimeout(goldLoanTimer);
+            goldLoanTimer = 0;
+        }
+        goldLoanText = "";
+        goldLoanUntil = 0;
         if (hostSwapAnimation) {
             hostSwapAnimation.cancel();
             hostSwapAnimation = null;
@@ -995,7 +1023,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 hostNudgeFired && hostConfig.nudge_key
                     ? hostConfig.nudge_key
                     : step.hint_key || step.body_key || step.title_key;
-            const calloutText = context.hintOverride || t(calloutKey, context.hintValues);
+            const loanActive = Boolean(goldLoanText && Date.now() < goldLoanUntil);
+            const calloutText = loanActive
+                ? goldLoanText
+                : context.hintOverride || t(calloutKey, context.hintValues);
             const enterKind = firstAppearance
                 ? hostConfig.enter || "slide_left"
                 : hostConfig.enter || "swap_pop";
@@ -1014,7 +1045,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 reducedMotion,
                 delay: bubbleDelay,
             });
-            hostCallout.classList.toggle("is-nudged", hostNudgeFired);
+            hostCallout.classList.toggle("is-nudged", hostNudgeFired || loanActive);
             // A step that talks again (the next tap of a count) gets the same hop as a nudge.
             if (!stepChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
                 if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function")
@@ -1575,7 +1606,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         guideLastPulseValue = NaN;
         guideLastPulseAt = 0;
         gestureMetric.hidden = true;
-        gestureMetric.classList.remove("is-text", "is-distance");
+        gestureMetric.classList.remove("is-text", "is-distance", "is-progress", "is-complete");
         gestureLabel.classList.remove("has-distance-metric");
         gestureMetric.removeAttribute("role");
         gestureMetric.removeAttribute("aria-label");
@@ -2191,11 +2222,16 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 }
             },
         });
+        // A waiting hand shows the building's own construction ratio, never the lesson's level count.
         const guideMetric =
             context.guideMetric ||
-            (showGesture && step.id !== "deploy_ffa_dominate"
-                ? compactGuideMetric(step, progress)
-                : null);
+            (anchor?.waiting
+                ? Number.isFinite(anchor.progress)
+                    ? { kind: "distance", mode: "progress", current: anchor.progress * 100, target: 100 }
+                    : null
+                : showGesture && step.id !== "deploy_ffa_dominate"
+                  ? compactGuideMetric(step, progress)
+                  : null);
         renderGuideMetric(
             // Camera cues keep only the distance left to a camera target.
             cameraCue && guideMetric?.kind !== "distance"
@@ -2229,6 +2265,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 pad: 6,
                 radius: anchor.round ? undefined : 8,
                 round: anchor.round === true,
+                ...(anchor.cameraTracked ? { retarget: false } : {}),
                 // `dim_outside: false` keeps the map lit while the player still acts on it.
                 dim:
                     step.dim_outside !== false &&
@@ -2480,9 +2517,65 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         return true;
     }
+    function showGoldLoan(text: string) {
+        if (destroyed || !text) return;
+        if (goldLoanTimer) {
+            clearTimeout(goldLoanTimer);
+            goldLoanTimer = 0;
+        }
+        goldLoanText = text;
+        goldLoanUntil = Date.now() + 1450;
+        const reducedMotion = reducedMotionActive();
+        const modal = Boolean(model && ["scene", "choice", "end"].includes(model.step.type));
+        if (!modal && !root.hidden && root.classList.contains("has-host")) {
+            updateBubble({
+                bubble: hostCallout,
+                textEl: hostCalloutText,
+                state: hostBubbleState,
+                text,
+                visible: true,
+                mode: "words",
+                reducedMotion,
+            });
+            hostCallout.classList.add("is-nudged");
+            lastCalloutText = text;
+            if (!reducedMotion && typeof hostFigure.animate === "function") {
+                hostFigure.animate(
+                    [
+                        { transform: "translate3d(0, 0, 0) scale(1)" },
+                        { transform: "translate3d(0, -10px, 0) scale(1.04)", offset: 0.36 },
+                        { transform: "translate3d(0, 1px, 0) scale(0.99)", offset: 0.72 },
+                        { transform: "translate3d(0, 0, 0) scale(1)" },
+                    ],
+                    { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+                );
+            }
+        }
+        const goldBadge = doc.querySelector<HTMLElement>(".sow-hud__nameplate-stat--gold");
+        if (!reducedMotion && goldBadge && typeof goldBadge.animate === "function") {
+            goldBadge.animate(
+                [
+                    { transform: "scale(1)", filter: "brightness(1)" },
+                    { transform: "scale(1.16)", filter: "brightness(1.55)", offset: 0.25 },
+                    { transform: "scale(1.04)", filter: "brightness(1.25)", offset: 0.65 },
+                    { transform: "scale(1)", filter: "brightness(1)" },
+                ],
+                { duration: 950, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+            );
+        }
+        goldLoanTimer = setTimeout(() => {
+            goldLoanTimer = 0;
+            goldLoanText = "";
+            goldLoanUntil = 0;
+            if (!destroyed && !root.hidden && model) {
+                render(model, lastRenderContext);
+            }
+        }, 1450);
+    }
     return {
         render,
         celebrateSchool,
+        showGoldLoan,
         repositionGuide,
         destroy() {
             releaseFocus();

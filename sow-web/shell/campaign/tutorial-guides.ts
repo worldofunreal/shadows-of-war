@@ -252,6 +252,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   offscreen: point.offscreen,
                   ...anchorWorld(point),
                   cameraTracked: true,
+                  progress: Number.isFinite(point.progress) ? Number(point.progress) : undefined,
               }
             : null;
     }
@@ -315,6 +316,32 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             }
                         }
                     }
+                    const measurePlacementArrows = () => {
+                        const arrows = Array.from(
+                            document.querySelectorAll<HTMLElement>(
+                                "#sow-hud-placement-overlay:not(.hidden) [data-placement-nudge]:not(:disabled)",
+                            ),
+                        ).filter((el) => el.getClientRects().length > 0);
+                        if (!arrows.length) return null;
+                        let minL = Infinity,
+                            minT = Infinity,
+                            maxR = -Infinity,
+                            maxB = -Infinity;
+                        for (const el of arrows) {
+                            const r = el.getBoundingClientRect();
+                            minL = Math.min(minL, r.left);
+                            minT = Math.min(minT, r.top);
+                            maxR = Math.max(maxR, r.right);
+                            maxB = Math.max(maxB, r.bottom);
+                        }
+                        return {
+                            arrows,
+                            centerX: (minL + maxR) / 2,
+                            centerY: (minT + maxB) / 2,
+                            width: Math.max(48, maxR - minL + 8),
+                            height: Math.max(48, maxB - minT + 8),
+                        };
+                    };
                     if (cityPreviewStage === "drag") {
                         const preview = mapGuideAnchor({
                             x: placement.anchor_x,
@@ -322,11 +349,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             world_x: placement.world_x,
                             world_y: placement.world_y,
                         });
-                        if (preview) {
+                        const bounds = measurePlacementArrows();
+                        if (preview || bounds) {
+                            const cx = bounds ? bounds.centerX : preview!.x;
+                            const cy = bounds ? bounds.centerY : preview!.y;
                             return {
-                                ...preview,
+                                ...(preview || { x: cx, y: cy }),
+                                x: cx,
+                                y: cy,
+                                spotlightX: cx,
+                                spotlightY: cy,
                                 width: 84,
                                 height: 84,
+                                cameraTracked: true,
                                 dimOutside: false,
                                 gesture: "drag",
                                 cityStage: "drag",
@@ -338,32 +373,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         }
                     }
                     if (cityPreviewStage === "nudge") {
-                        const arrows = Array.from(
-                            document.querySelectorAll<HTMLElement>(
-                                "#sow-hud-placement-overlay:not(.hidden) [data-placement-nudge]:not(:disabled)",
-                            ),
-                        ).filter((el) => el.getClientRects().length > 0);
-                        if (arrows.length) {
+                        const bounds = measurePlacementArrows();
+                        if (bounds) {
                             const rightArrow =
-                                arrows.find((el) => el.dataset.placementNudge === "right") || arrows[0];
-                            let minL = Infinity,
-                                minT = Infinity,
-                                maxR = -Infinity,
-                                maxB = -Infinity;
-                            for (const el of arrows) {
-                                const r = el.getBoundingClientRect();
-                                minL = Math.min(minL, r.left);
-                                minT = Math.min(minT, r.top);
-                                maxR = Math.max(maxR, r.right);
-                                maxB = Math.max(maxB, r.bottom);
-                            }
+                                bounds.arrows.find((el) => el.dataset.placementNudge === "right") ||
+                                bounds.arrows[0];
                             const base = window.SOWCampaignView.resolveUiAnchor(rightArrow);
                             return {
                                 ...base,
-                                spotlightX: (minL + maxR) / 2,
-                                spotlightY: (minT + maxB) / 2,
-                                spotlightWidth: Math.max(48, maxR - minL + 8),
-                                spotlightHeight: Math.max(48, maxB - minT + 8),
+                                spotlightX: bounds.centerX,
+                                spotlightY: bounds.centerY,
+                                spotlightWidth: bounds.width,
+                                spotlightHeight: bounds.height,
+                                cameraTracked: true,
                                 dimOutside: true,
                                 control: rightArrow,
                                 gesture: "tap",
@@ -460,6 +482,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (target && target !== "player") {
             const targetAnchor = targetNameplate(tutorial);
             if (targetAnchor) return targetAnchor;
+            // Off screen, the target still gets the anchor: the hand points the way and the camera
+            // goes there, instead of the guide landing on the player's own land.
+            if (tutorial.target_nameplate?.offscreen === true) {
+                const away = mapGuideAnchor(tutorial.target_nameplate);
+                if (away && Number.isFinite(Number(away.worldX))) return away;
+            }
         }
         return playerAnchor(tutorial) || targetNameplate(tutorial);
     }
@@ -669,7 +697,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const handKey = stepTextKey(
                     step,
                     (context.zoomMode === "pinch" ? "_mobile" : "_desktop") +
-                        (current >= target - 1 ? "_last_action" : current > 0 ? "_repeat_action" : "_action"),
+                        (current > 0 && current >= target - 1
+                            ? "_last_action"
+                            : current > 0
+                              ? "_repeat_action"
+                              : "_action"),
                 );
                 if ((current > 0 || target === 1) && hasText(handKey)) context.gestureLabel = tr(handKey);
             }
@@ -991,6 +1023,35 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return anchor && !anchor.offscreen ? anchor : null;
         }
         if (guide.kind === "world" && guide.target === "landing") {
+            if (step.id === "deploy_ffa_cross_menu") {
+                // The second boat goes through the circle menu: the hand holds a shore, then taps Fleet.
+                const fleetBtn = hud?.map_menu?.open
+                    ? document.querySelector<HTMLElement>(
+                          '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="fleet"]:not(:disabled)',
+                      )
+                    : null;
+                if (fleetBtn && fleetBtn.getClientRects().length > 0) {
+                    return {
+                        ...window.SOWCampaignView.resolveUiAnchor(fleetBtn),
+                        control: fleetBtn,
+                        gesture: "tap",
+                        instruction: tr("tutorial.campaign_deploy_ffa_cross_menu_pick_action"),
+                    };
+                }
+                const shore = mapGuideAnchor(tutorial.landing);
+                if (shore && Number(tutorial.facts?.boats_in_flight || 0) === 0) {
+                    const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+                    return {
+                        ...shore,
+                        gesture: coarse ? "hold" : "tap",
+                        instruction: tr(
+                            coarse
+                                ? "tutorial.campaign_deploy_ffa_cross_menu_mobile_action"
+                                : "tutorial.campaign_deploy_ffa_cross_menu_desktop_action",
+                        ),
+                    };
+                }
+            }
             if (Number(tutorial.facts?.boats_in_flight || 0) > 0 && tutorial.active_boat) {
                 const boat = mapGuideAnchor(tutorial.active_boat);
                 if (boat) return { ...boat, instruction: tr(step.title_key) };
@@ -1230,18 +1291,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                       "#sow-hud-map-menu.is-building-card:not(.hidden):not(.is-closing)",
                                   )
                                 : null;
-                        if (
-                            cardEl &&
-                            cardEl.getClientRects().length > 0 &&
-                            window.SOWCampaignView &&
-                            typeof window.SOWCampaignView.resolveUiAnchor === "function"
-                        ) {
-                            return {
-                                ...window.SOWCampaignView.resolveUiAnchor(cardEl, null),
-                                waiting: true,
-                                instruction: progressLabel(openBuilding.level),
-                            };
-                        }
+                        // The open card already says it and runs its own bar: the hand stays quiet.
+                        if (cardEl && cardEl.getClientRects().length > 0) return null;
                         const busyAnchor = mapGuideAnchor(busyEntry);
                         if (busyAnchor) {
                             return {
@@ -1383,6 +1434,25 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 step.marker &&
                 !targetMapMenuOpen(step, hud)
             ) {
+                const plate =
+                    mapGuideAnchor(tutorial.target_nameplate) || mapGuideAnchor(tutorial.nameplate);
+                if (plate) {
+                    const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
+                    return {
+                        ...plate,
+                        gesture: coarse ? "hold" : "tap",
+                        instruction: plate.offscreen
+                            ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
+                            : tr(
+                                  coarse
+                                      ? "tutorial.campaign_deploy_ffa_ally_menu_mobile_action"
+                                      : "tutorial.campaign_deploy_ffa_ally_menu_desktop_action",
+                              ),
+                        ...(step.dim_outside === true && !plate.offscreen
+                            ? { width: 112, height: 112, round: true }
+                            : {}),
+                    };
+                }
                 return fallbackAnchor(step, tutorial);
             }
             if (

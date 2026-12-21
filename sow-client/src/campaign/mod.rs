@@ -280,6 +280,8 @@ struct RosterFile {
 
 /// Minimum tutorial approach size, in CSS pixels per tile, to keep focused nameplates readable.
 pub(crate) const TUTORIAL_MIN_TILE_CSS: f32 = 48.0;
+/// Close-up for build and upgrade lessons, in CSS pixels per tile: the work is seen, not implied.
+pub(crate) const TUTORIAL_BUILD_CLOSEUP_TILE_CSS: f32 = 30.0;
 const TUTORIAL_OPENING_MAX_TILE_CSS: f32 = 44.0;
 
 pub(crate) fn tutorial_camera_frame(

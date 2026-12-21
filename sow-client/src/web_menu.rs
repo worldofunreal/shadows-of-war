@@ -96,6 +96,15 @@ enum WebMenuCommand {
         #[serde(default)]
         amount: f64,
         nuclear_kind: Option<sow_core::game::NukeKind>,
+        #[serde(default)]
+        building_kind: Option<sow_core::game::BuildingKind>,
+        #[serde(default)]
+        upgrade_kind: Option<sow_core::game::BuildingKind>,
+        #[serde(default)]
+        target_level: Option<u8>,
+        /// The price the player's screen shows, when the loan must cover that exact figure.
+        #[serde(default)]
+        price: Option<f64>,
         campaign_session_id: u32,
     },
     SetTutorialPaused {
@@ -1470,14 +1479,21 @@ impl SowApp {
                 WebMenuCommand::GrantCampaignGold {
                     amount,
                     nuclear_kind,
+                    building_kind,
+                    upgrade_kind,
+                    target_level,
+                    price: shown_price,
                     campaign_session_id,
                 } => {
+                    let dynamic_loan =
+                        nuclear_kind.is_some() || building_kind.is_some() || upgrade_kind.is_some();
                     if !self.ui.tutorial_active
                         || !self.net.is_offline
                         || campaign_session_id != self.ui.campaign_session_id
-                        || match nuclear_kind {
-                            Some(_) => self.ui.tutorial_campaign.episode_id() != "deploy_ffa",
-                            None => !(1.0..=20_000_000.0).contains(&amount),
+                        || if dynamic_loan {
+                            self.ui.tutorial_campaign.episode_id() != "deploy_ffa"
+                        } else {
+                            !(1.0..=20_000_000.0).contains(&amount)
                         }
                     {
                         continue;
@@ -1485,18 +1501,70 @@ impl SowApp {
                     let Some(human) = self.sim.my_player_id else {
                         continue;
                     };
+                    let required_gold = if let Some(kind) = nuclear_kind {
+                        self.sim
+                            .engine
+                            .as_ref()
+                            .map(|engine| engine.nuclear_price(human, kind))
+                    } else if let Some(kind) = building_kind {
+                        let placement_cost = self
+                            .ui
+                            .app
+                            .hud_state
+                            .building_placement
+                            .filter(|placement| placement.kind == kind)
+                            .and_then(|placement| {
+                                self.building_foundation_quote_at(kind, placement.tile_idx)
+                                    .map(|(_, cost)| cost)
+                            });
+                        Some(
+                            placement_cost
+                                .unwrap_or(self.ui.app.hud_state.building_costs[kind as usize]),
+                        )
+                    } else if let Some(kind) = upgrade_kind {
+                        self.sim.engine.as_ref().and_then(|engine| {
+                            let target = engine
+                                .buildings
+                                .iter()
+                                .filter(|b| b.owner_id == human && b.kind == kind)
+                                .filter(|b| target_level.is_none_or(|lvl| b.level < lvl))
+                                .max_by_key(|b| (!b.under_construction, b.level, b.id))?;
+                            if let Some(lvl) = target_level {
+                                engine
+                                    .structure_upgrade_to_quote(target.id, lvl)
+                                    .map(|(cost, _, _)| cost)
+                            } else {
+                                engine
+                                    .structure_upgrade_quote(target.id)
+                                    .map(|(cost, _)| cost)
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                    // The loan covers what the player's screen asks, even when the engine quotes less.
+                    let shown_price = shown_price.filter(|price| price.is_finite() && *price > 0.0);
+                    let required_gold = match (required_gold, shown_price) {
+                        (Some(quote), Some(shown)) => Some(quote.max(shown)),
+                        (None, Some(shown)) if dynamic_loan => Some(shown),
+                        (quote, _) => quote,
+                    };
+                    if dynamic_loan && required_gold.is_none() {
+                        continue;
+                    }
                     let Some(engine) = self.sim.engine.as_mut() else {
                         continue;
                     };
-                    let required_gold = nuclear_kind.map(|kind| engine.nuclear_price(human, kind));
                     if let Some(player) = engine.state.player_mut(human) {
+                        let previous_gold = player.gold;
                         let new_gold = match required_gold {
-                            Some(price) if price.is_finite() && player.gold < price => {
+                            Some(price) if price.is_finite() && price > 0.0 && player.gold < price => {
                                 (price * 1.15).ceil().min(20_000_000.0)
                             }
                             Some(_) => continue,
                             None => (player.gold + amount).min(20_000_000.0),
                         };
+                        let lent = (new_gold - previous_gold).max(0.0);
                         player.gold = new_gold;
                         self.ui.app.hud_state.gold = new_gold;
                         if let Some(snapshot) = self.sim.current_snapshot.as_mut()
@@ -1504,6 +1572,12 @@ impl SowApp {
                                 snapshot.players.iter_mut().find(|p| p.id == human)
                         {
                             snap_player.gold = new_gold;
+                        }
+                        if dynamic_loan && lent >= 1.0 {
+                            self.ui.campaign_gold_loan_seq =
+                                self.ui.campaign_gold_loan_seq.wrapping_add(1);
+                            self.ui.campaign_gold_loan_amount = lent;
+                            self.sim.last_synced_hud_key = None;
                         }
                     }
                 }
@@ -3003,7 +3077,9 @@ impl SowApp {
                                     )
                                 });
                                 // 10% past the cutoff so easing never stops on its edge.
-                                (to, zoom.max(districts * 1.1).min(zoom_ceiling))
+                                let closeup =
+                                    crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS * dpr;
+                                (to, zoom.max(districts * 1.1).max(closeup).min(zoom_ceiling))
                             }
                             CameraShotKind::Link => (to, zoom),
                         };
@@ -4440,7 +4516,7 @@ fn tutorial_collect_building_anchors(
     map_w: u32,
     under_construction: bool,
     cfg: &sow_core::game_config::GameConfig,
-) -> Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)> {
+) -> Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)> {
     if map_w == 0 {
         return Vec::new();
     }
@@ -4487,13 +4563,23 @@ fn tutorial_collect_building_anchors(
             );
             let center_tile = (footprint.left + footprint.width as i32 / 2) as u32
                 + (footprint.top + footprint.height as i32 / 2) as u32 * map_w;
-            Some((*kind, center_tile, building.id, level, cap, queued))
+            // The same ratio the building card and the map ring draw.
+            let progress = building.under_construction.then(|| {
+                crate::render::world::overlays::construction_progress(
+                    building.kind,
+                    building.active_level(),
+                    building.reserved_level(),
+                    building.ticks_until_complete,
+                    cfg.tutorial,
+                )
+            });
+            Some((*kind, center_tile, building.id, level, cap, queued, progress.flatten()))
         })
         .collect()
 }
 
 fn tutorial_project_building_anchors(
-    entries: &[(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)],
+    entries: &[(sow_core::game::BuildingKind, u32, u64, u8, u8, bool, Option<f32>)],
     map_w: u32,
     map_h: u32,
     input: &crate::app::InputState,
@@ -4506,7 +4592,7 @@ fn tutorial_project_building_anchors(
     let viewport_h = input.screen_h / sf;
     entries
         .iter()
-        .filter_map(|&(kind, center_tile, id, level, cap, queued)| {
+        .filter_map(|&(kind, center_tile, id, level, cap, queued, progress)| {
             let world_x = (center_tile % map_w) as f32 + 0.5;
             let world_y = (center_tile / map_w) as f32 + 0.5;
             tutorial_project_tile(Some(center_tile), map_w, map_h, input, sf)
@@ -4524,6 +4610,7 @@ fn tutorial_project_building_anchors(
                             "level": level,
                             "cap": cap,
                             "queued": queued,
+                            "progress": progress,
                         }),
                     )
                 })
@@ -6014,6 +6101,8 @@ fn tutorial_snapshot_payload(
         "deploy_spots": deploy_spots,
         "marker_player_id": marker_player_id,
         "emote_tokens": app.ui.nameplates.campaign_emote_ready_tokens(),
+        "gold_loan_seq": app.ui.campaign_gold_loan_seq,
+        "gold_loan_amount": app.ui.campaign_gold_loan_amount,
         "player": player_screen,
         "camera": {
             "x": app.input.camera_x,
