@@ -921,9 +921,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearHostState();
             return false;
         }
-        const spriteSrc = options.asset("campaign/sprites/" + hostConfig.sprite + ".webp");
+        const hostSpriteName = String(context.hostSpriteOverride || hostConfig.sprite);
+        const hostIdleName = String(context.hostIdleOverride || hostConfig.idle || "breathe");
+        const spriteSrc = options.asset("campaign/sprites/" + hostSpriteName + ".webp");
         const stepChanged = lastHostStepId !== step.id;
-        const spriteChanged = lastHostSprite !== hostConfig.sprite;
+        const spriteChanged = lastHostSprite !== hostSpriteName;
         const firstAppearance = lastHostStepId === null;
         root.classList.add("has-host");
         stage.hidden = false;
@@ -948,7 +950,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostBox.dataset.hostSide = side;
         hostBox.dataset.hostModal = modal ? "true" : "false";
         const liteEffects = touchEffects?.matches === true;
-        hostBox.dataset.hostIdle = reducedMotion || liteEffects ? "none" : String(hostConfig.idle || "breathe");
+        hostBox.dataset.hostIdle = reducedMotion || liteEffects ? "none" : hostIdleName;
         hostBox.dataset.hostInteractive = modal && hostConfig.interactive === true ? "true" : "false";
         // Host sprites face right, so a host on the right is mirrored to point into the screen.
         hostBox.dataset.hostFlip = String(side === "right");
@@ -1078,7 +1080,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
 
         if (!stepChanged && !spriteChanged) return true;
-        lastHostSprite = hostConfig.sprite;
+        lastHostSprite = hostSpriteName;
         if (hostSwapAnimation) {
             hostSwapAnimation.cancel();
             hostSwapAnimation = null;
@@ -1137,7 +1139,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             }
         };
         const requestId = ++hostPoseRequestId;
-        if (hostSprite.dataset.pose === hostConfig.sprite) {
+        if (hostSprite.dataset.pose === hostSpriteName) {
             hostSprite.hidden = false;
             playEntrance();
         } else {
@@ -1148,7 +1150,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     if (destroyed || requestId !== hostPoseRequestId || root.hidden) return;
                     if (sprite) {
                         sprite.className = hostSprite.className;
-                        sprite.dataset.pose = hostConfig.sprite;
+                        sprite.dataset.pose = hostSpriteName;
                         hostSprite.replaceWith(sprite);
                         hostSprite = sprite;
                     }
@@ -2217,7 +2219,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 radius: anchor.round ? undefined : 8,
                 round: anchor.round === true,
                 // `dim_outside: false` keeps the map lit while the player still acts on it.
-                dim: step.dim_outside !== false && Boolean(anchor.dimOutside || stepDimsOutside(step)),
+                dim:
+                    step.dim_outside !== false &&
+                    anchor.dimOutside !== false &&
+                    Boolean(anchor.dimOutside || stepDimsOutside(step)),
             });
         } else if (uiGuideDone && focusPanel.isOpen && focusCompletedStepId !== step.id) {
             focusCompletedStepId = step.id;
