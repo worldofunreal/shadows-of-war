@@ -59,6 +59,7 @@ const {
     EXCHANGE_GAP_MS,
     EXCHANGE_SEQUENCE_GAP_MS,
     EXCHANGE_EMOTE_ACK_TIMEOUT_MS,
+    stepDimsOutside,
     METRICS,
     COUNCIL_SELECTIONS,
     emptyCampaignUnlocks,
@@ -85,13 +86,14 @@ export function create(
             .filter((faction) => faction.can_request_alliance === true)
             .map((faction) => faction.id),
     );
-    const planner = adaptiveFFA(definition)
+    const graphFlow = definition.flow === "graph";
+    const planner = !graphFlow && adaptiveFFA(definition)
         ? createFfaObjectives()
         : null;
     const campaignEntry = entry || definition.entry;
-    // The adaptive planner has no "next" edges. Its intro grants apply to every entry point.
+    // Both adaptive FFA and graph-flow FFA grant the entry step's unlocks up front so resuming never locks buildings.
     function unlocksFor(key: string, from: string) {
-        return planner
+        return planner || graphFlow
             ? applyCampaignUnlocks(null, byId.get(definition.entry)?.unlocks)
             : campaignUnlocksAtStep(byId, from, key, state.choices, facts);
     }
@@ -167,15 +169,122 @@ export function create(
             });
         if (step.exchange) beginExchange(step.exchange, null);
     }
-    function matches(when: CampaignRecord) {
+    // Pure read-only derived predicates for graph `branch` / `interrupts` conditions (no ordering logic here).
+    function deriveGraphFacts(f: CampaignRecord, u: CampaignRecord): CampaignRecord {
+        const dead = (role: string) =>
+            Boolean(f.eliminated_faction_ids?.includes(role) || f.defeated_faction_ids?.includes(role));
+        const bordering: string[] = Array.isArray(f.bordering_faction_ids)
+            ? f.bordering_faction_ids
+            : f.contact_faction_ids || [];
+        const ready = f.ready || {},
+            busy = f.busy || {};
+        const selected = (b: CampaignRecord) => Boolean(b && b.id === f.selected_building_id);
+        const liveAllies: string[] = f.live_allies || [];
+        const hostile: string[] = f.hostile_faction_ids || [];
+        const reqSent: string[] = f.alliance_request_faction_ids || [];
+        const nukes: string[] = f.manual_nukes || [];
+        const reqAidDone = Boolean(
+            f.resource_requests_rejected_faction_ids?.includes("requested_ally") ||
+                f.resource_requests_accepted_faction_ids?.includes("requested_ally"),
+        );
+        const aliveTribes = ["tribe", "tribe_2", "tribe_3"].filter((r) => !dead(r));
+        const camp = ready.MilitaryCamp;
+        return {
+            has_city: Boolean(ready.City),
+            city_building: Boolean(busy.City),
+            city_level: Number(ready.City?.level || 0),
+            city_selected: selected(ready.City),
+            has_tower: Boolean(ready.Tower),
+            tower_building: Boolean(busy.Tower),
+            has_farm: Boolean(ready.Farm),
+            farm_building: Boolean(busy.Farm),
+            has_factory: Boolean(ready.Factory),
+            factory_building: Boolean(busy.Factory),
+            has_trading: Boolean(ready.TradingPost),
+            trading_building: Boolean(busy.TradingPost),
+            has_camp: Boolean(camp),
+            camp_building: Boolean(busy.MilitaryCamp),
+            camp_level: Number(camp?.level || 0),
+            camp_cap: Number(camp?.cap || 0),
+            camp_selected: selected(camp),
+            has_port: Boolean(ready.Port),
+            port_building: Boolean(busy.Port),
+            port_queued: Boolean(ready.Port?.queued),
+            coastal_site: Boolean(f.has_shore || f.port_site_ready || f.coast_city_needed),
+            boxed_in:
+                (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
+                !f.can_expand,
+            tribe_bordering: aliveTribes.some((r) => bordering.includes(r)),
+            tribe_1_alive: !dead("tribe"),
+            tribe_2_alive: !dead("tribe_2"),
+            tribe_3_alive: !dead("tribe_3"),
+            any_tribe_alive: aliveTribes.length > 0,
+            player_defeated_tribe: ["tribe", "tribe_2", "tribe_3"].some((r) =>
+                Boolean(f.defeated_faction_ids?.includes(r)),
+            ),
+            req_ally_open:
+                !dead("requested_ally") &&
+                !liveAllies.includes("requested_ally") &&
+                !hostile.includes("requested_ally"),
+            req_ally_pending: reqSent.includes("requested_ally"),
+            req_ally_menu: f.menu_role === "requested_ally",
+            req_ally_allied: liveAllies.includes("requested_ally"),
+            req_ally_aid_pending:
+                !dead("requested_ally") && liveAllies.includes("requested_ally") && !reqAidDone,
+            off_ally_open:
+                !dead("offering_ally") &&
+                !liveAllies.includes("offering_ally") &&
+                !hostile.includes("offering_ally"),
+            off_ally_allied: liveAllies.includes("offering_ally"),
+            has_atom: nukes.includes("AtomBomb"),
+            has_hydrogen: nukes.includes("HydrogenBomb"),
+            has_mirv: nukes.includes("MIRV"),
+            atom_selected: f.selected_nuke === "AtomBomb",
+            hydrogen_selected: f.selected_nuke === "HydrogenBomb",
+            mirv_selected: f.selected_nuke === "MIRV",
+            council_nukes_on:
+                Boolean(
+                    (Number.isInteger(f.council_mask) && (Number(f.council_mask) & 1024) === 0) ||
+                        u.hud_council_nukes_on ||
+                        f.council_configured,
+                ),
+            can_betray_offering: !dead("offering_ally") && liveAllies.includes("offering_ally"),
+            can_betray_requested: !dead("requested_ally") && liveAllies.includes("requested_ally"),
+            rankings_second: Boolean(u.rankings_second),
+        };
+    }
+    let derivedFacts: CampaignRecord = Object.create(null);
+    function matches(when: CampaignRecord): boolean {
+        if (!when || typeof when !== "object") return false;
+        if (Array.isArray(when.all)) return when.all.every((clause: CampaignRecord) => matches(clause));
+        if (Array.isArray(when.any)) return when.any.some((clause: CampaignRecord) => matches(clause));
+        if (when.not) return !matches(when.not);
         if (when.choice) return state.choices[when.choice] === when.equals;
-        return Number(facts[when.fact] || 0) >= when.gte;
+        if (!when.fact) return false;
+        const val = when.fact in facts ? facts[when.fact] : derivedFacts[when.fact];
+        if (when.truthy === true) return Boolean(val);
+        if (when.truthy === false) return !val;
+        if ("eq" in when) return val === when.eq;
+        if ("includes" in when) return Array.isArray(val) && val.includes(when.includes);
+        if ("lte" in when) return Number(val || 0) <= Number(when.lte);
+        return Number(val || 0) >= Number(when.gte ?? 1);
+    }
+    const interruptReturnStack: string[] = [];
+    const interruptsFired = new Set<string>();
+    const activeInterrupts = new Set<string>();
+    let cameraSettleStartedMs: number | null = null;
+    function popInterruptReturn(): string | null {
+        while (interruptReturnStack.length) {
+            const back = interruptReturnStack.pop()!;
+            if (byId.has(back)) return back;
+        }
+        return null;
     }
     function progress() {
         const step = byId.get(state.id),
             trigger = step!.trigger;
         if (!trigger) return { current: 0, target: 0 };
-        if (planner) {
+        if (planner || graphFlow) {
             if (state.id === "deploy_ffa_zoom_in" || state.id === "deploy_ffa_zoom") {
                 // Jest #04: "One pinch out should be enough." One deliberate gesture from this
                 // lesson's starting scale passes, on touch, trackpad and wheel alike.
@@ -770,7 +879,13 @@ export function create(
         return remaining.length ? Math.max(1, Math.min(...remaining)) : null;
     }
     function pausesForStep(step: CampaignStep) {
-        if (step.pause_game === true || step.type === "choice" || step.type === "end") return true;
+        if (
+            step.pause_game === true ||
+            stepDimsOutside(step) ||
+            step.type === "choice" ||
+            step.type === "end"
+        )
+            return true;
         if (step.type !== "scene") return false;
         if (
             ["dialogue", "chapter", "celebration"].includes(step.presentation || "")
@@ -924,8 +1039,8 @@ export function create(
             step,
             line,
             progress: result,
-            objective: planner?.objective(state.id),
-            focus: planner?.focus(state.id),
+            objective: step.objective ?? planner?.objective(state.id),
+            focus: step.focus ?? planner?.focus(state.id) ?? step.objective,
             required_target_lost: requiredTargetLost,
             paused,
             paused_action: stepPausedAction,
@@ -1229,17 +1344,26 @@ export function create(
             hooks.onStepComplete?.(step);
             return true;
         }
-        let destination = step!.next;
+        let destination =
+            step!.type === "branch"
+                ? matches(step!.when || {})
+                    ? step!.then
+                    : step!.else
+                : step!.next;
         if (step!.type === "choice") {
             const answer = step!.choices.find((option: CampaignRecord) => option.id === choiceId);
             if (!answer) return false;
             state.choices[step!.id] = answer.id;
             destination = answer.next;
-        } else {
+        } else if (step!.type !== "branch") {
             const route = (step!.routes || []).find((route: CampaignRecord) => matches(route.when));
             if (route) destination = route.next;
         }
-        if (typeof destination !== "string" || !byId.has(destination)) return false;
+        if (typeof destination !== "string" || !byId.has(destination)) {
+            const returnTo = popInterruptReturn();
+            if (!returnTo) return false;
+            destination = returnTo;
+        }
         if (!state.completed.includes(step!.id)) state.completed.push(step!.id);
         // A step's emote directive takes effect exactly when the step completes.
         cancelBackgroundEmoteFor(step!);
@@ -1251,6 +1375,7 @@ export function create(
         currentTimeMs = readClock();
         facts = copy(nextFacts || {});
         ui = { ...(nextUi || {}) };
+        if (graphFlow) derivedFacts = deriveGraphFacts(facts, ui);
         if (initial == null) {
             initial = copy(facts);
             initialUi = { ...ui };
@@ -1277,6 +1402,36 @@ export function create(
             if (finishStep && state.id !== finishStep.id) {
                 activeReaction = null;
                 enter(finishStep.id);
+            }
+        }
+        if (!planner && Array.isArray(definition.interrupts) && !activeReaction && !exchange) {
+            for (const item of definition.interrupts) {
+                if (!item || typeof item.id !== "string") continue;
+                if (!matches(item.when)) {
+                    activeInterrupts.delete(item.id);
+                    // If the player resolved/expired the interrupt (e.g., era timer ended), return automatically.
+                    if (item.entry === state.id && interruptReturnStack.length) {
+                        const returnTo = popInterruptReturn();
+                        if (returnTo) enter(returnTo);
+                    }
+                }
+            }
+            const hit = definition.interrupts.find(
+                (item) =>
+                    item &&
+                    typeof item.entry === "string" &&
+                    byId.has(item.entry) &&
+                    item.entry !== state.id &&
+                    !(item.once && interruptsFired.has(item.id)) &&
+                    !activeInterrupts.has(item.id) &&
+                    !interruptReturnStack.includes(item.entry) &&
+                    matches(item.when),
+            );
+            if (hit) {
+                interruptsFired.add(hit.id);
+                activeInterrupts.add(hit.id);
+                interruptReturnStack.push(state.id);
+                enter(hit.entry);
             }
         }
         const current = byId.get(state.id)!;
@@ -1356,6 +1511,11 @@ export function create(
                 }
             }
             if (activeReaction) return view();
+            // Branch nodes evaluate immediately and follow `then` or `else` without waiting.
+            if (step!.type === "branch") {
+                if (!advance(null, step!.id)) break;
+                continue;
+            }
             // Emote-only scenes hand off immediately; exchanges stop only at a dialogue line.
             if (exchangeOnlyScene(step!) && !exchange) {
                 if (!advance(null, step!.id)) break;
@@ -1371,6 +1531,11 @@ export function create(
                     break;
                 }
                 if (currentTimeMs < waitUntilMs) break;
+            }
+            if (!unavailable && step.wait_for_camera_settle === true) {
+                if (cameraSettleStartedMs === null) cameraSettleStartedMs = currentTimeMs;
+                if (facts.camera_motion_active === true && currentTimeMs - cameraSettleStartedMs < 1500) break;
+                cameraSettleStartedMs = null;
             }
             if (!advance(null, step!.id, true)) break;
         }

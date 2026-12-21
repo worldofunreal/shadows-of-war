@@ -8,7 +8,12 @@ import type {
     CampaignUnlocks,
 } from "./types.ts";
 
-export const TYPES: CampaignStepType[] = ["scene", "choice", "objective", "guide", "end"];
+export const TYPES: CampaignStepType[] = ["scene", "choice", "objective", "guide", "branch", "end"];
+/** Single source of truth: whether a step uses the dark focus spotlight (and must pause). */
+export function stepDimsOutside(step: CampaignStep | null | undefined): boolean {
+    if (!step?.guide || step.dim_outside === false) return false;
+    return step.dim_outside === true || step.guide.kind === "ui";
+}
 export const TEAMS = Object.freeze(["Red", "Blue"]);
 export const CAMERA_SHOTS = Object.freeze(["reveal", "approach", "threat", "link"]);
 // Emote = a short bubble on the speaker's nameplate. Exchange = ordered campaign lines;
@@ -232,6 +237,12 @@ export function campaignEdges(
     choices?: CampaignRecord,
     facts?: CampaignRecord,
 ): string[] {
+    if (step.type === "branch") {
+        const out: string[] = [];
+        if (typeof step.then === "string" && byId.has(step.then)) out.push(step.then);
+        if (typeof step.else === "string" && byId.has(step.else) && step.else !== step.then) out.push(step.else);
+        return out;
+    }
     if (step.type === "choice" && choices && choices[step.id]) {
         const selected = (step.choices || []).find(
             (choice: CampaignRecord) => choice && choice.id === choices[step.id],

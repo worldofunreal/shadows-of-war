@@ -287,6 +287,15 @@ small {
   stroke: #83aeb8;
   stroke-dasharray: 5 4;
 }
+#wires path.branch-then-wire {
+  stroke: #48c78e;
+  stroke-width: 2.5;
+}
+#wires path.branch-else-wire {
+  stroke: #f5a623;
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+}
 .node {
   position: absolute;
   width: 224px;

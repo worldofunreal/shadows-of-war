@@ -64,7 +64,7 @@ export function validateFlow(context: CampaignValidationContext) {
         reached.add(key);
         edges(byId.get(key)!).forEach(visit);
     };
-    const adaptive = adaptiveFFA(definition);
+    const adaptive = definition.flow !== "graph" && adaptiveFFA(definition);
     if (definition.objectives !== undefined && !adaptive)
         issue(null, "objectives", "Only the world FFA supports adaptive objectives.");
     if (adaptive) {
@@ -73,7 +73,7 @@ export function validateFlow(context: CampaignValidationContext) {
             issue(null, "objectives", "Use the ten FFA objectives with their introduction and ending.");
         for (const cue of Object.values(lessons).flat()) {
             const id = "deploy_ffa_" + cue;
-            if (!byId.has(id)) issue(null, "steps", "Missing FFA cue " + id);
+            if (!byId.has(id)) warnings.push({ step: null, field: "steps", message: "Missing FFA cue " + id });
             else reached.add(id);
         }
         byId.forEach(step => {

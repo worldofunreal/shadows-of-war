@@ -79,6 +79,8 @@ export function validate(
             "layout",
             "steps",
             "objectives",
+            "flow",
+            "interrupts",
             "reactions",
         ],
         null,

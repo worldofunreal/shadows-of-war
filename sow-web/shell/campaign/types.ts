@@ -1,13 +1,23 @@
-export type CampaignStepType = "scene" | "choice" | "objective" | "guide" | "end";
+export type CampaignStepType = "scene" | "choice" | "objective" | "guide" | "branch" | "end";
 // Campaign definitions are open data: the validator owns field-specific checks,
 // while this record preserves unknown authored fields through edit and playback.
 // Campaign JSON stays open-ended; the validator owns field-specific checks.
 export type CampaignRecord = Record<string, any>;
 
+export interface CampaignInterrupt extends CampaignRecord {
+    id: string;
+    when: CampaignRecord;
+    entry: string;
+    once?: boolean;
+}
+
 export interface CampaignStep extends CampaignRecord {
     id: string;
     type: CampaignStepType;
     next?: string;
+    when?: CampaignRecord;
+    then?: string;
+    else?: string;
     hold_after_complete_ms?: number;
     show_progress?: boolean;
 }
@@ -15,6 +25,7 @@ export interface CampaignStep extends CampaignRecord {
 export interface CampaignDefinition extends CampaignRecord {
     entry: string;
     steps: CampaignStep[];
+    interrupts?: CampaignInterrupt[];
 }
 
 export interface CampaignFaction extends CampaignRecord {

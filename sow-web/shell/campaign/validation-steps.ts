@@ -74,6 +74,8 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
+            "objective",
+            "focus",
         ],
         choice: [
             "id",
@@ -128,6 +130,9 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
+            "objective",
+            "focus",
+            "wait_for_camera_settle",
         ],
         guide: [
             "id",
@@ -162,7 +167,11 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
             "host",
+            "objective",
+            "focus",
+            "wait_for_camera_settle",
         ],
+        branch: ["id", "type", "when", "then", "else", "objective", "focus"],
         end: [
             "id",
             "type",
@@ -177,6 +186,8 @@ export function validateSteps(context: CampaignValidationContext) {
             "host",
             "next_episode_id",
             "next_episode_key",
+            "objective",
+            "focus",
         ],
     };
 
@@ -556,6 +567,14 @@ export function validateSteps(context: CampaignValidationContext) {
                 compatible = triggerType === "deployed";
             } else if (step.paused_action === "era_offer_stay_paused") {
                 compatible = triggerType === "ui" && step.trigger?.action === "era_offer_card";
+            } else if (step.paused_action === "cancel_attack_then_resume") {
+                compatible = triggerType === "ui" && step.trigger?.action === "hud_cancel_attack";
+            } else if (step.paused_action === "accept_alliance_then_resume") {
+                compatible = triggerType === "alliance";
+            } else if (step.paused_action === "resolve_resource_request_then_resume") {
+                compatible = triggerType === "resource_request_resolved";
+            } else if (step.paused_action === "patrol_warships_then_resume") {
+                compatible = triggerType === "warship_patrol";
             }
             if (step.paused_action === "request_alliance_stay_paused")
                 compatible = triggerType === "alliance_request";
@@ -569,6 +588,22 @@ export function validateSteps(context: CampaignValidationContext) {
                     step,
                     "paused_action",
                     "Paused actions require a paused mechanics step and a compatible objective.",
+                );
+            }
+        }
+        if (["objective", "guide"].includes(step.type)) {
+            if (rules.stepDimsOutside(step) && step.pause_game === false) {
+                issue(
+                    step,
+                    "pause_game",
+                    "Steps that dim the background must pause the game (set pause_game: true or dim_outside: false).",
+                );
+            }
+            if (step.dim_outside === true && !step.guide) {
+                issue(
+                    step,
+                    "guide",
+                    "Steps with dim_outside: true must declare a guide target to spotlight.",
                 );
             }
         }
@@ -723,11 +758,14 @@ export function validateSteps(context: CampaignValidationContext) {
         }
         // Silent camera steps (Home, then wait for the camera) show no objective text.
         const silentCameraHome = step.type === "objective" && step.trigger?.type === "camera_home";
-        if (!silentCameraHome && !step.title_key && !step.body_key && !step.lines && !step.exchange)
+        if (!silentCameraHome && step.type !== "branch" && !step.title_key && !step.body_key && !step.lines && !step.exchange)
             issue(step, "title_key", "Add a title, text, conversation or exchange.");
         if (step.type === "end") {
             if (step.next || step.routes || step.choices)
                 issue(step, "next", "An ending has no outgoing connections.");
+        } else if (step.type === "branch") {
+            if (step.then) destination(step, "then", step.then);
+            if (step.else) destination(step, "else", step.else);
         } else if (step.type === "choice") {
             if (!Array.isArray(step.choices) || step.choices.length < 2 || step.choices.length > 4)
                 issue(step, "choices", "A decision needs 2–4 answers.");

@@ -3799,6 +3799,18 @@
 
   function portDefinitions(step) {
     if (step.type === "end") return [];
+    if (step.type === "branch") {
+      const when = step.when || {};
+      const label = when.fact
+        ? when.fact.replace(/_/g, " ")
+        : when.choice
+          ? when.choice
+          : "condition";
+      return [
+        { field: "then", label: "If " + label, target: step.then, className: "branch-then-wire" },
+        { field: "else", label: "Else", target: step.else, className: "branch-else-wire" },
+      ];
+    }
     if (step.type === "choice")
       return (step.choices || []).map(function (choice) {
         return {
@@ -3849,6 +3861,11 @@
       (firstLine && firstLine.body_key) || step.hint_key || step.body_key,
       state.previewLanguage,
     );
+    if (step.type === "branch")
+      return [
+        "If / Else condition",
+        step.when && step.when.fact ? step.when.fact.replace(/_/g, " ") : "Edit condition in JSON",
+      ].join(" · ");
     if (step.type === "scene")
       return [
         step.lines && step.lines.length > 1 ? step.lines.length + " dialogue lines" : "Story scene",
