@@ -43,11 +43,19 @@ pub const BLAST_KIND_DEFENSE_SHOT: f32 = 30.0;
 pub const BLAST_KIND_DEFENSE_HIT: f32 = 31.0;
 pub const BLAST_KIND_DEFENSE_SHARD: f32 = 32.0;
 pub const BLAST_KIND_DEFENSE_WAVE: f32 = 33.0;
-// Nuke detonation particles (docs/nuke-vfx.md). 37–41 are reserved for its later layers and
-// 42–44 for the falling cities (docs/city-wipe-vfx.md).
+// Nuke detonation particles (docs/nuke-vfx.md).
 pub const BLAST_KIND_NUKE_FIREBALL: f32 = 34.0;
 pub const BLAST_KIND_NUKE_COLUMN: f32 = 35.0;
 pub const BLAST_KIND_NUKE_CAP: f32 = 36.0;
+pub const BLAST_KIND_NUKE_DUST: f32 = 37.0;
+pub const BLAST_KIND_NUKE_DEBRIS: f32 = 38.0;
+pub const BLAST_KIND_NUKE_ASH: f32 = 39.0;
+pub const BLAST_KIND_NUKE_COLLAR: f32 = 40.0;
+pub const BLAST_KIND_NUKE_HEAT: f32 = 41.0;
+
+// Falling buildings (docs/city-wipe-vfx.md). 44 is reserved for the ruin on the ground.
+pub const BLAST_KIND_CITY_CHUNK: f32 = 42.0;
+pub const BLAST_KIND_CITY_DUST: f32 = 43.0;
 
 // SAM launch and intercept particles (docs/sam-vfx.md).
 pub const BLAST_KIND_SAM_NOZZLE: f32 = 45.0;

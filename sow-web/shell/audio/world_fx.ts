@@ -347,14 +347,30 @@ function renderSamLaunch(tier: number, grains: number): StereoPcm {
     return finalizePcm(left, right, 0.56, 0.06);
 }
 
+/**
+ * Layered nuke impact (docs/nuke-vfx.md § Sonido). Every bomb: the pressure-wave hit. Atom and
+ * Hydrogen add a sub rumble when the shock wave reaches the outer radius and a filtered wind
+ * tail under the mushroom; Hydrogen also opens with a 60 ms fission pre-snap and crackles
+ * debris through its longer tail. MIRV warheads keep the short hit alone.
+ */
 function renderNukeImpact(level: number, intensity: number): StereoPcm {
     const r = nukeRate(level);
     const split = level === NukeAudioLevel.MirvWarhead;
+    const hydrogen = level === NukeAudioLevel.Hydrogen;
     const w = 0.72 + 0.28 * clamp(intensity, 0.2, 1);
-    const { left, right, length } = createStereo(split ? 0.92 : 1.72);
+    const pre = hydrogen ? 0.06 : 0;
+    // When the wave reaches the outer radius: `nuke_wave_time(1, crater_expand_duration(inner))`
+    // in the client, 0.91 s for inner 12 and 1.05 s for the Hydrogen's 30.
+    const waveEnd = hydrogen ? 1.05 : 0.91;
+    const tail = hydrogen ? 2.5 : 1.5;
+    const { left, right, length } = createStereo(split ? 0.92 : 0.5 + tail + 0.15);
+    if (hydrogen) {
+        addNoiseSweep(left, right, length, 3200, 1400, 2.0, 0.05, 0.3 * w, -0.15, 0.15, 7431, 0, 0.05);
+        addSubDrop(left, right, length, 160, 80, 20, 16, 0.22 * w, 1.5, 0.1, 0);
+    }
     // Smooth monumental pressure wave (deep sub drop + low broadband air roll, zero harsh crackle).
-    addSubDrop(left, right, length, 92 * r, 28 * r, 5.2, split ? 2.8 : 1.55, 0.76 * w, 1.5, 0.09, 0.02);
-    addPartial(left, right, length, 44 * r, split ? 2.2 : 1.25, 0.42 * w, 0, 0.03, 0.03);
+    addSubDrop(left, right, length, 92 * r, 28 * r, 5.2, split ? 2.8 : 1.55, 0.76 * w, 1.5, 0.09, 0.02 + pre);
+    addPartial(left, right, length, 44 * r, split ? 2.2 : 1.25, 0.42 * w, 0, 0.03 + pre, 0.03);
     addNoiseSweep(
         left,
         right,
@@ -367,13 +383,27 @@ function renderNukeImpact(level: number, intensity: number): StereoPcm {
         -0.32,
         0.32,
         7411 + level,
-        0.025,
+        0.025 + pre,
         0.1,
     );
-    if (!split) {
-        addNoiseSweep(left, right, length, 1400, 180, 0.9, 1.15, 0.22 * w, 0.28, -0.28, 7417 + level, 0.04, 0.08);
+    if (split) {
+        return finalizePcm(left, right, 0.74, 0.14);
     }
-    return finalizePcm(left, right, split ? 0.74 : 0.86, 0.14);
+    addNoiseSweep(left, right, length, 1400, 180, 0.9, 1.15, 0.22 * w, 0.28, -0.28, 7417 + level, 0.04 + pre, 0.08);
+    // The wave reaching the edge: a second, lower roll.
+    addSubDrop(left, right, length, 70 * r, 30 * r, 3, hydrogen ? 1.4 : 2.2, 0.38 * w, 1.5, 0.08, waveEnd);
+    // The mushroom's wind.
+    addNoiseSweep(left, right, length, 700, 160, 0.6, tail, 0.2 * w, -0.4, 0.4, 7441 + level, 0.5, 0.35);
+    if (hydrogen) {
+        let seed = 7451;
+        for (let i = 0; i < 9; i++) {
+            seed = (seed * 1103515245 + 12345) >>> 0;
+            const at = 0.6 + ((seed >>> 8) / 0xffffff) * 2.2;
+            const pan = ((seed & 0xff) / 255) * 1.2 - 0.6;
+            addNoiseSweep(left, right, length, 2600, 1200, 1.4, 0.025, 0.08 * w, pan, pan, seed & 0xffff, at, 0.1);
+        }
+    }
+    return finalizePcm(left, right, 0.86, 0.14);
 }
 
 const pAllyReq = createPcmPlayer(() => renderAllianceRequest());

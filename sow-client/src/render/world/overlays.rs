@@ -316,7 +316,8 @@ impl BuildingLod {
         let grow_zoom = setting("lod.building.grow_zoom").max(sprite_zoom);
         let quality_scale = quality.building_cull_zoom_scale();
         let dot_zoom = (setting("lod.building.dot_zoom").max(0.0) / boost) * quality_scale;
-        let district_zoom = (setting("lod.building.district_zoom").max(0.0) / boost) * quality_scale;
+        let district_zoom =
+            (setting("lod.building.district_zoom").max(0.0) / boost) * quality_scale;
         // Work markers bypass dot_zoom in metrics(..., keep_visible = true), so use their real cull floor.
         let cull_floor = BUILDING_CULL_FLOOR * quality_scale;
         let last_visible_building_band =
@@ -329,7 +330,8 @@ impl BuildingLod {
             dot_zoom,
             district_zoom,
             show_districts: zoom_scaled >= district_zoom
-                && (quality != crate::ui::settings::GraphicsQuality::Low || zoom_scaled >= sprite_zoom),
+                && (quality != crate::ui::settings::GraphicsQuality::Low
+                    || zoom_scaled >= sprite_zoom),
             show_progress_bars: band
                 >= last_visible_building_band + BUILDING_PROGRESS_HIDE_LOD_BANDS,
             icon_px: setting("lod.building.icon_px").max(8.0),
@@ -738,9 +740,7 @@ fn render_buildings(
     zoom_scaled: f32,
     now: Instant,
 ) {
-    let my_id = sim
-        .my_player_id
-        .unwrap_or(ui.app.hud_state.my_player_id);
+    let my_id = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
     let quality = ui.app.settings_state.graphics_quality;
     let is_low_gfx = quality == crate::ui::settings::GraphicsQuality::Low;
     let cull_floor = BUILDING_CULL_FLOOR * quality.building_cull_zoom_scale();
@@ -1281,64 +1281,27 @@ fn render_buildings(
                 crate::render::world::blasts::DyingBuildingPhase::Collapsing(ct) => {
                     let dir = dying.blast_dir;
                     let perp = [-dir[1], dir[0]];
-                    let is_strategic = matches!(
-                        building.kind,
-                        BuildingKind::City
-                            | BuildingKind::MissileSilo
-                            | BuildingKind::MilitaryCamp
-                            | BuildingKind::Port
-                            | BuildingKind::SAM
-                    );
-
-                    // 1. Tactical structural destruction indicator reticle & warning pulse.
-                    if !reduced_motion
-                        && ct < 0.72
-                        && destruction_vfx_budget >= 3
-                        && text.remaining_instance_capacity() >= 6
-                    {
-                        let rt = (ct / 0.72).clamp(0.0, 1.0);
-                        let r_ease = 1.0 - (1.0 - rt) * (1.0 - rt);
-                        let ring_fade = (1.0 - rt) * (1.0 - rt * 0.35);
-                        let ring_r = extent_px * (0.42 + 0.88 * r_ease);
-                        let ring_col = if is_strategic {
-                            [1.0, 0.28, 0.12, 0.90 * ring_fade]
-                        } else {
-                            [1.0, 0.56, 0.16, 0.82 * ring_fade]
-                        };
-                        text.push_ring(
-                            base_center,
-                            ring_r,
-                            ring_col,
-                            (2.2 * (1.0 - 0.45 * rt) * sf).max(1.0),
-                        );
-                        if ct < 0.44 {
-                            let cross_t = (ct / 0.44).clamp(0.0, 1.0);
-                            text.push_cross(
-                                base_center,
-                                extent_px * (0.32 + 0.36 * cross_t),
-                                [1.0, 0.90, 0.52, (1.0 - cross_t) * 0.88],
-                                (1.8 * sf).max(1.0),
-                            );
-                        }
-                        destruction_vfx_budget -= 3;
-                    }
-
-                    // 2. Impact squash-stretch (ct < 0.18) -> buckling structural collapse (ct >= 0.18).
+                    // 1. Impact squash-stretch (ct < 0.18) -> buckling structural collapse (ct >= 0.18).
                     if ct < 0.18 {
                         let u = (ct / 0.18).clamp(0.0, 1.0);
-                        let (sx, sy, lift) = if reduced_motion {
+                        // Flattened along the wave's direction (the side facing the epicentre
+                        // gives), bulging across it (docs/city-wipe-vfx.md § Golpe).
+                        let (along, across, lift) = if reduced_motion {
                             (1.0 + 0.12 * u, 1.0 + 0.12 * u, 0.0)
                         } else if u < 0.42 {
                             let s = u / 0.42;
-                            (1.0 + 0.34 * s, 1.0 - 0.28 * s, 0.08 * extent_px * s)
+                            (1.0 - 0.28 * s, 1.0 + 0.34 * s, 0.08 * extent_px * s)
                         } else {
                             let s = (u - 0.42) / 0.58;
                             (
-                                1.34 - 0.46 * s,
                                 0.72 + 0.52 * s,
+                                1.34 - 0.46 * s,
                                 (0.08 - 0.24 * s) * extent_px,
                             )
                         };
+                        let (wx, wy) = (dir[0] * dir[0], dir[1] * dir[1]);
+                        let sx = across + (along - across) * wx;
+                        let sy = across + (along - across) * wy;
                         let kick = if reduced_motion {
                             0.0
                         } else {
@@ -1402,7 +1365,7 @@ fn render_buildings(
                             core_tint,
                         );
 
-                        // 3. Ballistic UV-split structural shatter shards (zero extra textures/passes).
+                        // 2. Ballistic UV-split structural shatter shards (zero extra textures/passes).
                         if !reduced_motion
                             && extent_px >= 13.0 * sf
                             && destruction_vfx_budget >= 3
@@ -1867,7 +1830,12 @@ pub(super) fn building_lod(
     dev: &DevConfig,
     quality: crate::ui::settings::GraphicsQuality,
 ) -> BuildingLod {
-    BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params, quality)
+    BuildingLod::for_zoom(
+        zoom_scaled,
+        macro_lod_boost(input, sf),
+        &dev.shader_params,
+        quality,
+    )
 }
 
 /// Camera zoom (device px per tile) from which districts draw: the exact cutoff of
@@ -2008,7 +1976,12 @@ fn render_building_selection_focus(
         .map(|b| b.under_construction)
         .unwrap_or(menu.building_under_construction);
 
-    let lod = BuildingLod::for_zoom(zoom_scaled, macro_lod_boost(input, sf), &dev.shader_params, quality);
+    let lod = BuildingLod::for_zoom(
+        zoom_scaled,
+        macro_lod_boost(input, sf),
+        &dev.shader_params,
+        quality,
+    );
     let metrics = lod.metrics(kind, level, zoom_scaled, true);
     let building_size = [metrics.size_css[0] * sf, metrics.size_css[1] * sf];
     let (ring_center, base_radius) =
@@ -2600,7 +2573,13 @@ fn render_building_placement_preview(
                     .copied()
             })
             .or_else(|| {
-                sow_core::building::owning_city_for_coord(my_id, tile_x, tile_y, &cities, &sim.config)
+                sow_core::building::owning_city_for_coord(
+                    my_id,
+                    tile_x,
+                    tile_y,
+                    &cities,
+                    &sim.config,
+                )
             });
         if let Some(city) = anchor_city {
             let c_screen = input.world_to_screen([city.x as f32 + 0.5, city.y as f32 + 0.5]);

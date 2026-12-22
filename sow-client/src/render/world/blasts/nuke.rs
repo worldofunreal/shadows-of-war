@@ -6,9 +6,12 @@
 use super::{BlastInstanceGpu, BlastPackParams, Instant, NukeBomb, SAM_AIRBURST_MIN_SCREEN_PX};
 use crate::ui::settings::GraphicsQuality;
 use sow_render::{
-    BLAST_KIND_NUKE_CAP, BLAST_KIND_NUKE_COLUMN, BLAST_KIND_NUKE_FIREBALL,
-    BLAST_KIND_SAM_BACKBLAST, BLAST_KIND_SAM_DEBRIS, BLAST_KIND_SAM_FIREBALL,
-    BLAST_KIND_SAM_NOZZLE, BLAST_KIND_SAM_SMOKE, BLAST_KIND_SAM_SPARK, BLAST_KIND_SAM_VAPOR,
+    BLAST_KIND_ATTACK_EMBER, BLAST_KIND_ATTACK_FLAME, BLAST_KIND_ATTACK_SMOKE,
+    BLAST_KIND_CITY_CHUNK, BLAST_KIND_CITY_DUST, BLAST_KIND_NUKE_ASH, BLAST_KIND_NUKE_CAP,
+    BLAST_KIND_NUKE_COLLAR, BLAST_KIND_NUKE_COLUMN, BLAST_KIND_NUKE_DEBRIS, BLAST_KIND_NUKE_DUST,
+    BLAST_KIND_NUKE_FIREBALL, BLAST_KIND_NUKE_HEAT, BLAST_KIND_SAM_BACKBLAST,
+    BLAST_KIND_SAM_DEBRIS, BLAST_KIND_SAM_FIREBALL, BLAST_KIND_SAM_NOZZLE, BLAST_KIND_SAM_SMOKE,
+    BLAST_KIND_SAM_SPARK, BLAST_KIND_SAM_VAPOR,
 };
 use std::collections::VecDeque;
 
@@ -36,6 +39,86 @@ fn cap_height(height: f32, t: f32) -> f32 {
 /// Top of the cap `t` s after the detonation, in inner radii above the epicentre.
 pub(super) fn cap_top(bomb: NukeBomb, t: f32) -> Option<f32> {
     mushroom(bomb).map(|(height, ring, _)| cap_height(height, t) + ring * 1.3)
+}
+
+/// Ground layers: heat light and the dust skirt the wave raises. Dust is born where the wave
+/// front is at its delay, so its `delay` comes from `nuke_wave_time`, not from the layer.
+/// `speed` in tiles/s.
+fn ground_layers(bomb: NukeBomb) -> [Layer; 2] {
+    let (heat, dust) = match bomb {
+        NukeBomb::Hydrogen => (([1, 1, 1], [0.9, 1.1]), ([14, 26, 44], [0.8, 1.6])),
+        NukeBomb::Atom => (([1, 1, 1], [0.6, 0.8]), ([10, 18, 32], [0.6, 1.2])),
+        NukeBomb::MirvWarhead => (([0, 0, 0], [0.6, 0.8]), ([4, 8, 12], [0.6, 1.2])),
+    };
+    [
+        Layer {
+            kind: BLAST_KIND_NUKE_HEAT,
+            count: heat.0,
+            delay: [0.0, 0.0],
+            life: heat.1,
+            speed: [0.0, 0.0],
+        },
+        Layer {
+            kind: BLAST_KIND_NUKE_DUST,
+            count: dust.0,
+            delay: [0.0, 0.0],
+            life: dust.1,
+            speed: [0.4, 0.8],
+        },
+    ]
+}
+
+/// Ash falling from the cap (all over the outer radius for Hydrogen) and the Hydrogen's
+/// condensation collar around the column. MIRV warheads get neither of their own.
+fn sky_layers(bomb: NukeBomb) -> [Layer; 2] {
+    let none = [0, 0, 0];
+    let (ash, ash_delay, ash_life) = match bomb {
+        NukeBomb::Hydrogen => ([6, 18, 32], [1.0, 2.5], [1.6, 1.8]),
+        NukeBomb::Atom => ([0, 8, 16], [0.8, 1.6], [1.2, 1.4]),
+        NukeBomb::MirvWarhead => (none, [0.8, 1.6], [1.2, 1.4]),
+    };
+    [
+        Layer {
+            kind: BLAST_KIND_NUKE_ASH,
+            count: ash,
+            delay: ash_delay,
+            life: ash_life,
+            speed: [0.0, 0.0],
+        },
+        Layer {
+            kind: BLAST_KIND_NUKE_COLLAR,
+            count: if bomb == NukeBomb::Hydrogen {
+                [0, 6, 10]
+            } else {
+                none
+            },
+            delay: [COLLAR_BORN, 0.0],
+            life: [1.0, 0.8],
+            speed: [1.0, 0.0],
+        },
+    ]
+}
+
+/// When the Hydrogen's collar forms. Same as `nuke_offset` in blast.wgsl.
+const COLLAR_BORN: f32 = 0.9;
+
+/// The Hydrogen's second camera kick, when its wave reaches the outer radius.
+const RUMBLE: ([f32; 2], f32) = ([1.2, 2.4], 0.3);
+
+/// Glowing debris thrown out of the crater, in tiles/s.
+fn debris_layer(bomb: NukeBomb) -> Layer {
+    let (count, delay, life, speed) = match bomb {
+        NukeBomb::Hydrogen => ([10, 20, 36], [0.03, 0.17], [0.5, 1.1], [5.0, 8.0]),
+        NukeBomb::Atom => ([8, 16, 28], [0.03, 0.12], [0.4, 0.9], [3.0, 6.0]),
+        NukeBomb::MirvWarhead => ([3, 6, 10], [0.03, 0.12], [0.4, 0.9], [3.0, 6.0]),
+    };
+    Layer {
+        kind: BLAST_KIND_NUKE_DEBRIS,
+        count,
+        delay,
+        life,
+        speed,
+    }
 }
 
 /// Fireball, column and cap of a detonation. `speed` is in tiles/s for the fireball (divided by
@@ -158,6 +241,7 @@ fn hash(mut h: u32) -> f32 {
 
 /// One layer of a burst: how many by quality, when it starts and how long it lives
 /// (`min + range·b²`, short lives with a wide spread), and its outward speed in R/s.
+#[derive(Clone, Copy)]
 struct Layer {
     kind: f32,
     count: [usize; 3],
@@ -264,14 +348,89 @@ struct Particle {
     seed: f32,
 }
 
+/// Own pool for falling buildings, so a big city never takes the mushroom (docs/city-wipe-vfx.md).
+const RUIN_POOL: [usize; 3] = [64, 160, 320];
+/// Material chunks and collapse dust of a City (tier 2), by quality.
+const CHUNKS: [usize; 3] = [6, 12, 20];
+const COLLAPSE_DUST: [usize; 3] = [3, 6, 10];
+/// Fire foci on the ruin of a City, the flames each one emits over `FOCUS_BURN_SECS` (fewer
+/// as it dies down) and the thin smoke columns over them. Attack kinds 18, 19 and 20.
+const FOCI: [usize; 3] = [1, 2, 4];
+const FOCUS_FLAMES: [usize; 3] = [2, 3, 4];
+const FOCUS_BURN_SECS: f32 = 2.5;
+const RUIN_SMOKE: [usize; 3] = [0, 4, 7];
+/// Only the first buildings the wave reaches inside `FIRE_WINDOW_SECS` burn (by quality); the
+/// rest fall with chunks and dust alone, so a Hydrogen over a whole region stays readable.
+const FIRE_BUILDINGS: [usize; 3] = [4, 8, 12];
+const FIRE_WINDOW_SECS: f32 = 1.5;
+/// Fire and smoke draw at this share of the building's radius: foci, not a blaze.
+const FIRE_SCALE: f32 = 0.6;
+const SMOKE_SCALE: f32 = 0.45;
+/// Heat that turns the attack ember (19) into a cold cyan spark: Future ruins don't burn.
+const COLD_SPARK_HEAT: f32 = 9.0;
+
+/// A building the wave (or a demolition) just brought down.
+pub(in crate::render::world) struct Collapse {
+    pub world: [f32; 2],
+    /// Demolition radius in tiles (`building_demolition_tier_and_radius`).
+    pub radius: f32,
+    /// 0 Ancient … 7 Future, from the building's level.
+    pub era: u8,
+    /// 0 small, 1 mid, 2 City or Silo.
+    pub tier: f32,
+    /// Outward from the epicentre; `None` for a demolition without a nuke.
+    pub blast_dir: Option<[f32; 2]>,
+    pub owner: u16,
+    pub tile: u32,
+}
+
+/// A MIRV warhead salvo gathering for its shared cloud.
+#[derive(Clone, Copy)]
+struct Salvo {
+    first: Instant,
+    origin: [f32; 2],
+    sum: [f32; 2],
+    count: u32,
+    min: [f32; 2],
+    max: [f32; 2],
+    owner: u16,
+    tile: u32,
+    spawned: bool,
+}
+
+/// Warheads landing this long after a salvo's first one still count for its centroid.
+const SALVO_GATHER_SECS: f32 = 0.5;
+/// Warheads this long after the first one join the salvo without a cloud of their own.
+const SALVO_JOIN_SECS: f32 = 1.5;
+
+/// Where and how big one detonation's layers are.
+struct Burst {
+    /// Bomb index for the shader's look (0 Atom, 1 Hydrogen, 2 MIRV).
+    base: f32,
+    world: [f32; 2],
+    inner: f32,
+    outer: f32,
+    expand_dur: f32,
+    owner: u16,
+    tile: u32,
+    /// Ash spread around the centre, in inner radii.
+    spread: f32,
+}
+
 #[derive(Default)]
 pub(super) struct NukeFx {
+    salvos: Vec<Salvo>,
+    ruin: VecDeque<Particle>,
+    /// When each recent building caught fire (`FIRE_BUILDINGS`).
+    fires: VecDeque<Instant>,
     blast: VecDeque<Particle>,
     sam: VecDeque<Particle>,
     recent_mirv: VecDeque<Instant>,
     exhaust_at: Option<Instant>,
     /// A kick waiting for the next pack to measure how close it is to the screen centre.
-    kick_at: Option<([f32; 2], [f32; 2], f32, Instant)>,
+    /// Kicks waiting for their time and for a pack to measure how close they are to the
+    /// screen centre: world, amplitude (far, near) in px, length, start.
+    kicks: Vec<([f32; 2], [f32; 2], f32, Instant)>,
     /// Running kick: start, amplitude in px, length.
     shake: Option<(Instant, f32, f32)>,
     exhaust_debt: f32,
@@ -294,26 +453,303 @@ impl NukeFx {
     }
 
     pub(super) fn active(&self) -> bool {
-        !self.sam.is_empty() || !self.blast.is_empty()
+        !self.sam.is_empty()
+            || !self.blast.is_empty()
+            || !self.ruin.is_empty()
+            || !self.kicks.is_empty()
+            || !self.salvos.is_empty()
     }
 
     /// Fireball, mushroom column and cap over a detonation (docs/nuke-vfx.md § Capas). Particles
     /// carry the bomb in `code` (0 Atom, 1 Hydrogen, 2 MIRV, plus 0.99·intensity), and in
     /// `angle` the fireball's direction, the column puff's birth time or the cap puff's place on
     /// the ring.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn detonate(
         &mut self,
         bomb: NukeBomb,
         world: [f32; 2],
-        inner: f32,
+        [inner, outer]: [f32; 2],
+        expand_dur: f32,
         owner: u16,
         tile: u32,
         now: Instant,
     ) {
-        let q = self.tier();
         let base = f32::from(bomb.index());
         let inner = inner.max(1.0);
-        for layer in nuke_layers(bomb) {
+        let outer = outer.max(inner);
+        if bomb == NukeBomb::Hydrogen && expand_dur > 0.0 {
+            let wave_end = super::nuke_wave_time(1.0, expand_dur);
+            self.kicks.push((
+                world,
+                RUMBLE.0,
+                RUMBLE.1,
+                now + std::time::Duration::from_secs_f32(wave_end),
+            ));
+        }
+        let spread = if bomb == NukeBomb::Hydrogen {
+            0.85 * outer / inner
+        } else {
+            0.75
+        };
+        if bomb == NukeBomb::MirvWarhead {
+            self.join_salvo(world, owner, tile, now);
+        }
+        let layers: Vec<Layer> = ground_layers(bomb)
+            .into_iter()
+            .chain(nuke_layers(bomb))
+            .chain(sky_layers(bomb))
+            .chain([debris_layer(bomb)])
+            .collect();
+        let burst = Burst {
+            base,
+            world,
+            inner,
+            outer,
+            expand_dur,
+            owner,
+            tile,
+            spread,
+        };
+        self.emit(&layers, &burst, now);
+    }
+
+    /// Material chunks thrown in a ±50° cone along the wave and a low dust cloud from the base
+    /// (docs/city-wipe-vfx.md § Capas). Tier 1 gets ×0.6 and tier 0 ×0.35 of a City; a
+    /// demolition without a nuke half, all around. Particles carry `era + 0.99·tier/2`.
+    pub(in crate::render::world) fn collapse(&mut self, fall: Collapse, now: Instant) {
+        let q = self.tier();
+        let scale = match fall.tier {
+            t if t >= 1.5 => 1.0,
+            t if t >= 0.5 => 0.6,
+            _ => 0.35,
+        } * if fall.blast_dir.is_some() { 1.0 } else { 0.5 };
+        let count = |base: usize| ((base as f32 * scale).round() as usize).max(1);
+        let radius = fall.radius.max(1.0);
+        let code = f32::from(fall.era.min(7)) + 0.99 * (fall.tier / 2.0).clamp(0.0, 1.0);
+        let (dir, cone) = match fall.blast_dir {
+            Some([x, y]) if x.hypot(y) > 0.01 => (y.atan2(x), 50f32.to_radians()),
+            _ => (self.rand() * std::f32::consts::TAU, std::f32::consts::PI),
+        };
+        let layers = [
+            (
+                BLAST_KIND_CITY_CHUNK,
+                count(CHUNKS[q]),
+                [0.0, 0.08],
+                [0.5, 0.9],
+                [2.0, 5.0],
+                cone,
+            ),
+            (
+                BLAST_KIND_CITY_DUST,
+                count(COLLAPSE_DUST[q]),
+                [0.1, 0.3],
+                [0.8, 1.4],
+                [0.6, 0.0],
+                0.4,
+            ),
+        ];
+        for (kind, n, delay, life, speed, spread) in layers {
+            for _ in 0..n {
+                let (a, b, c, d) = (self.rand(), self.rand(), self.rand(), self.rand());
+                let particle = Particle {
+                    kind,
+                    world: fall.world,
+                    height: None,
+                    radius,
+                    min_px: 0.0,
+                    owner: fall.owner,
+                    tile: fall.tile,
+                    born: now,
+                    delay: delay[0] + delay[1] * a,
+                    life: life[0] + life[1] * b * b,
+                    angle: dir + (c * 2.0 - 1.0) * spread,
+                    speed: (speed[0] + speed[1] * d) / radius,
+                    code,
+                    seed: self.rand(),
+                };
+                self.push_ruin(particle, q);
+            }
+        }
+        // Fire foci and smoke on the ruin: nuke falls only, and only the first to fall.
+        if fall.blast_dir.is_none() {
+            return;
+        }
+        self.fires.retain(|&t| secs(now, t) < FIRE_WINDOW_SECS);
+        if self.fires.len() >= FIRE_BUILDINGS[q] {
+            return;
+        }
+        self.fires.push_back(now);
+        let future = fall.era >= 7;
+        // Smoke leans downwind: the attack smoke drifts against its angle.
+        let upwind = dir + std::f32::consts::PI;
+        let mut spots = Vec::with_capacity(FOCI[2]);
+        for _ in 0..count(FOCI[q]) {
+            let (a, b) = (
+                self.rand() * std::f32::consts::TAU,
+                self.rand().sqrt() * 0.4 * radius,
+            );
+            let spot = [fall.world[0] + a.cos() * b, fall.world[1] + a.sin() * b];
+            spots.push(spot);
+            let start = 0.3 + 0.3 * self.rand();
+            for _ in 0..FOCUS_FLAMES[q] {
+                let (c, d, e) = (self.rand(), self.rand(), self.rand());
+                // Most flames early, a few late: the focus dies down.
+                let burn = FOCUS_BURN_SECS * c * c;
+                let cool = burn / FOCUS_BURN_SECS;
+                let (kind, angle, speed, heat) = if future {
+                    (
+                        BLAST_KIND_ATTACK_EMBER,
+                        e * std::f32::consts::TAU,
+                        1.0 + 2.0 * e,
+                        COLD_SPARK_HEAT,
+                    )
+                } else {
+                    (BLAST_KIND_ATTACK_FLAME, upwind, 0.15, 1.25 - 0.6 * cool)
+                };
+                let particle = Particle {
+                    kind,
+                    world: spot,
+                    height: None,
+                    radius: radius * FIRE_SCALE,
+                    min_px: 0.0,
+                    owner: fall.owner,
+                    tile: fall.tile,
+                    born: now,
+                    delay: start + burn,
+                    life: 0.6 + 1.2 * d * d,
+                    angle,
+                    speed,
+                    code: heat,
+                    seed: self.rand(),
+                };
+                self.push_ruin(particle, q);
+            }
+        }
+        if future {
+            return;
+        }
+        let smoke = if RUIN_SMOKE[q] == 0 {
+            0
+        } else {
+            count(RUIN_SMOKE[q])
+        };
+        for i in 0..smoke {
+            let (c, d) = (self.rand(), self.rand());
+            let particle = Particle {
+                kind: BLAST_KIND_ATTACK_SMOKE,
+                world: spots[i % spots.len()],
+                height: None,
+                radius: radius * SMOKE_SCALE,
+                min_px: 0.0,
+                owner: fall.owner,
+                tile: fall.tile,
+                born: now,
+                delay: 0.5 + 2.5 * c,
+                life: 1.0 + 1.8 * d * d,
+                angle: upwind,
+                speed: 0.0,
+                code: 1.0,
+                seed: self.rand(),
+            };
+            self.push_ruin(particle, q);
+        }
+    }
+
+    fn push_ruin(&mut self, particle: Particle, q: usize) {
+        if self.ruin.len() >= RUIN_POOL[q] {
+            self.ruin.pop_front();
+        }
+        self.ruin.push_back(particle);
+    }
+
+    /// A MIRV warhead joins the open salvo of its owner (inside `SALVO_JOIN_SECS` of its first
+    /// warhead and within twice `MIRV_SPREAD_RADIUS`), or opens one.
+    fn join_salvo(&mut self, world: [f32; 2], owner: u16, tile: u32, now: Instant) {
+        let reach = 2.0 * sow_core::game::MIRV_SPREAD_RADIUS as f32;
+        if let Some(salvo) = self.salvos.iter_mut().find(|salvo| {
+            salvo.owner == owner
+                && secs(now, salvo.first) < SALVO_JOIN_SECS
+                && (salvo.origin[0] - world[0]).hypot(salvo.origin[1] - world[1]) <= reach
+        }) {
+            if !salvo.spawned {
+                salvo.sum = [salvo.sum[0] + world[0], salvo.sum[1] + world[1]];
+                salvo.count += 1;
+                salvo.min = [salvo.min[0].min(world[0]), salvo.min[1].min(world[1])];
+                salvo.max = [salvo.max[0].max(world[0]), salvo.max[1].max(world[1])];
+            }
+            return;
+        }
+        self.salvos.push(Salvo {
+            first: now,
+            origin: world,
+            sum: world,
+            count: 1,
+            min: world,
+            max: world,
+            owner,
+            tile,
+            spawned: false,
+        });
+    }
+
+    /// One mushroom and one ash fall for a whole MIRV salvo, over its centroid, once its first
+    /// warheads are in (docs/nuke-vfx.md § Ojiva MIRV). It grows from a warhead's size to a
+    /// Hydrogen's with the number of warheads, and wears the Atom's look.
+    fn spawn_salvo_clouds(&mut self, now: Instant) {
+        let mut due = Vec::new();
+        for salvo in &mut self.salvos {
+            if !salvo.spawned && secs(now, salvo.first) >= SALVO_GATHER_SECS {
+                salvo.spawned = true;
+                due.push(*salvo);
+            }
+        }
+        self.salvos
+            .retain(|salvo| !salvo.spawned || secs(now, salvo.first) < SALVO_JOIN_SECS);
+        let [column, cap] = {
+            let [_, column, cap] = nuke_layers(NukeBomb::Hydrogen);
+            [column, cap]
+        };
+        let atom_cap_born = mushroom(NukeBomb::Atom).map_or(0.35, |(_, _, born)| born);
+        let cap = Layer {
+            delay: [atom_cap_born, 0.0],
+            ..cap
+        };
+        let [ash, _] = sky_layers(NukeBomb::Hydrogen);
+        for salvo in due {
+            let n = salvo.count as f32;
+            let size = (salvo.count.saturating_sub(1) as f32 / 7.0).min(1.0);
+            let inner = 12.0 + (30.0 - 12.0) * size;
+            let extent = (salvo.max[0] - salvo.min[0]).hypot(salvo.max[1] - salvo.min[1]) * 0.5;
+            let burst = Burst {
+                base: f32::from(NukeBomb::Atom.index()),
+                world: [salvo.sum[0] / n, salvo.sum[1] / n],
+                inner,
+                outer: inner,
+                expand_dur: 0.0,
+                owner: salvo.owner,
+                tile: salvo.tile,
+                spread: (extent / inner).clamp(0.75, 4.0),
+            };
+            self.emit(&[column, cap, ash], &burst, now);
+        }
+    }
+
+    fn emit(&mut self, layers: &[Layer], burst: &Burst, now: Instant) {
+        let q = self.tier();
+        let &Burst {
+            base,
+            world,
+            inner,
+            outer,
+            expand_dur,
+            owner,
+            tile,
+            spread,
+        } = burst;
+        // One wind per burst for its ash, in R/s (never exactly 0: 0 means "standing").
+        let wind = (self.rand() - 0.5) * 0.3 + 0.001;
+        for layer in layers {
             let count = layer.count[q];
             for i in 0..count {
                 let (a, b, c, d, e) = (
@@ -323,10 +759,30 @@ impl NukeFx {
                     self.rand(),
                     self.rand(),
                 );
-                let delay = layer.delay[0] + layer.delay[1] * a;
-                let angle = if layer.kind == BLAST_KIND_NUKE_COLUMN {
+                let mut delay = layer.delay[0] + layer.delay[1] * a;
+                let mut at = world;
+                if layer.kind == BLAST_KIND_NUKE_DUST {
+                    // On the wave front, between the crater's rim and 95 % of the outer radius.
+                    let frac = inner / outer + (0.95 - inner / outer).max(0.0) * a.sqrt();
+                    delay = super::nuke_wave_time(frac, expand_dur);
+                    let theta = c * std::f32::consts::TAU;
+                    at = [
+                        world[0] + theta.cos() * frac * outer,
+                        world[1] + theta.sin() * frac * outer,
+                    ];
+                }
+                if layer.kind == BLAST_KIND_NUKE_ASH {
+                    // Over the cap (Atom) or the whole outer radius (Hydrogen), seen from above.
+                    let x = (c * 2.0 - 1.0) * spread * inner;
+                    let y = (d * 2.0 - 1.0) * spread * inner * 0.38;
+                    at = [world[0] + x, world[1] + y];
+                }
+                let angle = if layer.kind == BLAST_KIND_NUKE_COLUMN
+                    || layer.kind == BLAST_KIND_NUKE_ASH
+                {
                     delay
-                } else if layer.kind == BLAST_KIND_NUKE_CAP {
+                } else if layer.kind == BLAST_KIND_NUKE_CAP || layer.kind == BLAST_KIND_NUKE_COLLAR
+                {
                     (i as f32 + 0.6 * c) / count as f32 * std::f32::consts::TAU
                 } else {
                     c * std::f32::consts::TAU
@@ -334,7 +790,7 @@ impl NukeFx {
                 let speed = layer.speed[0] + layer.speed[1] * d;
                 let particle = Particle {
                     kind: layer.kind,
-                    world,
+                    world: at,
                     height: None,
                     radius: inner,
                     min_px: 0.0,
@@ -344,10 +800,16 @@ impl NukeFx {
                     delay,
                     life: layer.life[0] + layer.life[1] * b * b,
                     angle,
-                    speed: if layer.kind == BLAST_KIND_NUKE_FIREBALL {
-                        speed / inner
-                    } else {
+                    // Fireball, dust and debris speeds are in tiles/s; the shader works in R.
+                    speed: if layer.kind == BLAST_KIND_NUKE_ASH {
+                        wind
+                    } else if layer.kind == BLAST_KIND_NUKE_COLUMN
+                        || layer.kind == BLAST_KIND_NUKE_CAP
+                        || layer.kind == BLAST_KIND_NUKE_COLLAR
+                    {
                         speed
+                    } else {
+                        speed / inner
                     },
                     code: base + 0.99 * e,
                     seed: self.rand(),
@@ -379,7 +841,7 @@ impl NukeFx {
         // Particles carry `bomb·4 + tier − 1`, plus a per-particle intensity in the fraction.
         let base_code = bomb.code(tier) - 1.0;
         if let Some((amp, dur)) = kick(bomb) {
-            self.kick_at = Some((world, amp, dur, now));
+            self.kicks.push((world, amp, dur, now));
         }
         for layer in layers(bomb).into_iter().chain(finale(bomb)) {
             if shared && layer.kind != BLAST_KIND_SAM_FIREBALL {
@@ -553,11 +1015,63 @@ impl NukeFx {
         let now = params.now;
         self.quality = Some(params.graphics_quality);
         self.sam.retain(|p| secs(now, p.born) < p.delay + p.life);
+        self.spawn_salvo_clouds(now);
         self.blast.retain(|p| secs(now, p.born) < p.delay + p.life);
+        self.ruin.retain(|p| secs(now, p.born) < p.delay + p.life);
+        // Falling buildings: dust, then the ruin's smoke and fire, chunks and sparks on top.
+        // Reduced motion: none of them.
+        if !params.reduced_motion {
+            for kind in [
+                BLAST_KIND_CITY_DUST,
+                BLAST_KIND_ATTACK_SMOKE,
+                BLAST_KIND_ATTACK_FLAME,
+                BLAST_KIND_CITY_CHUNK,
+                BLAST_KIND_ATTACK_EMBER,
+            ] {
+                for p in self.ruin.iter().filter(|p| p.kind == kind) {
+                    let age = secs(now, p.born) - p.delay;
+                    if age < 0.0
+                        || (params.fog_of_war
+                            && p.owner != 0
+                            && p.owner != params.my_player_id
+                            && !params.fog_visible.contains(p.tile))
+                    {
+                        continue;
+                    }
+                    let [sx, sy] = params.world_to_screen(p.world);
+                    let reach = p.radius * 3.0 * params.camera_zoom.max(0.01);
+                    if sx + reach < 0.0
+                        || sx - reach > params.screen_w
+                        || sy + reach < 0.0
+                        || sy - reach > params.screen_h
+                    {
+                        continue;
+                    }
+                    push(
+                        true,
+                        BlastInstanceGpu {
+                            world_pos: p.world,
+                            bound_radius: p.radius,
+                            inner_radius: p.angle,
+                            outer_radius: p.code,
+                            age_secs: age,
+                            expand_dur: p.life,
+                            lifetime_secs: p.speed,
+                            kind,
+                            seed: p.seed,
+                            lift: 0.0,
+                        },
+                    );
+                }
+            }
+        }
         self.recent_mirv.retain(|&t| secs(now, t) < SALVO_WINDOW);
         // Same proximity falloff as the nuke's own shake: nothing past 85 % of the diagonal.
-        if let Some((world, [far, near], dur, at)) = self.kick_at.take()
-            && !params.reduced_motion
+        if params.reduced_motion {
+            self.kicks.clear();
+        }
+        let due = self.kicks.iter().position(|kick| kick.3 <= now);
+        if let Some((world, [far, near], dur, at)) = due.map(|i| self.kicks.swap_remove(i))
             && params.screen_w > 1.0
             && params.screen_h > 1.0
         {
@@ -574,16 +1088,23 @@ impl NukeFx {
             }
         }
         let zoom = params.camera_zoom.max(0.01);
-        // Column under the cap, the rising fireball over both. Reduced motion: only the cap,
+        // On the ground the heat light under the dust; in the air the column under the cap,
+        // the rising fireball over both and debris on top. Reduced motion: only the cap,
         // standing at its height, fading out in `STILL_CAP_SECS`.
         for kind in [
+            BLAST_KIND_NUKE_HEAT,
+            BLAST_KIND_NUKE_DUST,
             BLAST_KIND_NUKE_COLUMN,
+            BLAST_KIND_NUKE_COLLAR,
             BLAST_KIND_NUKE_CAP,
             BLAST_KIND_NUKE_FIREBALL,
+            BLAST_KIND_NUKE_DEBRIS,
+            BLAST_KIND_NUKE_ASH,
         ] {
             if params.reduced_motion && kind != BLAST_KIND_NUKE_CAP {
                 continue;
             }
+            let air = kind != BLAST_KIND_NUKE_HEAT && kind != BLAST_KIND_NUKE_DUST;
             for p in self.blast.iter().filter(|p| p.kind == kind) {
                 let age = secs(now, p.born) - p.delay;
                 if age < 0.0 || (params.reduced_motion && age >= STILL_CAP_SECS) {
@@ -612,7 +1133,7 @@ impl NukeFx {
                     (p.life, p.speed)
                 };
                 push(
-                    true,
+                    air,
                     BlastInstanceGpu {
                         world_pos: p.world,
                         bound_radius: p.radius,

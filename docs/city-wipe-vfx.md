@@ -25,18 +25,20 @@ La misma ficha sirve, más corta, para la demolición sin nuke (bajada de nivel 
 | Fase | Dónde | Efecto |
 | --- | --- | --- |
 | Antes de la onda | `overlays.rs`, `DyingBuildingPhase::PreWave` | El sprite tiembla cada vez más y se calienta de tono. Silos y campos estratégicos muestran el icono de radiación |
-| Impacto (0–0.72 del colapso) | `overlays.rs`, `Collapsing` | Anillo rojo de retícula y una cruz amarilla |
-| Colapso (620 ms) | `overlays.rs` | Squash-stretch del sprite, trozos UV del propio sprite y hundimiento |
-| Explosión | `advance_dying_buildings` → `BuildingPop` (kind 3) | Onda y escombro de 0.72 s |
+| Golpe (0–0.18 del colapso) | `overlays.rs`, `Collapsing` | Squash-stretch aplastado a lo largo de `blast_dir` y abultado a lo ancho (fase 1) |
+| Colapso (620 ms) | `overlays.rs` | Trozos UV del propio sprite y hundimiento |
+| Trozos y polvo | `advance_dying_buildings` y `spawn_building_demolition` → `NukeFx::collapse` (kinds 42 y 43, fase 2) | Material por Era en cono y nube baja |
+| Fuego y humo | `NukeFx::collapse` → kinds 18, 19 y 20 del ataque (fase 3) | Focos que se apagan en 2.5 s y columnas finas a favor del viento; solo en caídas por nuke |
+| Explosión | `advance_dying_buildings` → `BuildingPop` (kind 3) | Onda y escombro de 0.72 s, solo en tier 0–1 |
 | Presupuesto | `destruction_vfx_budget` | 16 / 36 / 72 por calidad |
 
-El anillo y la cruz son lenguaje de interfaz ("objetivo destruido"). Encima de la nube se leen como marcas, no como destrucción, y tapan el edificio que cae. Se reemplazan por capas físicas.
+El anillo rojo y la cruz amarilla que había en el impacto eran lenguaje de interfaz ("objetivo destruido"): se leían como marcas, no como destrucción, y tapaban el edificio que cae. Se quitaron en la fase 1.
 
 ## Motor
 
-Las partículas viven en el mismo `NukeFx` del módulo `blasts/nuke.rs` (`docs/nuke-vfx.md`), con su propio sub-pool (`RUIN_POOL = [48, 120, 220]`) para que una ciudad grande no le quite el hongo a la explosión. `advance_dying_buildings` sigue siendo el reloj: en `trigger_at` llama a `self.nuke.collapse(edificio, era, blast_dir, tier, now)`.
+Las partículas viven en el mismo `NukeFx` del módulo `blasts/nuke.rs` (`docs/nuke-vfx.md`), con su propio sub-pool (`RUIN_POOL = [64, 160, 320]`) para que una ciudad grande no le quite el hongo a la explosión. `advance_dying_buildings` sigue siendo el reloj: en `trigger_at` llama a `self.nuke.collapse(Collapse { world, radius, era, tier, blast_dir, owner, tile }, now)` (construido). La demolición sin nuke llama a lo mismo con `blast_dir: None`.
 
-Kinds nuevos: 42 trozo de material, 43 polvo de derrumbe y 44 ruina en el suelo. Se reutilizan sin cambios los del ataque: 17 fuego, 18 llama y 20 humo (`docs/attack-vfx.md`), con el tema Fire. La Era viaja en `outer_radius = era + 0.99·tier/2`, como en la defensa, y el shader reusa `def_base` y `def_accent` para la paleta de material.
+Kinds nuevos: 42 trozo de material, 43 polvo de derrumbe y 44 ruina en el suelo. Se reutilizan los del ataque (`docs/attack-vfx.md`): 18 llama, 19 chispa y 20 humo, con su mismo formato (`inner_radius` = ángulo, `outer_radius` = calor). Fuego y humo se dibujan a 0.6 y 0.45 del radio del edificio. El único cambio es que la chispa con calor 9 (`COLD_SPARK_HEAT`) se pinta cian, para Future. La Era viaja en `outer_radius = era + 0.99·tier/2`, como en la defensa (`def_era`, `def_strength`). La paleta de material es propia (`city_material` y `city_dust` en `blast.wgsl`): la de la defensa es de luces, no de materiales. R es el radio de demolición del edificio.
 
 ## Capas y tiempos
 
@@ -50,8 +52,8 @@ Kinds nuevos: 42 trozo de material, 43 polvo de derrumbe y 44 ruina en el suelo.
 | 4 | Trozos de material (42) | 0–0.08 | 0.5–1.4 s, b² | 6 / 12 / 20 | Salen con `fleck_path` en un cono de ±50° alrededor de `blast_dir`, a 2–7 tiles/s, giran y caen. Forma y color por Era (tabla de abajo) |
 | 5 | Polvo de derrumbe (43) | 0.1–0.4 | 0.8–2.2 s, b² | 3 / 6 / 10 | Nube baja que nace en la base, se ensancha y se deja llevar 0.6 tiles/s en `blast_dir`. Gris del material, con `attack_smoke` |
 | 6 | Hundimiento | 0.18–0.62 | (existente) | — | Se conserva |
-| 7 | Focos de fuego (17 y 18) | 0.3–0.6 | 0.6–1.8 s, b² | 1 / 2 / 4 | Fuego del ataque sobre la ruina, con emisión decreciente durante 2.5 s. Solo en Eras con fuego (todas menos Future, que suelta chispas azules con 19) |
-| 8 | Humo de la ruina (20) | 0.5–3.0 | 1.0–2.8 s, b² | 2 / 4 / 7 | Columnas finas que suben de los focos y se inclinan con el viento de la nuke |
+| 7 | Focos de fuego (18) | 0.3–0.6 | 0.6–1.8 s, b² | 1 / 2 / 4 | Llamas del ataque en la huella (hasta 0.4 R del centro). Cada foco suelta 2 / 3 / 4 llamas en 2.5 s, más al principio (retraso `2.5·c²`), y se enfrían de calor 1.25 a 0.65. Future no arde: suelta chispas cian (19) |
+| 8 | Humo de la ruina (20) | 0.5–3.0 | 1.0–2.8 s, b² | 0 / 4 / 7 | Columnas finas que suben de los focos y se inclinan a favor de `blast_dir`. Sin humo en Future |
 | 9 | Ruina (44) | 0.4 | 6–8 s | 1 | Mancha de escombro en el suelo (pase de suelo), del tamaño de la huella: montones del material, brasas que se apagan en 2 s y luego se desvanece con el cráter |
 | 10 | Explosión | 0 | 0.72 s | (existente) | `BuildingPop` se conserva para tier 0–1. En tier 2 se reemplaza por las capas 4 y 5 |
 
@@ -87,13 +89,13 @@ Ningún texto mientras la ciudad cae. La placa de eliminación (`DeathNameplateA
 - **Baja:** sin polvo de techo, un foco de fuego por ciudad, sin humo de ruina, ruina sin brasas y `detail = 0`. `destruction_vfx_budget` sigue mandando sobre los sprites.
 - **Movimiento reducido:** sin temblor ni trozos; el sprite se desvanece en 0.4 s y deja la ruina quieta.
 - **Niebla y pantalla:** como hoy, no se emite lo que no se ve.
-- **Muchas ciudades a la vez (Hidrógeno o MIRV):** se ordenan por cercanía a la cámara. Las 4 / 8 / 12 más cercanas reciben la ficha completa y el resto solo trozos y polvo.
+- **Muchas ciudades a la vez (Hidrógeno o MIRV):** solo arden los primeros 4 / 8 / 12 edificios que alcanza la onda en 1.5 s (`FIRE_BUILDINGS`), que son los más cercanos al epicentro. El resto cae solo con trozos y polvo.
 
 ## Construcción por fases
 
-1. Quitar el anillo y la cruz, e inclinar el golpe según `blast_dir`.
-2. Trozos de material y polvo de derrumbe por Era (42 y 43).
-3. Focos de fuego y humo reutilizando el ataque (17, 18 y 20).
+1. **Hecho.** Sin anillo ni cruz; el golpe se aplasta a lo largo de `blast_dir` (el sprite no rota, así que el aplastamiento se reparte por eje según la dirección).
+2. **Hecho.** Trozos de material y polvo de derrumbe por Era (42 y 43), en cono de ±50° sobre `blast_dir`. Ciudad y Silo dejan de usar `BuildingPop`. La demolición sin nuke lleva la mitad, en todas direcciones. Con movimiento reducido no salen.
+3. **Hecho.** Focos de fuego y humo reutilizando el ataque (18, 19 y 20), solo en caídas por nuke y en los primeros edificios de cada onda. Future suelta chispas cian en vez de fuego.
 4. Ruina en el suelo (44) y quemadura del destello.
 5. Espera del texto y capa de sonido.
 

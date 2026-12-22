@@ -27,6 +27,8 @@ pub const BUILDING_COLLAPSE_SECS: f32 = 0.62;
 pub const SHIP_COLLAPSE_SECS: f32 = 0.68;
 const ENTITY_DEATH_LIFETIME_SECS: f32 = 0.88;
 const CAMERA_SHAKE_DURATION_SECS: f32 = 0.30;
+/// The Hydrogen's detonation kick lasts longer (docs/nuke-vfx.md § Hidrógeno).
+const HYDROGEN_SHAKE_DURATION_SECS: f32 = 0.45;
 const MAX_DYING_BUILDINGS: usize = 256;
 const MAX_DYING_SHIPS: usize = 128;
 
@@ -153,6 +155,14 @@ fn ship_demolition_tier_and_radius(unit_type: UnitType) -> (f32, f32) {
 }
 
 #[inline]
+/// When the nuke's shock wave reaches `frac` of the outer radius, in seconds after the
+/// detonation. Same curve as `shade_nuke_air`'s Mach ring: `outer · (1 − (1 − t/W)^2.6)`, with
+/// `W = max(expand + 0.45, 0.72)`.
+pub(super) fn nuke_wave_time(frac: f32, expand_dur: f32) -> f32 {
+    let wave_dur = (expand_dur.max(0.28) + 0.45).max(0.72);
+    (1.0 - (1.0 - frac.clamp(0.0, 1.0)).powf(1.0 / 2.6)) * wave_dur
+}
+
 fn match_nuke_wave_hit(
     recent_detonations: &[RecentNukeDetonation],
     tile_x: u32,
@@ -177,10 +187,9 @@ fn match_nuke_wave_hit(
         }
         let dist = (dist_sq as f32).sqrt();
         let trigger_at = if use_outer_radius && dist > det.inner_radius as f32 {
-            let wave_dur = (det.expand_dur.max(0.28) + 0.45).max(0.72);
-            let frac = (dist / det.outer_radius.max(1) as f32).clamp(0.0, 1.0);
-            let t_hit = 1.0 - (1.0 - frac).powf(1.0 / 2.6);
-            det.start_time + Duration::from_secs_f32((t_hit * wave_dur).max(det.expand_dur))
+            let frac = dist / det.outer_radius.max(1) as f32;
+            det.start_time
+                + Duration::from_secs_f32(nuke_wave_time(frac, det.expand_dur).max(det.expand_dur))
         } else {
             building_wave_hit_time(
                 det.start_time,
@@ -400,6 +409,7 @@ pub struct DyingBuildingRender<'a> {
 struct CameraShakeState {
     start_time: Option<Instant>,
     amplitude_px: f32,
+    duration_secs: f32,
     seed: f32,
 }
 
@@ -531,7 +541,8 @@ impl BlastScene {
         self.nuke.detonate(
             NukeBomb::from_radii(inner_radius, outer_radius),
             [world_x, world_y],
-            inner_f,
+            [inner_f, outer_f],
+            expand_dur,
             owner_id,
             tile_idx,
             now,
@@ -691,8 +702,21 @@ impl BlastScene {
         let bx = building.tile_idx % map_w;
         let by = building.tile_idx / map_w;
         let (world_x, world_y) = building_footprint_world_center(building.kind, bx, by);
-        let (tier, outer_radius) =
-            building_demolition_tier_and_radius(building.kind, building.active_level().max(1));
+        let level = building.active_level().max(1);
+        let (tier, outer_radius) = building_demolition_tier_and_radius(building.kind, level);
+        // No wave here: half the material and dust, thrown all around.
+        self.nuke.collapse(
+            nuke::Collapse {
+                world: [world_x, world_y],
+                radius: outer_radius,
+                era: level.clamp(1, 8) - 1,
+                tier,
+                blast_dir: None,
+                owner: building.owner_id,
+                tile: building.tile_idx,
+            },
+            now,
+        );
         let seed = self.alloc_seed();
         Self::push_capped(
             &mut self.air_blasts,
@@ -936,11 +960,14 @@ impl BlastScene {
             return [dx + ax + fx + nx, dy + ay + fy + ny];
         };
         let elapsed = now.saturating_duration_since(start).as_secs_f32();
-        if elapsed >= CAMERA_SHAKE_DURATION_SECS {
+        let duration = self.shake.duration_secs.max(0.01);
+        if elapsed >= duration {
             self.shake.start_time = None;
             return [0.0, 0.0];
         }
-        let decay = (-11.0 * elapsed).exp() * (1.0 - elapsed / CAMERA_SHAKE_DURATION_SECS);
+        // The decay stretches with the length, so a longer kick also rings longer.
+        let decay = (-11.0 * CAMERA_SHAKE_DURATION_SECS / duration * elapsed).exp()
+            * (1.0 - elapsed / duration);
         let amp = self.shake.amplitude_px * decay;
         let phase = self.shake.seed * std::f32::consts::TAU;
         [
@@ -1205,11 +1232,28 @@ impl BlastScene {
                     db.owner_id,
                     db.building.kind,
                     db.building.active_level().max(1),
+                    db.blast_dir,
                 ));
             }
         }
-        for (world_x, world_y, tile_idx, owner_id, kind, level) in newly_popped {
+        for (world_x, world_y, tile_idx, owner_id, kind, level, blast_dir) in newly_popped {
             let (tier, outer_radius) = building_demolition_tier_and_radius(kind, level);
+            self.nuke.collapse(
+                nuke::Collapse {
+                    world: [world_x, world_y],
+                    radius: outer_radius,
+                    era: level.clamp(1, 8) - 1,
+                    tier,
+                    blast_dir: Some(blast_dir),
+                    owner: owner_id,
+                    tile: tile_idx,
+                },
+                now,
+            );
+            // Cities and silos fall in material and dust instead of the pop.
+            if tier >= 2.0 {
+                continue;
+            }
             let seed = self.alloc_seed();
             Self::push_capped(
                 &mut self.air_blasts,
@@ -1375,16 +1419,21 @@ impl BlastScene {
         let amp = base_css_px * sf.max(1.0) * proximity;
         let current_amp = self.shake.start_time.map_or(0.0, |start| {
             let elapsed = now.saturating_duration_since(start).as_secs_f32();
-            if elapsed >= CAMERA_SHAKE_DURATION_SECS {
+            if elapsed >= self.shake.duration_secs {
                 0.0
             } else {
-                self.shake.amplitude_px * (1.0 - elapsed / CAMERA_SHAKE_DURATION_SECS)
+                self.shake.amplitude_px * (1.0 - elapsed / self.shake.duration_secs.max(0.01))
             }
         });
         if amp >= current_amp * 0.75 {
             self.shake = CameraShakeState {
                 start_time: Some(now),
                 amplitude_px: amp.max(current_amp),
+                duration_secs: if inner_radius >= 24.0 {
+                    HYDROGEN_SHAKE_DURATION_SECS
+                } else {
+                    CAMERA_SHAKE_DURATION_SECS
+                },
                 seed: self.alloc_seed(),
             };
         }
