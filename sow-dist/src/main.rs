@@ -246,7 +246,12 @@ impl Paths {
             stage_runtime_assets(&root, &runtime_assets, art_pipeline)?;
         }
         Ok(Self {
-            wasm_input: t.join("wasm32-unknown-unknown/wasm-release/sow_client.wasm"),
+            // Local preview shares `./sow dev`'s fast wasm-dev build; every deploy and bundle stays wasm-release.
+            wasm_input: t.join(if local_preview {
+                "wasm32-unknown-unknown/wasm-dev/sow_client.wasm"
+            } else {
+                "wasm32-unknown-unknown/wasm-release/sow_client.wasm"
+            }),
             wasm_cache: s.join("wasm-opt-cache"),
             site_media: runtime_assets.join("site/media"),
             app_icons: runtime_assets.join("site-icons"),
@@ -6571,7 +6576,7 @@ fn package_local_preview(paths: &Paths, out: &Path, version: &str, _compile: boo
 
 fn build_local_preview(paths: &Paths, version: &str, compile: bool) -> Result<()> {
     if compile {
-        compile_wasm(paths, true)?;
+        compile_wasm_profile(paths, "wasm-dev", true)?;
     }
     if let Err(error) = prepare_local_art(paths) {
         eprintln!("⚠ Local art staging: {error:#}");
