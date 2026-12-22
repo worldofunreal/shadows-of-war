@@ -1,538 +1,538 @@
 {
   "atlas": "gameplay/buildings/atlas.webp",
-  "atlas_height": 1056,
-  "atlas_width": 1056,
-  "cell_size": 128,
+  "atlas_height": 2852,
+  "atlas_width": 2080,
+  "cell_size": 256,
   "schema_version": 1,
   "sprites": {
     "City": {
       "1": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
+        "width": 512,
         "x": 2,
-        "y": 2
+        "y": 1822
       },
       "2": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 134,
-        "y": 2
+        "width": 512,
+        "x": 518,
+        "y": 1822
       },
       "3": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 266,
-        "y": 2
+        "width": 512,
+        "x": 1034,
+        "y": 1822
       },
       "4": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 398,
-        "y": 2
+        "width": 512,
+        "x": 1550,
+        "y": 1822
       },
       "5": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 530,
-        "y": 2
+        "width": 512,
+        "x": 2,
+        "y": 2338
       },
       "6": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 662,
-        "y": 2
+        "width": 512,
+        "x": 518,
+        "y": 2338
       },
       "7": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 794,
-        "y": 2
+        "width": 512,
+        "x": 1034,
+        "y": 2338
       },
       "8": {
-        "height": 128,
+        "height": 512,
         "sha256": "0fa5e421b2dab460f292df83ba55ae44d4e144aa00df2792d92d870071843694",
         "source": "city.png",
-        "width": 128,
-        "x": 926,
-        "y": 2
+        "width": 512,
+        "x": 1550,
+        "y": 2338
       }
     },
     "Factory": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 266
+        "y": 262
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 134,
-        "y": 266
+        "width": 256,
+        "x": 262,
+        "y": 262
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 266,
-        "y": 266
+        "width": 256,
+        "x": 522,
+        "y": 262
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 398,
-        "y": 266
+        "width": 256,
+        "x": 782,
+        "y": 262
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 530,
-        "y": 266
+        "width": 256,
+        "x": 1042,
+        "y": 262
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 662,
-        "y": 266
+        "width": 256,
+        "x": 1302,
+        "y": 262
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 794,
-        "y": 266
+        "width": 256,
+        "x": 1562,
+        "y": 262
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "36a97eee65ddc9c3d42752444c844807551db442a1e435a89cf737cefaf12652",
         "source": "factory.png",
-        "width": 128,
-        "x": 926,
-        "y": 266
+        "width": 256,
+        "x": 1822,
+        "y": 262
       }
     },
     "Farm": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 794
+        "y": 1302
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 134,
-        "y": 794
+        "width": 256,
+        "x": 262,
+        "y": 1302
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 266,
-        "y": 794
+        "width": 256,
+        "x": 522,
+        "y": 1302
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 398,
-        "y": 794
+        "width": 256,
+        "x": 782,
+        "y": 1302
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 530,
-        "y": 794
+        "width": 256,
+        "x": 1042,
+        "y": 1302
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 662,
-        "y": 794
+        "width": 256,
+        "x": 1302,
+        "y": 1302
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 794,
-        "y": 794
+        "width": 256,
+        "x": 1562,
+        "y": 1302
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "4f9e85e69bb6be42f34d5fbdaef954db331f34ac46d22dcfbff3cb019c6634af",
         "source": "farm.png",
-        "width": 128,
-        "x": 926,
-        "y": 794
+        "width": 256,
+        "x": 1822,
+        "y": 1302
       }
     },
     "MilitaryCamp": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 662
+        "y": 1042
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 134,
-        "y": 662
+        "width": 256,
+        "x": 262,
+        "y": 1042
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 266,
-        "y": 662
+        "width": 256,
+        "x": 522,
+        "y": 1042
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 398,
-        "y": 662
+        "width": 256,
+        "x": 782,
+        "y": 1042
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 530,
-        "y": 662
+        "width": 256,
+        "x": 1042,
+        "y": 1042
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 662,
-        "y": 662
+        "width": 256,
+        "x": 1302,
+        "y": 1042
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 794,
-        "y": 662
+        "width": 256,
+        "x": 1562,
+        "y": 1042
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "ca3860dcff03bfe7a93d8802d328bed533fa54e19f82ef1ced9aa37ddd19980b",
         "source": "military-camp.png",
-        "width": 128,
-        "x": 926,
-        "y": 662
+        "width": 256,
+        "x": 1822,
+        "y": 1042
       }
     },
     "MissileSilo": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "c727eccccf708c9ccfe838e75f812cc6a13f563c938f4d85c5c0c94e0c13e101",
         "source": "silo.png",
-        "width": 128,
-        "x": 530,
-        "y": 926
+        "width": 256,
+        "x": 1042,
+        "y": 1562
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "c727eccccf708c9ccfe838e75f812cc6a13f563c938f4d85c5c0c94e0c13e101",
         "source": "silo.png",
-        "width": 128,
-        "x": 662,
-        "y": 926
+        "width": 256,
+        "x": 1302,
+        "y": 1562
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "c727eccccf708c9ccfe838e75f812cc6a13f563c938f4d85c5c0c94e0c13e101",
         "source": "silo.png",
-        "width": 128,
-        "x": 794,
-        "y": 926
+        "width": 256,
+        "x": 1562,
+        "y": 1562
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "c727eccccf708c9ccfe838e75f812cc6a13f563c938f4d85c5c0c94e0c13e101",
         "source": "silo.png",
-        "width": 128,
-        "x": 926,
-        "y": 926
+        "width": 256,
+        "x": 1822,
+        "y": 1562
       }
     },
     "Port": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 398
+        "y": 522
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 134,
-        "y": 398
+        "width": 256,
+        "x": 262,
+        "y": 522
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 266,
-        "y": 398
+        "width": 256,
+        "x": 522,
+        "y": 522
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 398,
-        "y": 398
+        "width": 256,
+        "x": 782,
+        "y": 522
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 530,
-        "y": 398
+        "width": 256,
+        "x": 1042,
+        "y": 522
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 662,
-        "y": 398
+        "width": 256,
+        "x": 1302,
+        "y": 522
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 794,
-        "y": 398
+        "width": 256,
+        "x": 1562,
+        "y": 522
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "dc70c436d9a1d9a169e9feef7788fc61344c33f78fb725781b22a43537c8f099",
         "source": "port.png",
-        "width": 128,
-        "x": 926,
-        "y": 398
+        "width": 256,
+        "x": 1822,
+        "y": 522
       }
     },
     "SAM": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "8d43f29e71c074c200a5f23b2ebda1c6f2a75c6d490577e73b954dbb95400bd9",
         "source": "sam.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 926
+        "y": 1562
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "8d43f29e71c074c200a5f23b2ebda1c6f2a75c6d490577e73b954dbb95400bd9",
         "source": "sam.png",
-        "width": 128,
-        "x": 134,
-        "y": 926
+        "width": 256,
+        "x": 262,
+        "y": 1562
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "8d43f29e71c074c200a5f23b2ebda1c6f2a75c6d490577e73b954dbb95400bd9",
         "source": "sam.png",
-        "width": 128,
-        "x": 266,
-        "y": 926
+        "width": 256,
+        "x": 522,
+        "y": 1562
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "8d43f29e71c074c200a5f23b2ebda1c6f2a75c6d490577e73b954dbb95400bd9",
         "source": "sam.png",
-        "width": 128,
-        "x": 398,
-        "y": 926
+        "width": 256,
+        "x": 782,
+        "y": 1562
       }
     },
     "Tower": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 530
+        "y": 782
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 134,
-        "y": 530
+        "width": 256,
+        "x": 262,
+        "y": 782
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 266,
-        "y": 530
+        "width": 256,
+        "x": 522,
+        "y": 782
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 398,
-        "y": 530
+        "width": 256,
+        "x": 782,
+        "y": 782
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 530,
-        "y": 530
+        "width": 256,
+        "x": 1042,
+        "y": 782
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 662,
-        "y": 530
+        "width": 256,
+        "x": 1302,
+        "y": 782
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 794,
-        "y": 530
+        "width": 256,
+        "x": 1562,
+        "y": 782
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "bda0fa7d7b6741cf8a34fd26ff45dec4c8fc20579e843da6f632f2d008958701",
         "source": "tower.png",
-        "width": 128,
-        "x": 926,
-        "y": 530
+        "width": 256,
+        "x": 1822,
+        "y": 782
       }
     },
     "TradingPost": {
       "1": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
+        "width": 256,
         "x": 2,
-        "y": 134
+        "y": 2
       },
       "2": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 134,
-        "y": 134
+        "width": 256,
+        "x": 262,
+        "y": 2
       },
       "3": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 266,
-        "y": 134
+        "width": 256,
+        "x": 522,
+        "y": 2
       },
       "4": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 398,
-        "y": 134
+        "width": 256,
+        "x": 782,
+        "y": 2
       },
       "5": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 530,
-        "y": 134
+        "width": 256,
+        "x": 1042,
+        "y": 2
       },
       "6": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 662,
-        "y": 134
+        "width": 256,
+        "x": 1302,
+        "y": 2
       },
       "7": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 794,
-        "y": 134
+        "width": 256,
+        "x": 1562,
+        "y": 2
       },
       "8": {
-        "height": 128,
+        "height": 256,
         "sha256": "f2b05142c6c9f3e4df58ba1d4f5f11de797ec04f40d3e581aca201261af417ad",
         "source": "trading-post.png",
-        "width": 128,
-        "x": 926,
-        "y": 134
+        "width": 256,
+        "x": 1822,
+        "y": 2
       }
     }
   }

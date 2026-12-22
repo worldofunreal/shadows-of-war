@@ -8,7 +8,11 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const BUILDING_CELL_PX: u32 = 128;
+/// Most buildings fill one tile (about 100 CSS px at full zoom): 256 stays sharp up to 2.5x screens.
+const BUILDING_CELL_PX: u32 = 256;
+/// A city covers 2x2 tiles (about 190 CSS px of art), and its sheets hold ~470 px per level.
+const CITY_CELL_PX: u32 = 512;
+const CITY_COLUMNS: u32 = 4;
 const UNIT_CELL_PX: u32 = 64;
 const BADGE_CELL_PX: u32 = 128;
 const GUTTER_PX: u32 = 2;
@@ -102,6 +106,7 @@ fn building_art_source(dir: &Path, stem: &str) -> Option<PathBuf> {
 fn building_sheet_cells(
     sheet: &RgbaImage,
     levels: u8,
+    cell_px: u32,
 ) -> Result<Vec<RgbaImage>, Box<dyn Error + Send + Sync>> {
     let (width, height) = sheet.dimensions();
     let (columns, rows) = match levels {
@@ -125,7 +130,7 @@ fn building_sheet_cells(
             let bottom = edge(height, row + 1, rows);
             let frame =
                 image::imageops::crop_imm(sheet, left, top, right - left, bottom - top).to_image();
-            pixel_cell(&frame, BUILDING_CELL_PX)
+            pixel_cell(&frame, cell_px)
         })
         .collect()
 }
@@ -149,7 +154,7 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
         if let Some(source) = source {
             let bytes = fs::read(&source)?;
             let sheet = image::load_from_memory(&bytes)?.into_rgba8();
-            let mut frames = building_sheet_cells(&sheet, kind.max_level())
+            let mut frames = building_sheet_cells(&sheet, kind.max_level(), building_cell_px(kind))
                 .map_err(|error| format!("{}: {error}", source.display()))?;
             if kind == BuildingKind::Factory {
                 // The Classical potters' court occupies the third source cell, while the
@@ -168,7 +173,7 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
                 let image = image::load_from_memory(&bytes)?.into_rgba8();
                 add(
                     level,
-                    pixel_cell(&image, BUILDING_CELL_PX)?,
+                    pixel_cell(&image, building_cell_px(kind))?,
                     &source,
                     sha256(&bytes),
                 );
@@ -176,15 +181,42 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
         }
     }
 
-    let packed = pack_grid(&entries, BUILDING_CELL_PX, GUTTER_PX)?;
+    // Cities get their own 512 px block under the 256 px grid, so one atlas stays under 4096 px.
+    let (cities, others): (Vec<_>, Vec<_>) = entries
+        .iter()
+        .cloned()
+        .partition(|(name, _)| name.starts_with("City:"));
+    let small = pack_grid(&others, BUILDING_CELL_PX, GUTTER_PX, (others.len() as f32).sqrt().ceil() as u32)?;
+    let big = pack_grid(&cities, CITY_CELL_PX, GUTTER_PX, CITY_COLUMNS)?;
+    let mut atlas: RgbaImage = ImageBuffer::from_pixel(
+        small.atlas.width().max(big.atlas.width()),
+        small.atlas.height() + big.atlas.height(),
+        Rgba([0, 0, 0, 0]),
+    );
+    image::imageops::overlay(&mut atlas, &small.atlas, 0, 0);
+    image::imageops::overlay(&mut atlas, &big.atlas, 0, i64::from(small.atlas.height()));
+    let mut by_name = std::collections::HashMap::new();
+    for rect in small.rects {
+        by_name.insert(rect.name.clone(), rect);
+    }
+    for mut rect in big.rects {
+        rect.y += small.atlas.height();
+        by_name.insert(rect.name.clone(), rect);
+    }
+    let rects = entries
+        .iter()
+        .map(|(name, _)| by_name.remove(name).ok_or("building atlas slot missing"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let packed = PackAtlasResult { atlas, rects };
     let atlas_path = args.generated_root.join("buildings-atlas.webp");
     write_webp_if_changed(&packed.atlas, &atlas_path)?;
 
     let mut sprites = serde_json::Map::new();
     for ((kind, level, filename, digest), rect) in metadata.iter().zip(&packed.rects) {
+        let cell = if *kind == BuildingKind::City.as_str() { CITY_CELL_PX } else { BUILDING_CELL_PX };
         if rect.name != format!("{kind}:{level}")
-            || rect.w != BUILDING_CELL_PX
-            || rect.h != BUILDING_CELL_PX
+            || rect.w != cell
+            || rect.h != cell
             || rect.x + rect.w > packed.atlas.width()
             || rect.y + rect.h > packed.atlas.height()
         {
@@ -238,6 +270,10 @@ pub fn pack(args: PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sy
         UNITS.len(),
     );
     Ok(())
+}
+
+fn building_cell_px(kind: BuildingKind) -> u32 {
+    if kind == BuildingKind::City { CITY_CELL_PX } else { BUILDING_CELL_PX }
 }
 
 fn pack_units(args: &PackBuildingAtlasArgs) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -437,9 +473,9 @@ pub(crate) fn pack_grid(
     entries: &[(String, RgbaImage)],
     cell: u32,
     gutter: u32,
+    cols: u32,
 ) -> Result<PackAtlasResult, Box<dyn std::error::Error + Send + Sync>> {
     let n = entries.len() as u32;
-    let cols = (n as f32).sqrt().ceil() as u32;
     let rows = n.div_ceil(cols);
     let tile = cell + gutter * 2;
     let w = cols * tile;

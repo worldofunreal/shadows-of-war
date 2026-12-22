@@ -217,15 +217,15 @@ recipe_version = 1
 
 [profiles.atlas_buildings]
 format = "webp"
-max_width = 1056
-max_height = 1056
+max_width = 2080
+max_height = 2852
 quality = 64
 alpha = "preserve"
 alpha_quality = 80
 resample = "mitchell"
 lossless = false
-max_bytes = 262144
-recipe_version = 4
+max_bytes = 1572864
+recipe_version = 5
 
 [profiles.atlas_badges]
 format = "webp"
