@@ -393,6 +393,12 @@ pub(in crate::render::world) struct Collapse {
     pub tile: u32,
 }
 
+/// The shared cloud's radius: a warhead's (12) for one, a Hydrogen's (30) for eight or more.
+fn salvo_inner(count: u32) -> f32 {
+    let size = (count.saturating_sub(1) as f32 / 7.0).min(1.0);
+    12.0 + (30.0 - 12.0) * size
+}
+
 /// A MIRV warhead salvo gathering for its shared cloud.
 #[derive(Clone, Copy)]
 struct Salvo {
@@ -772,6 +778,40 @@ impl NukeFx {
         });
     }
 
+    /// Where and in how many seconds the ovation of `owner`'s MIRV salvo nearest `world`
+    /// shows: above its shared cap once that has climbed as long as an Atom's
+    /// (docs/nuke-vfx.md § Texto). `None` without an open salvo.
+    pub(super) fn salvo_callout(
+        &self,
+        owner: u16,
+        world: [f32; 2],
+        settle: f32,
+        now: Instant,
+    ) -> Option<([f32; 2], f32)> {
+        let reach = 2.0 * sow_core::game::MIRV_SPREAD_RADIUS as f32;
+        let salvo = self
+            .salvos
+            .iter()
+            .filter(|salvo| salvo.owner == owner && secs(now, salvo.first) < SALVO_JOIN_SECS)
+            .map(|salvo| {
+                let d = (salvo.origin[0] - world[0]).hypot(salvo.origin[1] - world[1]);
+                (salvo, d)
+            })
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))?
+            .0;
+        let n = salvo.count as f32;
+        let top = cap_top(NukeBomb::Atom, settle)?;
+        let centre = [
+            salvo.sum[0] / n,
+            salvo.sum[1] / n - salvo_inner(salvo.count) * top,
+        ];
+        Some((
+            centre,
+            (SALVO_GATHER_SECS + settle - secs(now, salvo.first)).max(0.0),
+        ))
+    }
+
     /// One mushroom and one ash fall for a whole MIRV salvo, over its centroid, once its first
     /// warheads are in (docs/nuke-vfx.md § Ojiva MIRV). It grows from a warhead's size to a
     /// Hydrogen's with the number of warheads, and wears the Atom's look.
@@ -797,8 +837,7 @@ impl NukeFx {
         let [ash, _] = sky_layers(NukeBomb::Hydrogen);
         for salvo in due {
             let n = salvo.count as f32;
-            let size = (salvo.count.saturating_sub(1) as f32 / 7.0).min(1.0);
-            let inner = 12.0 + (30.0 - 12.0) * size;
+            let inner = salvo_inner(salvo.count);
             let extent = (salvo.max[0] - salvo.min[0]).hypot(salvo.max[1] - salvo.min[1]) * 0.5;
             let burst = Burst {
                 base: f32::from(NukeBomb::Atom.index()),

@@ -614,6 +614,35 @@ struct SamMeta {
 
 /// The first part of the flight, where the trail leaves thick and bright.
 const SAM_BOOST_SECS: f32 = 0.25;
+/// Tier 2 wake spiral: one weave every this many sprite lengths, this far to each side.
+const SAM_SPIRAL_WAVELENGTH: f32 = 5.0;
+const SAM_SPIRAL_AMPLITUDE: f32 = 0.3;
+
+/// Tier 2's correction spiral (docs/sam-vfx.md § Misil): its wake weaves across the aim line,
+/// fixed in the world like a corkscrew of smoke. Damped as the missile locks on near its
+/// target and faded in behind the head, so the trail stays on the sprite.
+fn sam_spiral(
+    point: [f32; 2],
+    aim: &SamAim,
+    head: [f32; 2],
+    sprite_size: f32,
+    phase: f32,
+) -> [f32; 2] {
+    let line = [aim.to[0] - aim.from[0], aim.to[1] - aim.from[1]];
+    let len = line[0].hypot(line[1]);
+    if len < 1e-4 || sprite_size <= 0.0 {
+        return point;
+    }
+    let dir = [line[0] / len, line[1] / len];
+    let along = (point[0] - aim.from[0]) * dir[0] + (point[1] - aim.from[1]) * dir[1];
+    let lock = 1.0 - 0.7 * (along / len).clamp(0.0, 1.0);
+    let behind = (point[0] - head[0]).hypot(point[1] - head[1]) / (2.5 * sprite_size);
+    let fade_in = behind.clamp(0.0, 1.0);
+    let wave =
+        (along / (SAM_SPIRAL_WAVELENGTH * sprite_size) * std::f32::consts::TAU + phase).sin();
+    let side = SAM_SPIRAL_AMPLITUDE * sprite_size * wave * lock * fade_in * fade_in;
+    [point[0] - dir[1] * side, point[1] + dir[0] * side]
+}
 
 /// Propellant colour and trail width by tier: Atomic long orange flame and thick smoke,
 /// Modern short white flame and thin smoke, Future cyan exhaust with no smoke.
@@ -1899,16 +1928,32 @@ impl MoverScene {
                 {
                     if let Some(aim) = &interceptor_aim {
                         let table = params.input.tabletop.as_deref();
-                        arc_scratch.clear();
-                        arc_scratch.extend(
-                            effective_points
-                                .iter()
-                                .map(|point| Self::sam_board_point(table, aim, *point)),
-                        );
-                        let head = Self::sam_board_point(table, aim, world_pos);
                         // docs/sam-vfx.md § Misil: style by tier, thick and bright at launch.
                         let meta = self.sam_meta.get(id).copied();
                         let tier = meta.map_or(3, |meta| meta.tier);
+                        let phase = (*id & 0xFFFF) as f32 * 0.61;
+                        arc_scratch.clear();
+                        match (tier, effective_points.first(), effective_points.last()) {
+                            // The wake is a straight line: resample it finely enough for the
+                            // spiral's weave, then bend it.
+                            (2, Some(&first), Some(&last)) => {
+                                let span = (last[0] - first[0]).hypot(last[1] - first[1]);
+                                let steps = (span / (0.8 * sprite_size.max(1e-3))).clamp(8.0, 48.0)
+                                    as usize;
+                                arc_scratch.extend((0..=steps).map(|i| {
+                                    let point = lerp2(first, last, i as f32 / steps as f32);
+                                    let point =
+                                        sam_spiral(point, aim, world_pos, sprite_size, phase);
+                                    Self::sam_board_point(table, aim, point)
+                                }));
+                            }
+                            _ => arc_scratch.extend(
+                                effective_points
+                                    .iter()
+                                    .map(|point| Self::sam_board_point(table, aim, *point)),
+                            ),
+                        }
+                        let head = Self::sam_board_point(table, aim, world_pos);
                         let (mut color, width_mul, smoky) = sam_trail_style(tier);
                         let age = meta.map_or(1.0, |meta| meta.born.elapsed().as_secs_f32());
                         let boost = 1.0 - (age / SAM_BOOST_SECS).clamp(0.0, 1.0);

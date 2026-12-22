@@ -188,6 +188,10 @@ fn crater_front_fraction(u: f32) -> f32 {
 }
 
 // ── Kind 0: GroundScorch (drawn UNDER movers & buildings) ───────────────────
+//
+// The burnt crater: a fused glassy heart, charcoal, and a paler band of blown ash toward a
+// ragged rim, with magma cracks cooling inside. The rim comes from noise in world space,
+// never from the angle, so the crater has no points or lobes (docs/nuke-vfx.md § Núcleo).
 
 fn shade_ground_scorch(
     local_pos: vec2<f32>,
@@ -220,10 +224,16 @@ fn shade_ground_scorch(
         discard;
     }
 
-    let ang = atan2(local_pos.y, local_pos.x);
-    let seed_phase = seed * 6.2831853;
-    let wobble = (sin(ang * 5.0 + seed_phase) * 0.55 + cos(ang * 11.0 - seed_phase * 1.7) * 0.35);
-    let edge_r = hole_r + wobble * 0.85;
+    // Noise in inner radii, so every bomb size gets the same number of features.
+    let q = world_off / max(inner_r, 1.0) + vec2<f32>(seed * 23.1, seed * 7.7);
+    // One octave on the LOD path keeps the rim ragged; the extra octaves are detail.
+    var n = vnoise2(q * 2.4);
+    var m = 0.5;
+    if !fast_lod {
+        n = n * 0.65 + vnoise2(q * 5.3 + vec2<f32>(3.7, 1.9)) * 0.35;
+        m = vnoise2(q * 11.0 + vec2<f32>(8.1, 2.2));
+    }
+    let edge_r = hole_r * (0.9 + 0.2 * n);
     let soft = max(1.1, inner_r * 0.08);
     let mask = 1.0 - smoothstep(edge_r - soft, edge_r + soft * 0.65, dist);
     if mask < 0.005 {
@@ -231,21 +241,19 @@ fn shade_ground_scorch(
     }
 
     let fade_out = 1.0 - smoothstep(0.45, 1.0, life_t);
-    let r_norm = clamp(dist / max(inner_r, 1.0), 0.0, 1.0);
+    let r_norm = clamp(dist / max(edge_r, 1.0), 0.0, 1.0);
+    let ash_band = smoothstep(0.6, 0.95, r_norm) * (0.55 + 0.45 * m);
+    var col = mix(vec3<f32>(0.03, 0.04, 0.035), vec3<f32>(0.055, 0.047, 0.042), smoothstep(0.1, 0.45, r_norm));
+    col = mix(col, vec3<f32>(0.2, 0.18, 0.16), ash_band * 0.6);
+    let char_alpha = clamp((0.62 - 0.22 * r_norm + 0.1 * (m - 0.5)) * mask * fade_out, 0.0, 0.78);
 
-    // Charred charcoal core + crisp dark soot ring hugging the crater rim.
-    let rim_d = (dist - hole_r * 0.92) / max(1.3, inner_r * 0.10);
-    let soot_rim = exp(-rim_d * rim_d);
-    let char_alpha = clamp((0.56 * (1.0 - r_norm * 0.42) + soot_rim * 0.28) * mask * fade_out, 0.0, 0.78);
-    var col = vec3<f32>(0.045, 0.038, 0.036);
-
-    // Cooling incandescent magma/ember fissures inside the crater floor.
+    // Cooling magma cracks in the crater floor.
     let cool = 1.0 - smoothstep(0.06, 0.68, life_t);
     if cool > 0.005 {
         var ember_glow = 0.0;
         if fast_lod {
-            let rim_heat = exp(-rim_d * rim_d * 1.6);
-            ember_glow = ((1.0 - r_norm * 0.82) * 0.32 + rim_heat * 0.48) * mask * cool;
+            let core = 1.0 - r_norm;
+            ember_glow = core * core * 0.5 * mask * cool;
         } else {
             let rot = mat2x2<f32>(0.8253, -0.5646, 0.5646, 0.8253);
             let p = rot * world_off * 0.36 + vec2<f32>(seed * 31.7, seed * 17.3);
@@ -254,11 +262,9 @@ fn shade_ground_scorch(
             let ridge = 1.0 - abs(2.0 * mix(n1, n2, 0.35) - 1.0);
             let r2 = ridge * ridge;
             let cracks = r2 * r2 * r2; // pow(ridge, 6)
-            let heat_falloff = (1.0 - r_norm * 0.72) * mask;
-            ember_glow = cracks * heat_falloff * cool * 1.45;
+            ember_glow = cracks * (1.0 - r_norm * 0.72) * mask * cool * 1.45;
         }
-
-        // Smooth cooling gradient: molten gold -> hot orange -> deep ember crimson.
+        // Molten gold -> hot orange -> deep ember crimson.
         let ember_col = mix(
             vec3<f32>(0.72, 0.11, 0.02),
             vec3<f32>(1.65, 0.62, 0.10),
@@ -274,7 +280,20 @@ fn shade_ground_scorch(
     return vec4<f32>(col, final_a);
 }
 
-// ── Kind 1: NukeAirBlast (flash + fireball + Mach ring + embers + smoke) ────
+// ── Kind 1: NukeAir core (docs/nuke-vfx.md § Núcleo) ────────────────────────
+//
+// Flash, the fireball that tears the crater open, the shock front and the Hydrogen's Wilson
+// cloud. Every edge and break-up comes from noise in world space, scaled to the inner radius,
+// never from the angle: no layer has points or lobes. Smoke, embers and dust are the particles
+// (34–41) around this quad. `seed_in >= 1.5` = dense, below-High or reduced-motion LOD.
+
+fn core_over(dst: BlastColor, col: vec3<f32>, a_in: f32, add: f32) -> BlastColor {
+    let a = clamp(a_in, 0.0, 1.0);
+    let w = dst.a * (1.0 - a);
+    let out_a = a + w;
+    let inv = 1.0 / max(out_a, 0.0001);
+    return BlastColor((col * a + dst.rgb * w) * inv, out_a, (add * a + dst.add * w) * inv);
+}
 
 fn shade_nuke_air(
     local_pos: vec2<f32>,
@@ -285,189 +304,100 @@ fn shade_nuke_air(
     expand_dur: f32,
     lifetime: f32,
     seed_in: f32,
-) -> vec4<f32> {
+) -> BlastColor {
     let world_off = local_pos * bound_r;
     let dist = length(world_off);
     if dist > bound_r {
         discard;
     }
 
-    let high_density = seed_in >= 1.5;
     let seed = fract(seed_in);
-    let screen_px = bound_r * globals.zoom;
-    let fast_lod = high_density || screen_px < 28.0;
-    // Hydrogen inner radius is 30, Atom and MIRV warheads 12 (docs/nuke-vfx.md).
-    let is_thermonuclear = inner_r >= 24.0;
+    let lod = seed_in >= 1.5 || bound_r * globals.zoom < 28.0;
+    // Hydrogen inner radius is 30, Atom and MIRV warheads 12.
+    let hydrogen = inner_r >= 24.0;
+    let r_in = max(inner_r, 1.0);
+    let rn = dist / r_in;
+    let q = world_off / r_in + vec2<f32>(seed * 17.3, seed * 9.1);
+    let eff = max(expand_dur, 0.28);
+    var c = BlastColor(vec3<f32>(0.0), 0.0, 0.0);
 
-    let life_t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
-    let ang = atan2(local_pos.y, local_pos.x);
-    let seed_phase = seed * 6.2831853;
-
-    var rgb = vec3<f32>(0.0);
-    var alpha = 0.0;
-
-    // 1. Billowing dissipating smoke torus (composited underneath fire & embers).
-    let smoke_start = 0.18;
-    if age > smoke_start {
-        let smoke_t = clamp((age - smoke_start) / max(lifetime - smoke_start, 0.001), 0.0, 1.0);
-        let smoke_ease = 1.0 - (1.0 - smoke_t) * (1.0 - smoke_t);
-        let smoke_r = inner_r * (0.58 + 0.56 * smoke_ease);
-        let smoke_w = max(2.8, inner_r * (0.34 + 0.18 * smoke_t));
-        let ring_d = abs(dist - smoke_r);
-        if ring_d < smoke_w * 1.35 {
-            var puff = 0.78;
-            if !fast_lod {
-                let p_smoke = world_off * 0.22 + vec2<f32>(seed * 19.3, -age * 1.15);
-                puff = 0.55 + 0.45 * vnoise2(p_smoke);
-            }
-            let band = 1.0 - smoothstep(0.0, smoke_w, ring_d);
-            let fade_in = smoothstep(0.0, 0.16, smoke_t);
-            let fade_out = 1.0 - smoothstep(0.28, 1.0, smoke_t);
-            let sa = band * puff * fade_in * fade_out * 0.44;
-            if sa > 0.003 {
-                // Warm backlit underside early, cooling to dark ash smoke.
-                let warm_lit = (1.0 - smoothstep(0.0, 0.45, smoke_t)) * 0.35;
-                let s_col = mix(vec3<f32>(0.10, 0.095, 0.095), vec3<f32>(0.42, 0.18, 0.08), warm_lit);
-                rgb = s_col;
-                alpha = sa;
-            }
-        }
-    }
-
-    // 2. Boiling expanding fireball front synced 1:1 with the crater tile reveal.
-    let eff_expand = max(expand_dur, 0.28);
-    let fire_end = eff_expand + 0.46;
-    if age < fire_end {
-        let exp_t = clamp(age / eff_expand, 0.0, 1.0);
-        let front_r = inner_r * crater_front_fraction(exp_t);
-        var n_ang = 0.75 + 0.35 * sin(ang * 7.0 + seed_phase + age * 4.5);
-        if !fast_lod {
-            n_ang = vnoise1(ang * 7.0 + seed_phase + age * 4.5)
-                + 0.5 * vnoise1(ang * 17.0 - seed_phase - age * 8.5);
-        }
-        let perturbed_r = front_r + (n_ang - 0.75) * min(inner_r * 0.16, 2.3);
-        let behind = perturbed_r - dist;
-        let band_w = max(2.2, inner_r * 0.26);
-
-        if behind > -band_w * 0.35 && behind < band_w * 1.15 {
-            let fire_fade = 1.0 - smoothstep(eff_expand * 0.78, fire_end, age);
-            var turb = 0.55;
-            if !fast_lod {
-                turb = vnoise2(world_off * 0.45 - vec2<f32>(age * 2.4, seed * 23.1));
-            }
-
-            // Sharp incandescent leading plasma lip riding the exact crater tear line.
-            let lip = (1.0 - smoothstep(0.0, band_w * 0.32, abs(behind))) * fire_fade;
-            // Rolling fiery orange-red wake just behind the lip.
-            let wake_pos = clamp(behind / band_w, 0.0, 1.0);
-            let wake = smoothstep(-0.08, 0.12, wake_pos)
-                * (1.0 - smoothstep(0.25, 1.0, wake_pos))
-                * (0.65 + 0.55 * turb)
-                * fire_fade;
-
-            let fire_intensity = clamp(lip * 1.15 + wake * 0.85, 0.0, 1.0);
-            if fire_intensity > 0.004 {
-                let hot_lip_col = select(
-                    vec3<f32>(2.1, 1.72, 0.85),
-                    vec3<f32>(2.25, 1.92, 1.25),
-                    is_thermonuclear,
-                );
-                let fire_col = mix(
-                    mix(vec3<f32>(0.88, 0.14, 0.03), vec3<f32>(1.55, 0.56, 0.08), clamp(1.0 - wake_pos + turb * 0.25, 0.0, 1.0)),
-                    hot_lip_col,
-                    clamp(lip * 1.25, 0.0, 1.0),
-                );
-                let out_a = fire_intensity + alpha * (1.0 - fire_intensity);
-                rgb = (fire_col * fire_intensity + rgb * alpha * (1.0 - fire_intensity)) / max(out_a, 0.0001);
-                alpha = out_a;
-            }
-        }
-    }
-
-    // 3. Fast outer supersonic Mach shockwave (reaches outer_radius troop-damage envelope).
-    let wave_dur = max(eff_expand + 0.45, 0.72);
+    // 1. Shock front, on the radius curve of `nuke_wave_time` (buildings fall on it): a thin
+    // compressed crest lit warm white over a darker rarefaction behind it. It thins out as it
+    // travels and noise breaks it up, so it reads as air, not as a drawn radius.
+    let wave_dur = max(eff + 0.45, 0.72);
     if age < wave_dur {
-        let wt = clamp(age / wave_dur, 0.0, 1.0);
+        let wt = age / wave_dur;
         let wave_r = outer_r * (1.0 - pow(max(1.0 - wt, 0.0), 2.6));
-        let wave_w = max(1.35, outer_r * 0.055);
-        let wd = abs(dist - wave_r);
-        if wd < wave_w * 2.2 {
-            let core_ring = 1.0 - smoothstep(0.0, wave_w * 0.65, wd);
-            let halo = (1.0 - smoothstep(0.0, wave_w * 2.2, wd)) * 0.30;
-            let wave_fade = (1.0 - wt) * (1.0 - wt * 0.45);
-            let wa = clamp((core_ring * 0.82 + halo) * wave_fade, 0.0, 0.85);
-            if wa > 0.004 {
-                let w_col = mix(vec3<f32>(1.0, 0.86, 0.68), vec3<f32>(1.35, 1.32, 1.25), core_ring);
-                let out_a = wa + alpha * (1.0 - wa);
-                rgb = (w_col * wa + rgb * alpha * (1.0 - wa)) / max(out_a, 0.0001);
-                alpha = out_a;
+        let w = max(1.1, outer_r * 0.03);
+        let x = (dist - wave_r) / w;
+        if x > -6.0 && x < 2.0 {
+            var grain = 0.8;
+            if !lod {
+                grain = 0.45 + 0.9 * vnoise2(world_off / max(outer_r, 1.0) * 9.0 + vec2<f32>(seed * 41.0, 3.0));
             }
-        }
-
-        // Secondary Wilson vapor condensation cloud ring for Hydrogen Bombs.
-        if is_thermonuclear && wt < 0.68 {
-            let wilson_t = wt / 0.68;
-            let wilson_r = inner_r * (0.42 + 0.74 * wilson_t);
-            let wilson_w = max(3.2, inner_r * 0.14);
-            let wilson_d = abs(dist - wilson_r);
-            if wilson_d < wilson_w {
-                let w_band = 1.0 - smoothstep(0.0, wilson_w, wilson_d);
-                let w_env = sin(wilson_t * 3.14159265);
-                let wilson_a = w_band * w_env * 0.38;
-                if wilson_a > 0.004 {
-                    let vapor_col = vec3<f32>(1.18, 1.22, 1.30);
-                    let out_a = wilson_a + alpha * (1.0 - wilson_a);
-                    rgb = (vapor_col * wilson_a + rgb * alpha * (1.0 - wilson_a)) / max(out_a, 0.0001);
-                    alpha = out_a;
-                }
-            }
+            let decay = pow(1.0 - wt, 1.4) * smoothstep(0.0, 0.06, wt);
+            let trough = exp(-(x + 2.4) * (x + 2.4) * 0.35) * 0.2 * decay;
+            c = core_over(c, vec3<f32>(0.06, 0.05, 0.045), trough, 0.0);
+            let crest = exp(-x * x * 3.0) * 0.42 * grain * decay;
+            c = core_over(c, mix(vec3<f32>(1.0, 0.86, 0.66), vec3<f32>(1.0, 0.98, 0.94), crest), crest, 0.6);
         }
     }
 
-    // 4. Outward-thrown chunky cooling embers (skipped under fast_lod to save ALU on dense salvos).
-    let ember_dur = 1.48;
-    if !fast_lod && age > 0.03 && age < ember_dur {
-        let ember_max_r = inner_r * 1.42;
-        if dist <= ember_max_r {
-            let et = clamp(age / ember_dur, 0.0, 1.0);
-            let ease = 1.0 - (1.0 - et) * (1.0 - et);
-            let block = clamp(inner_r * 0.085, 0.75, 2.0);
-            let rot = mat2x2<f32>(0.8253, -0.5646, 0.5646, 0.8253);
-            // Slight outward advection makes sparks feel kinetically flung from ground zero.
-            let radial_dir = world_off / max(dist, 0.001);
-            let advected = world_off - radial_dir * (ease * inner_r * 0.22);
-            let cid = floor((rot * advected) / block);
-            let h1 = hash11(dot(cid, vec2<f32>(157.0, 113.0)) + seed * 97.3 + 41.7);
-            if h1 < 0.20 {
-                let h2 = hash11(h1 * 251.0 + 7.3);
-                let cell_center = (cid + vec2<f32>(0.5)) * block;
-                let dist_n = length(cell_center) / max(ember_max_r, 1.0);
-                let reach = (0.14 + 0.86 * h2) * ease;
-                if dist_n <= 1.0 && dist_n <= reach {
-                    let ea = (1.0 - smoothstep(0.22, 1.0, et)) * (0.7 + 0.3 * hash11(h2 * 199.0));
-                    if ea > 0.01 {
-                        let heat = clamp(1.0 - et * 1.15 + h2 * 0.25, 0.0, 1.0);
-                        let e_col = mix(
-                            vec3<f32>(0.92, 0.16, 0.03),
-                            mix(vec3<f32>(1.55, 0.65, 0.10), vec3<f32>(2.0, 1.85, 1.1), clamp(heat * 1.4 - 0.4, 0.0, 1.0)),
-                            heat,
-                        );
-                        let out_a = ea + alpha * (1.0 - ea);
-                        rgb = (e_col * ea + rgb * alpha * (1.0 - ea)) / max(out_a, 0.0001);
-                        alpha = out_a;
-                    }
-                }
-            }
+    // 2. Fireball: a boiling disc that grows with the crater (`crater_front_fraction`, the tile
+    // reveal's curve), white at the heart and cooling down the blackbody ramp, then eroding
+    // from the rim in while the rising particles (34) carry the fire up.
+    let fire_end = eff + 0.95 + select(0.0, 0.35, hydrogen);
+    if age < fire_end && rn < 1.35 {
+        let grow = crater_front_fraction(age / eff);
+        let cool = age / fire_end;
+        var n = vnoise2(q * 3.0 + vec2<f32>(0.0, -age * 0.8));
+        var lum = 0.5;
+        if !lod {
+            let w = warp2(q * 2.0 + vec2<f32>(0.0, age * 0.7), vec2<f32>(5.2, 1.3));
+            // The surface churns outward with the front.
+            n = fbm3(q * 3.2 * (1.0 - 0.25 * grow) + w * 1.5 + vec2<f32>(0.0, -age * 0.8));
+            lum = fbm3(q * 7.0 + w * 2.2 + vec2<f32>(age * 1.3, seed * 5.0));
         }
+        let edge_r = grow * (0.84 + 0.32 * n);
+        let soft = 0.06 + 0.06 * cool;
+        let body = 1.0 - smoothstep(edge_r - soft, edge_r + soft * 0.5, rn);
+        let thr = 0.2 + 0.8 * smoothstep(0.35, 1.0, cool);
+        let solid = smoothstep(thr, thr + 0.2, (1.0 - rn / max(edge_r, 0.05)) * 0.7 + n * 0.5);
+        let temp = clamp(
+            (1.0 - 0.6 * rn * rn) * (1.0 - 0.85 * cool) + (lum - 0.5) * 0.5 * (1.0 - 0.3 * cool)
+                + select(0.0, 0.12, hydrogen),
+            0.0,
+            1.0,
+        );
+        var rgb = mix(fire_ramp(temp), vec3<f32>(0.07, 0.04, 0.03), 1.0 - smoothstep(0.08, 0.28, temp));
+        let white = (1.0 - cool) * (1.0 - cool) * (1.0 - cool) * select(0.2, 0.5, hydrogen);
+        rgb = mix(rgb, vec3<f32>(1.0, 0.97, 0.92), white);
+        let a = body * solid * smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.85, 1.0, cool));
+        c = core_over(c, rgb, a, 0.9 * temp);
     }
 
-    // 5. Blinding impact thermal flash at ground zero (fast punch, quick collapse). Hydrogen
-    // flashes twice (docs/nuke-vfx.md): a short, smaller fission primary, then 0.12 s later the
-    // fusion secondary, bigger and whiter.
-    let flash_count = select(1, 2, is_thermonuclear);
+    // 3. Wilson cloud (Hydrogen): a veil of condensation that shrouds the fireball as the shock
+    // passes, lit from below at first, then evaporating from the edge in.
+    if hydrogen && age > 0.1 && age < 1.9 {
+        let tw = (age - 0.1) / 1.8;
+        let rw = 0.75 + 0.5 * (1.0 - (1.0 - tw) * (1.0 - tw));
+        var n = vnoise2(q * 2.4 + vec2<f32>(age * 0.25, seed * 3.0));
+        if !lod {
+            n = fbm3(q * 2.4 + vec2<f32>(age * 0.25, seed * 3.0));
+        }
+        let dome = 1.0 - smoothstep(0.55, 1.0, rn / rw);
+        let thr = 0.95 * tw;
+        let veil = dome * smoothstep(thr, thr + 0.3, n * 0.7 + (1.0 - rn / rw) * 0.5) * smoothstep(0.0, 0.08, tw);
+        let lit = (1.0 - smoothstep(0.0, 0.35, tw)) * (1.0 - smoothstep(0.0, 0.8, rn));
+        c = core_over(c, mix(vec3<f32>(0.9, 0.93, 0.98), vec3<f32>(1.0, 0.78, 0.55), lit * 0.6), veil * 0.5, 0.15);
+    }
+
+    // 4. Thermal flash at ground zero, pure light. Hydrogen flashes twice: a short, smaller
+    // fission primary, then 0.12 s later the fusion secondary, bigger and whiter.
+    let flash_count = select(1, 2, hydrogen);
     for (var fi = 0; fi < flash_count; fi++) {
-        let secondary = is_thermonuclear && fi == 1;
-        let primary = is_thermonuclear && fi == 0;
+        let secondary = hydrogen && fi == 1;
+        let primary = hydrogen && fi == 0;
         let f_start = select(0.0, 0.12, secondary);
         let flash_dur = select(select(0.24, 0.18, primary), 0.34, secondary);
         let f_scale = select(select(1.0, 0.7, primary), 1.05, secondary);
@@ -475,27 +405,20 @@ fn shade_nuke_air(
         if fage < 0.0 || fage >= flash_dur {
             continue;
         }
-        let ft = clamp(fage / flash_dur, 0.0, 1.0);
-        let flash_r = inner_r * f_scale * (0.35 + 0.92 * (1.0 - (1.0 - ft) * (1.0 - ft)));
-        if dist < flash_r {
-            let norm = dist / max(flash_r, 0.001);
-            let core = exp(-norm * norm * 4.5);
-            let flash_a = clamp(core * (1.0 - ft) * (1.0 - ft * 0.35) * 1.15, 0.0, 0.96);
-            if flash_a > 0.004 {
-                let rim_col = select(vec3<f32>(1.85, 1.25, 0.55), vec3<f32>(2.1, 2.15, 2.3), secondary);
-                let f_col = mix(rim_col, vec3<f32>(2.2, 2.1, 1.85) + select(0.0, 0.25, secondary), core);
-                let out_a = flash_a + alpha * (1.0 - flash_a);
-                rgb = (f_col * flash_a + rgb * alpha * (1.0 - flash_a)) / max(out_a, 0.0001);
-                alpha = out_a;
-            }
-        }
+        let ft = fage / flash_dur;
+        let flash_r = r_in * f_scale * (0.35 + 0.92 * (1.0 - (1.0 - ft) * (1.0 - ft)));
+        let norm = dist / max(flash_r, 0.001);
+        let core = exp(-norm * norm * 4.5);
+        let flash_a = clamp(core * (1.0 - ft) * (1.0 - ft * 0.35) * 1.15, 0.0, 0.96);
+        let rim_col = select(vec3<f32>(1.0, 0.8, 0.5), vec3<f32>(0.94, 0.97, 1.0), secondary);
+        c = core_over(c, mix(rim_col, vec3<f32>(1.0, 0.98, 0.94), core), flash_a, 1.0);
     }
 
-    alpha *= (1.0 - smoothstep(0.92, 1.0, life_t));
-    if alpha < 0.004 {
+    c.a *= 1.0 - smoothstep(0.92, 1.0, clamp(age / max(lifetime, 0.001), 0.0, 1.0));
+    if c.a < 0.004 {
         discard;
     }
-    return vec4<f32>(rgb, clamp(alpha, 0.0, 1.0));
+    return c;
 }
 
 // ── Kind 2: SAM mid-air interception airburst ───────────────────────────────
@@ -1238,11 +1161,11 @@ fn deploy_soil(p: vec2<f32>, age: f32, fall: f32, seed: f32, reduced: bool) -> v
         let u = select(age / fall, 0.55, reduced);
         let rim = 1.0 - smoothstep(0.008, 0.037, abs(r - (0.34 - 0.18 * u)));
         let halo = exp(-11.0 * r * r);
-        let fade = select(1.0, 1.0 - smoothstep(0.14, 0.42, age), reduced);
+        let fade = select(1.0, 1.0 - smoothstep(0.14, 0.36, age), reduced);
         return vec4<f32>(gold + rim * vec3<f32>(0.0, 0.22, 0.31),
             min(1.0, rim * 0.78 + halo * (0.24 + 0.5 * u)) * fade);
     }
-    let u = min(t / 0.46, 1.0);
+    let u = min(t / 0.34, 1.0);
     let q = p * (5.4 - t * 1.9) + vec2<f32>(seed * 39.0, t * 0.94);
     let n = 0.66 * vnoise2(q) + 0.34 * vnoise2(q * 2.73 - vec2<f32>(t, 3.0));
     let front = 0.14 + 0.74 * u * (2.0 - u);
@@ -1270,7 +1193,7 @@ fn deploy_beam(p: vec2<f32>, age: f32, fall: f32, seed: f32) -> vec4<f32> {
     let core = exp(-22.0 * x * x);
     let glow = exp(-4.8 * x * x);
     let streaks = smoothstep(0.49, 0.75, noise) * glow;
-    let collapse = 1.0 - smoothstep(0.0, 0.16, t);
+    let collapse = 1.0 - smoothstep(0.0, 0.12, t);
     let envelope = smoothstep(-0.07, 0.04, h) * (1.0 - smoothstep(2.95 * collapse, 3.88 * collapse + 0.001, h))
         * (1.0 - smoothstep(0.65, 0.98, abs(p.x))) * smoothstep(0.0, 0.065, age);
     let heat = core * 0.5 + streaks + strand * 0.6;
@@ -1285,9 +1208,9 @@ fn deploy_figure(p: vec2<f32>, t: f32) -> vec4<f32> {
         max(-p.y - 0.36 + 0.45 * abs(p.x), p.y - 0.68 + 0.12 * cos(p.x * 12.0)));
     let d = min(head, mantle);
     let rim = 1.0 - smoothstep(0.015, 0.105, abs(d));
-    let hot = smoothstep(-0.055, 0.025, t);
+    let hot = smoothstep(-0.055, 0.02, t);
     let col = mix(vec3<f32>(0.16, 0.065, 0.022), vec3<f32>(1.0, 0.93, 0.64), max(hot, rim));
-    return vec4<f32>(col, (1.0 - smoothstep(0.012, 0.17, d)) * (1.0 - smoothstep(0.0, 0.12, t)));
+    return vec4<f32>(col, (1.0 - smoothstep(0.012, 0.17, d)) * (1.0 - smoothstep(0.0, 0.10, t)));
 }
 
 fn shade_deploy(in: VertexOutput) -> vec4<f32> {
@@ -2500,6 +2423,10 @@ fn shade_out(in: VertexOutput) -> BlastColor {
         c.a *= in.params.y;
         return c;
     }
+    if abs(in.params.z - 1.0) < 0.5 {
+        return shade_nuke_air(in.local_pos, in.radii_age.x, in.radii_age.y, in.radii_age.z,
+            in.radii_age.w, in.params.x, in.params.y, in.params.w);
+    }
     let c = shade_blast(in);
     return BlastColor(c.rgb, c.a, 0.0);
 }
@@ -2520,8 +2447,6 @@ fn shade_blast(in: VertexOutput) -> vec4<f32> {
     }
     if kind < 0.5 {
         return shade_ground_scorch(in.local_pos, bound_r, inner_r, age, expand_dur, lifetime, seed);
-    } else if kind < 1.5 {
-        return shade_nuke_air(in.local_pos, bound_r, inner_r, outer_r, age, expand_dur, lifetime, seed);
     } else if kind < 2.5 {
         return shade_sam_airburst(in.local_pos, bound_r, age, lifetime, seed, expand_dur);
     } else if kind < 3.5 {

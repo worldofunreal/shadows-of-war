@@ -502,6 +502,7 @@ impl TutorialObservation {
             return;
         }
         self.has_shore = false;
+        self.free_land = false;
         for tile in me.border_tiles.ones() {
             let (x, y) = (tile % map.width, tile / map.width);
             if y >= map.height
@@ -514,6 +515,9 @@ impl TutorialObservation {
             // Match the simulation's land adjacency, including diagonal neighbors.
             map.for_each_neighbor(x, y, |nx, ny| {
                 let owner = map.owner_id(nx, ny);
+                if owner == 0 && map.terrain[map.ref_id(nx, ny)].is_land() {
+                    self.free_land = true;
+                }
                 if owner != 0
                     && owner != my_id
                     && map.terrain[map.ref_id(nx, ny)].is_land()
@@ -696,6 +700,10 @@ impl TutorialObservation {
                     self.eliminated_faction_ids.insert("player".to_string());
                 } else if let Some(faction_id) = engine.campaign_faction_ids.get(&player.id) {
                     self.eliminated_faction_ids.insert(faction_id.clone());
+                } else {
+                    // A hero outside the roster can still be the boats' target: it needs a name to be waited on.
+                    self.eliminated_faction_ids
+                        .insert(format!("player_{}", player.id));
                 }
                 if *conqueror_id == my_id
                     || assists.iter().any(|(player_id, _)| *player_id == my_id)
@@ -856,10 +864,44 @@ impl SowApp {
         let my_id = self.sim.my_player_id.unwrap_or(0);
         let observe_tutorial = self.net.is_offline && self.sim.config.tutorial && my_id != 0;
         let pending = self.ui.app.hud_state.pending_building_confirmation();
-        let (mut snap, events, local_spawn_target, placement_result, troops_spent) = {
+        let remote_spawn_intents = turn
+            .intents
+            .iter()
+            .filter_map(|stamped| match &stamped.intent {
+                sow_core::protocol::GameplayIntent::Spawn { x, y }
+                    if stamped.player_id != my_id =>
+                {
+                    Some((stamped.player_id, (*x, *y)))
+                }
+                _ => None,
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        let track_remote_deploys = self
+            .sim
+            .current_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| {
+                matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
+            });
+        let (
+            mut snap,
+            events,
+            local_spawn_target,
+            remote_spawn_targets,
+            placement_result,
+            troops_spent,
+        ) = {
             let Some(e) = self.sim.engine.as_mut() else {
                 return;
             };
+            let remote_homes_before = track_remote_deploys.then(|| {
+                e.state
+                    .players
+                    .iter()
+                    .filter(|player| player.id != my_id)
+                    .map(|player| (player.id, (player.has_spawned, player.home)))
+                    .collect::<std::collections::HashMap<_, _>>()
+            });
             // The core moves a spawn to the nearest valid spot, so the local anchor is
             // read from the placed home after the turn applies, not from the click.
             let local_spawn_sent =
@@ -959,6 +1001,27 @@ impl SowApp {
             let local_spawn_target = local_spawn_sent
                 .then(|| e.state.player(my_id).and_then(|player| player.home))
                 .flatten();
+            let remote_spawn_targets = remote_homes_before
+                .as_ref()
+                .map(|homes_before| {
+                    snap.players
+                        .iter()
+                        .filter(|player| player.id != my_id && player.has_spawned)
+                        .filter_map(|player| {
+                            e.state.player(player.id).and_then(|state| {
+                                let home = state.home?;
+                                let changed = homes_before.get(&player.id).map_or(true, |before| {
+                                    !before.0 || before.1 != Some(home)
+                                }) || remote_spawn_intents.get(&player.id) == Some(&home);
+                                changed.then_some((
+                                    player.id,
+                                    [home.0 as f32 + 0.5, home.1 as f32 + 0.5],
+                                ))
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             let mut events = std::mem::take(&mut e.state.events);
             events.append(&mut lifecycle_events);
             events.append(&mut ability_events);
@@ -966,10 +1029,22 @@ impl SowApp {
                 snap,
                 events,
                 local_spawn_target,
+                remote_spawn_targets,
                 placement_result,
                 troops_spent,
             )
         };
+
+        if !remote_spawn_targets.is_empty()
+            && crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts)
+        {
+            let now = web_time::Instant::now();
+            for (player_id, world) in remote_spawn_targets {
+                self.ui
+                    .blast_scene
+                    .spawn_remote_deploy(player_id, world, &self.input, now);
+            }
+        }
 
         let events_fx_started_at = crate::diag::startup_perf_timer();
         self.ui

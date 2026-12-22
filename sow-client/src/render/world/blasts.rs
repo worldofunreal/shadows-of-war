@@ -45,10 +45,16 @@ pub fn nuke_callout_anchor(
 ) -> ([f32; 2], f32) {
     let inner = inner_radius.max(1) as f32;
     let bomb = NukeBomb::from_radii(inner_radius, outer_radius);
-    let delay = if bomb == NukeBomb::Hydrogen { 3.2 } else { 2.4 };
+    let delay = nuke_callout_delay(bomb);
     // Above the mushroom cap once it has climbed (MIRV warheads have none: above the smoke).
     let top = nuke::cap_top(bomb, delay).unwrap_or(1.7);
     ([epicenter[0], epicenter[1] - inner * top], delay)
+}
+
+/// How long the ovation waits after a detonation: until the cap has done most of its climb.
+/// A MIRV salvo's shared cloud waits as long as an Atom's, counted from its birth.
+fn nuke_callout_delay(bomb: NukeBomb) -> f32 {
+    if bomb == NukeBomb::Hydrogen { 3.2 } else { 2.4 }
 }
 
 /// Which nuke it is: sets the SAM burst (docs/sam-vfx.md § Estallido) and the detonation's
@@ -555,9 +561,6 @@ impl BlastScene {
         let inner_f = inner_radius.max(1) as f32;
         let outer_f = outer_radius.max(inner_radius.saturating_add(4)) as f32;
         let seed = self.alloc_seed();
-        let (_, settle) = nuke_callout_anchor([world_x, world_y], inner_radius, outer_radius);
-        let settle = now + Duration::from_secs_f32(settle);
-        self.nuke_text_hold = Some(self.nuke_text_hold.map_or(settle, |hold| hold.max(settle)));
         self.nuke.detonate(
             NukeBomb::from_radii(inner_radius, outer_radius),
             [world_x, world_y],
@@ -567,6 +570,15 @@ impl BlastScene {
             tile_idx,
             now,
         );
+        let (_, settle) = self.nuke_callout(
+            [world_x, world_y],
+            inner_radius,
+            outer_radius,
+            owner_id,
+            now,
+        );
+        let settle = now + Duration::from_secs_f32(settle);
+        self.nuke_text_hold = Some(self.nuke_text_hold.map_or(settle, |hold| hold.max(settle)));
 
         Self::push_capped(
             &mut self.ground_blasts,
@@ -971,6 +983,31 @@ impl BlastScene {
                 }
             })
         })
+    }
+
+    /// Where the nuclear ovation sits and how long it waits (`nuke_callout_anchor`). A MIRV
+    /// warhead's goes above its salvo's shared cloud once one is gathering, so the whole salvo
+    /// gets one ovation there. Call after `spawn_nuke_detonation` for this detonation.
+    pub fn nuke_callout(
+        &self,
+        epicenter: [f32; 2],
+        inner_radius: u32,
+        outer_radius: u32,
+        owner_id: u16,
+        now: Instant,
+    ) -> ([f32; 2], f32) {
+        let bomb = NukeBomb::from_radii(inner_radius, outer_radius);
+        (bomb == NukeBomb::MirvWarhead)
+            .then(|| {
+                self.nuke.salvo_callout(
+                    owner_id,
+                    epicenter,
+                    nuke_callout_delay(NukeBomb::Atom),
+                    now,
+                )
+            })
+            .flatten()
+            .unwrap_or_else(|| nuke_callout_anchor(epicenter, inner_radius, outer_radius))
     }
 
     /// When a nuke's death plates may show, if a mushroom is still rising.

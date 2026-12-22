@@ -119,6 +119,8 @@ pub(crate) fn render_overlays(
             } else {
                 1.0
             },
+            (dev.vfx_blasts && !ui.app.settings_state.reduced_motion)
+                .then_some(&ui.blast_scene),
             leaderboard_top_three,
             ui.tutorial_active
                 .then_some(ui.tutorial_marker_player_id)

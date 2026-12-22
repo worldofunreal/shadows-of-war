@@ -96,6 +96,8 @@ pub struct LoadTelemetry {
 pub struct TutorialObservation {
     // Only accepted player orders, before the Council runs in tick().
     pub has_shore: bool,
+    /// Neutral land touches the player's border (found in the same pass as contacts, any lesson).
+    pub free_land: bool,
     pub manual_builds: u32,
     pub manual_attacks: u32,
     pub manual_expansions: u32,

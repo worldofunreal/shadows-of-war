@@ -671,17 +671,6 @@ impl SowApp {
                     outer_radius,
                     owner_id,
                 } => {
-                    if my_id != 0 && owner_id == my_id {
-                        // The ovation waits for the cloud to settle and sits above it.
-                        let (world, delay) = crate::render::world::blasts::nuke_callout_anchor(
-                            [tile_x as f32 + 0.5, tile_y as f32 + 0.5],
-                            inner_radius,
-                            outer_radius,
-                        );
-                        nuclear_detonations
-                            .record(world, CascadeIcon::Status(NameplateStatusSprite::Radiation));
-                        nuclear_detonations.delay_secs = nuclear_detonations.delay_secs.max(delay);
-                    }
                     let reduced_motion = self.ui.app.settings_state.reduced_motion;
                     let expand_dur = sow_render::crater_expand_duration(
                         inner_radius,
@@ -718,6 +707,29 @@ impl SowApp {
                             (self.input.screen_w, self.input.screen_h),
                             sf,
                         );
+                    }
+                    if my_id != 0 && owner_id == my_id {
+                        // The ovation waits for the cloud to settle and sits above it (a MIRV
+                        // salvo's shared cloud once its blast is drawn).
+                        let epicenter = [tile_x as f32 + 0.5, tile_y as f32 + 0.5];
+                        let (world, delay) = if vfx_blasts {
+                            self.ui.blast_scene.nuke_callout(
+                                epicenter,
+                                inner_radius,
+                                outer_radius,
+                                owner_id,
+                                now_instant,
+                            )
+                        } else {
+                            crate::render::world::blasts::nuke_callout_anchor(
+                                epicenter,
+                                inner_radius,
+                                outer_radius,
+                            )
+                        };
+                        nuclear_detonations
+                            .record(world, CascadeIcon::Status(NameplateStatusSprite::Radiation));
+                        nuclear_detonations.delay_secs = nuclear_detonations.delay_secs.max(delay);
                     }
                 }
                 sow_core::game::GameEvent::FleetNuked {

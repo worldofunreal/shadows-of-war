@@ -39,6 +39,18 @@ fn hash_tile_01(x: u32, y: u32) -> f32 {
     (h & 0x00FF_FFFF) as f32 * (1.0 / 16_777_215.0)
 }
 
+/// Smooth value noise over `hash_tile_01`, in 0..1, for non-negative coordinates.
+fn coarse_noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor(), y.floor());
+    let (fx, fy) = (x - ix, y - iy);
+    let (ux, uy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let (ix, iy) = (ix as u32, iy as u32);
+    let h = |dx: u32, dy: u32| hash_tile_01(ix.wrapping_add(dx), iy.wrapping_add(dy));
+    let top = h(0, 0) + (h(1, 0) - h(0, 0)) * ux;
+    let bottom = h(0, 1) + (h(1, 1) - h(0, 1)) * ux;
+    top + (bottom - top) * uy
+}
+
 #[inline]
 fn reveal_key_for_tile(cx: i32, cy: i32, x: u32, y: u32, radius: u32, seed_phase: f32) -> u16 {
     let dx = x as i32 - cx;
@@ -47,13 +59,11 @@ fn reveal_key_for_tile(cx: i32, cy: i32, x: u32, y: u32, radius: u32, seed_phase
     let max_r = radius.max(1) as f32;
     let rim_weight = (dist / max_r).clamp(0.0, 1.0);
 
-    // Subtle organic angular + per-tile raggedness so the hole tears outward
-    // behind the boiling fire rim instead of looking like a sterile compass wipe.
-    let angle = (dy as f32).atan2(dx as f32);
-    let ang_wobble =
-        (angle * 5.0 + seed_phase).sin() * 0.55 + (angle * 11.0 - seed_phase * 1.7).cos() * 0.35;
+    // Coarse noise in map space plus per-tile raggedness, so the hole tears outward unevenly
+    // behind the fireball. Nothing depends on the angle: the front has no points or lobes.
+    let organic = (coarse_noise(x as f32 / 5.0 + seed_phase * 7.0, y as f32 / 5.0) - 0.5) * 2.4;
     let cell_jitter = (hash_tile_01(x, y) - 0.5) * 1.5;
-    let jittered = (dist + (ang_wobble + cell_jitter) * rim_weight).clamp(0.0, max_r);
+    let jittered = (dist + (organic + cell_jitter) * rim_weight).clamp(0.0, max_r);
     (jittered * KEY_SCALE).round().clamp(0.0, u16::MAX as f32) as u16
 }
 

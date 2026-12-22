@@ -217,6 +217,7 @@ struct CampaignEmoteCue {
 struct PreparedNameplate {
     player_index: usize,
     has_human_priority: bool,
+    deploy_progress: f32,
     full: Option<FullNameplate>,
     marker: LodMarker,
     presentation: NameplatePresentation,
@@ -1863,6 +1864,7 @@ pub(super) fn render_nameplates(
     now: Instant,
     my_id: u16,
     deploy_progress: f32,
+    remote_deploys: Option<&super::blasts::BlastScene>,
     leaderboard_top_three: [Option<u16>; 3],
     tutorial_target_player: Option<u16>,
     tutorial_active: bool,
@@ -1992,8 +1994,15 @@ pub(super) fn render_nameplates(
             continue;
         }
         let is_me = player.id == my_id;
+        let player_deploy_progress = if is_me {
+            deploy_progress
+        } else {
+            remote_deploys
+                .and_then(|effects| effects.remote_deploy_plate_progress(player.id, now))
+                .unwrap_or(1.0)
+        };
         // Keep sampling the home and metrics, but omit the whole plan (including emotes).
-        if is_me && deploy_progress <= 0.0 {
+        if player_deploy_progress <= 0.0 {
             continue;
         }
         let has_human_priority =
@@ -2011,8 +2020,9 @@ pub(super) fn render_nameplates(
             input,
             sf,
         ));
-        if is_me && deploy_progress < 1.0 {
-            let lift = spring_overshoot(deploy_progress) * (1.0 - deploy_progress) + deploy_progress;
+        if player_deploy_progress < 1.0 {
+            let lift = spring_overshoot(player_deploy_progress) * (1.0 - player_deploy_progress)
+                + player_deploy_progress;
             center.0[1] += 9.0 * (1.0 - lift);
         }
         let [x0, y0, x1, y1] = land_bounds.0;
@@ -2096,6 +2106,7 @@ pub(super) fn render_nameplates(
             frame_plans.push(PreparedNameplate {
                 player_index,
                 has_human_priority,
+                deploy_progress: player_deploy_progress,
                 full: None,
                 marker,
                 presentation: NameplatePresentation::Hidden,
@@ -2114,6 +2125,7 @@ pub(super) fn render_nameplates(
                 frame_plans.push(PreparedNameplate {
                     player_index,
                     has_human_priority,
+                    deploy_progress: player_deploy_progress,
                     full: None,
                     marker,
                     presentation: NameplatePresentation::Hidden,
@@ -2218,6 +2230,7 @@ pub(super) fn render_nameplates(
             frame_plans.push(PreparedNameplate {
                 player_index,
                 has_human_priority,
+                deploy_progress: player_deploy_progress,
                 full: None,
                 marker,
                 presentation: NameplatePresentation::Hidden,
@@ -2286,6 +2299,7 @@ pub(super) fn render_nameplates(
         frame_plans.push(PreparedNameplate {
             player_index,
             has_human_priority,
+            deploy_progress: player_deploy_progress,
             full: Some(full),
             marker,
             presentation: NameplatePresentation::Hidden,
@@ -2413,8 +2427,8 @@ pub(super) fn render_nameplates(
             NameplatePresentation::Compact => paint_lod_marker(text, plan.marker, sf),
             NameplatePresentation::Hidden => {}
         }
-        if player.id == my_id && deploy_progress < 1.0 {
-            text.fade_nameplate_since(plate_start, smoothstep(deploy_progress * 1.6));
+        if plan.deploy_progress < 1.0 {
+            text.fade_nameplate_since(plate_start, smoothstep(plan.deploy_progress * 1.6));
         }
     }
     system.tutorial_target_hit_bounds = tutorial_target_hit_bounds;

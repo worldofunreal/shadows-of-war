@@ -99,7 +99,7 @@ Conteos por calidad baja / media / alta.
 
 | # | Capa | Cuándo | Vida | Emisión | Movimiento y aspecto |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Sprite y estela | todo el vuelo | — | (existente) | Se conserva `plume_at`, con color y ancho por tier (`sam_trail_style`: naranja ×1.25, blanco ×0.8, cian ×0.9 sin humo). La espiral del tier 2 sigue pendiente |
+| 1 | Sprite y estela | todo el vuelo | — | (existente) | Se conserva `plume_at`, con color y ancho por tier (`sam_trail_style`: naranja ×1.25, blanco ×0.8, cian ×0.9 sin humo). La estela del tier 2 lleva la espiral de corrección (`sam_spiral`) |
 | 2 | Brillo de tobera | todo el vuelo | — | 1 | Un segmento de rayo corto en la cola del sprite, del color del tier, que parpadea con fase propia por misil |
 | 3 | Arranque | primeros 0.25 s (`SAM_BOOST_SECS`) | — | — | La estela sale ×1.8 de ancha y +40 % de opaca, luego se afina. Los misiles que ya volaban al entrar en vista salen finos |
 | 4 | Chispas de escape (47) | todo el vuelo | 0.12–0.35 s, b² | 0 / 20 / 40 por s | Se sueltan en la cola con velocidad hacia atrás y se apagan. Tope de 4 / 6 / 8 por frame entre todos los misiles |
@@ -166,8 +166,8 @@ Ningún texto sobre la intercepción. Si un día se agrega una ovación de defen
 1. **Hecho.** Bomba y tier en `spawn_sam_airburst`, núcleo escalado y teñido por tier, y estallido a la altura del encuentro (`lift`).
 2. **Hecho.** Bola de fuego, humo y restos que caen (48–50), con sub-pool propio y humo y restos compartidos en salvas MIRV. Quedan para fases siguientes las chispas del estallido (47) y el golpe de cámara.
 3. **Hecho.** Tobera: fogonazo, rebufo y chispas de arranque (45–47), escalonados por salva, y sacudida de la batería.
-4. **Hecho.** Misil: brillo de tobera, arranque ancho, chispas de escape (`NukeFx::exhaust`, ya filtradas por niebla porque solo los misiles visibles tienen slot) y estilo por tier en la estela; el rayo cian de la estela gastada solo en tier 3. Queda la espiral del tier 2.
-5. **Hecho.** Firma de la Hidrógeno (doble estallido y anillo de vapor 51), chispas del estallido (47, ninguna en MIRV), golpe de cámara (sin cámara en MIRV ni con movimiento reducido) y sonido de lanzamiento e intercepción. El MIRV compartido ya venía de la fase 2. Queda la espiral del tier 2.
+4. **Hecho.** Misil: brillo de tobera, arranque ancho, chispas de escape (`NukeFx::exhaust`, ya filtradas por niebla porque solo los misiles visibles tienen slot) y estilo por tier en la estela; el rayo cian de la estela gastada solo en tier 3. La espiral de corrección del tier 2 también: la estela se remuestrea a pasos de 0.8 sprites (8–48 puntos) y oscila a los lados de la línea de tiro con una onda fija en el mundo, una cada 5 largos de sprite y 0.3 de amplitud. Se amortigua 70 % al acercarse al blanco y se apaga en los 2.5 sprites detrás de la cabeza, para no despegarse del misil.
+5. **Hecho.** Firma de la Hidrógeno (doble estallido y anillo de vapor 51), chispas del estallido (47, ninguna en MIRV), golpe de cámara (sin cámara en MIRV ni con movimiento reducido) y sonido de lanzamiento e intercepción. El MIRV compartido ya venía de la fase 2.
 
 ## Revisión visual
 

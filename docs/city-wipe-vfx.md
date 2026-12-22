@@ -80,9 +80,9 @@ Bajada de nivel o captura: solo las capas 3, 4 (mitad), 5 (mitad) y la explosió
 
 ## Texto
 
-Ningún texto mientras la ciudad cae. **Construido:** la placa de eliminación por nuke (`DeathNameplateAnimation` con icono de radiación, con su botín) espera a que el sombrero del último hongo deje de crecer: 2.4 s en la Atómica y la ojiva MIRV, 3.2 s en la Hidrógeno, el mismo retraso que la ovación nuclear (`nuke_callout_anchor`). Ese momento siempre cae después del hundimiento de los edificios que derribó (onda ≤ 1.05 s + 0.62 s).
+Ningún texto mientras la ciudad cae. **Construido:** la placa de eliminación por nuke (`DeathNameplateAnimation` con icono de radiación, con su botín) espera a que el sombrero del último hongo deje de crecer: 2.4 s en la Atómica, 3.2 s en la Hidrógeno y 2.9 s desde la primera ojiva en una salva MIRV, el mismo retraso que la ovación nuclear (`BlastScene::nuke_callout`). Ese momento siempre cae después del hundimiento de los edificios que derribó (onda ≤ 1.05 s + 0.62 s).
 
-- `spawn_nuke_detonation` guarda la espera en `BlastScene::nuke_text_hold`, y la alarga con cada detonación nueva (una salva MIRV espera a la última ojiva).
+- `spawn_nuke_detonation` guarda la espera en `BlastScene::nuke_text_hold`, y la alarga con cada detonación nueva (en una salva MIRV gana la hora de su nube compartida).
 - Al final de `process_tick_events`, `UiState::hold_nuke_deaths` mueve a esa hora las placas de radiación creadas en el tick, sea cual sea el orden de los eventos. `render_death_nameplate` no dibuja una placa cuyo `start_time` aún no llega.
 - El sonido de eliminación no espera.
 - Las eliminaciones sin nuke y la ovación de captura no cambian: no hay derrumbe que tapar.

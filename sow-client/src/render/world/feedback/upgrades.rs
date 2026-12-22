@@ -1,6 +1,5 @@
 use super::{
-    FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, draw_feedback_card,
-    draw_feedback_card_with_outline, transport_eta_baseline_offset_unit,
+    FeedbackLayout, MAX_FEEDBACK_ROWS, compact_feedback, transport_eta_baseline_offset_unit,
 };
 use crate::app::{InputState, MapContextMenuView, SimState, UiState};
 use crate::render::dev_feedback_text_style;
@@ -28,12 +27,14 @@ const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
 /// Fixed work cap keeps candidate ranking and GPU submissions bounded at readable zooms.
 const MAX_PROGRESS_BARS_VISIBLE: usize = 32;
 const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
-const PROGRESS_ICON_SIZE: f32 = 20.0;
+const PROGRESS_ICON_SIZE: f32 = 40.0;
 const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
+const TOAST_ICON_SIZE: f32 = 38.0;
+const TOAST_ICON_OFFSET_X: f32 = -26.0;
 const PROGRESS_TRACK_UV: [f32; 4] = [29.0 / 132.0, 4.0 / 26.0, 128.0 / 132.0, 22.0 / 26.0];
 const PROGRESS_TRACK_RADIUS: f32 = 4.5;
 const PROGRESS_TEXT_OFFSET_X: f32 = 12.5;
-const PROGRESS_TEXT_FONT_SIZE: f32 = 9.5;
+const PROGRESS_TEXT_FONT_SIZE: f32 = 11.5;
 
 #[derive(Default)]
 pub(crate) struct UpgradeFeedback {
@@ -265,6 +266,24 @@ fn toast_size(sf: f32) -> [f32; 2] {
     [80.0 * sf, 24.0 * sf]
 }
 
+fn draw_upgrade_card(
+    text: &mut TextRenderer,
+    center: [f32; 2],
+    size: [f32; 2],
+    accent: [f32; 4],
+    alpha: f32,
+    outline_thickness: f32,
+) {
+    text.push_rounded_rect(
+        center,
+        size,
+        0.30,
+        [0.012, 0.014, 0.019, alpha * 0.97],
+        [accent[0], accent[1], accent[2], alpha * 0.72],
+        outline_thickness,
+    );
+}
+
 fn label_style(dev: &DevConfig, sf: f32) -> TextPaintStyle {
     dev_feedback_text_style(dev, sf, [0.05, 0.035, 0.02, 0.8])
 }
@@ -298,10 +317,13 @@ fn draw_toast(
     if !layout.reduced_motion {
         center[1] += (5.0 * (1.0 - entry) - 5.0 * exit) * sf;
     }
-    draw_feedback_card(text, center, toast_size(sf), GOLD, alpha, sf);
-    toast
-        .icon
-        .draw(text, [center[0] - 26.0 * sf, center[1]], 19.0 * sf, alpha);
+    draw_upgrade_card(text, center, toast_size(sf), GOLD, alpha, sf.max(1.0));
+    toast.icon.draw(
+        text,
+        [center[0] + TOAST_ICON_OFFSET_X * sf, center[1]],
+        TOAST_ICON_SIZE * sf,
+        alpha,
+    );
     style.outline.color[3] *= alpha;
     let font_size = 12.0 * sf;
     let _ = text.push_prepared_text(
@@ -391,7 +413,6 @@ fn admit_toasts(
 struct Progress {
     id: u64,
     icon: Icon,
-    label_level: Option<u8>,
     seconds: u32,
     ratio: f32,
 }
@@ -426,17 +447,9 @@ struct ActiveBar {
     active: bool,
 }
 
-fn prepare_bar_label(
-    text: &TextRenderer,
-    label_level: Option<u8>,
-    seconds: u32,
-) -> (PreparedText, f32) {
-    let mut buf = String::with_capacity(16);
-    if let Some(level) = label_level {
-        let _ = write!(&mut buf, "Lv.{level} | {seconds}s");
-    } else {
-        let _ = write!(&mut buf, "{seconds}s");
-    }
+fn prepare_bar_label(text: &TextRenderer, seconds: u32) -> (PreparedText, f32) {
+    let mut buf = String::with_capacity(8);
+    let _ = write!(&mut buf, "{seconds}s");
     let prepared = text.prepare_string(&buf, 1.1, 0.5);
     let baseline_offset_unit = transport_eta_baseline_offset_unit(&text.font_atlas_desc, &buf);
     (prepared, baseline_offset_unit)
@@ -462,7 +475,7 @@ fn resolve_progress(
     if building.owner_id != owner {
         return None;
     }
-    let (icon, label_level, ticks, ratio) = if building.under_construction {
+    let (icon, ticks, ratio) = if building.under_construction {
         let ratio = construction_progress(
             building.kind,
             building.active_level(),
@@ -481,7 +494,6 @@ fn resolve_progress(
         (
             // `level` is this in-flight step; `reserved_level()` may be a later queued target.
             Icon::building(building.kind, building.level),
-            (building.level > 1).then_some(building.level),
             building.ticks_until_complete,
             (ratio + (next_ratio - ratio) * alpha_t).clamp(0.0, 1.0),
         )
@@ -499,7 +511,6 @@ fn resolve_progress(
         let remaining = (job.ticks_until_complete as f32 - alpha_t).max(0.0);
         (
             Icon::Status(sprite),
-            None,
             job.ticks_until_complete,
             (1.0 - remaining / job.total_ticks.max(1) as f32).clamp(0.0, 1.0),
         )
@@ -511,7 +522,6 @@ fn resolve_progress(
     Some(Progress {
         id: entry.id,
         icon,
-        label_level,
         seconds,
         ratio,
     })
@@ -568,11 +578,8 @@ fn upsert_bar(
     if let Some(bar) = bars.iter_mut().find(|bar| bar.progress.id == progress.id) {
         let dt = age(now, bar.updated);
         bar.updated = now;
-        if progress.seconds != bar.progress.seconds
-            || progress.label_level != bar.progress.label_level
-        {
-            let (label, baseline_offset_unit) =
-                prepare_bar_label(text, progress.label_level, progress.seconds);
+        if progress.seconds != bar.progress.seconds {
+            let (label, baseline_offset_unit) = prepare_bar_label(text, progress.seconds);
             bar.label = label;
             bar.baseline_offset_unit = baseline_offset_unit;
         }
@@ -586,8 +593,7 @@ fn upsert_bar(
             (bar.visibility + dt / ENTER_SECS).min(1.0)
         };
     } else {
-        let (label, baseline_offset_unit) =
-            prepare_bar_label(text, progress.label_level, progress.seconds);
+        let (label, baseline_offset_unit) = prepare_bar_label(text, progress.seconds);
         bars.push(ActiveBar {
             progress,
             center,
@@ -627,7 +633,7 @@ fn draw_bar(
     // Use the existing rounded-rect and rect primitives for the progress track. These are the
     // same GPU text pipeline used by the visible feedback cards, so this stays independent of
     // the custom progress-bar shader dispatch.
-    draw_feedback_card_with_outline(
+    draw_upgrade_card(
         text,
         center,
         size,
@@ -677,7 +683,7 @@ fn draw_bar(
             center[1] + bar.baseline_offset_unit * font_size,
         ],
         font_size,
-        [1.0, 0.94, 0.80, alpha],
+        [1.0, 0.98, 0.92, alpha],
         bar_label_style(sf, alpha),
     );
 }
