@@ -89,6 +89,7 @@ interface TutorialGuideDependencies {
 const PICKED_PLAYER_FACTS: Record<string, string> = {
     rank_target: "rank_target_player_id",
     pan_target: "pan_target_player_id",
+    boat_target: "boat_target_player_id",
 };
 
 export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
@@ -139,6 +140,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ? players.find((player: CampaignRecord) => Number(player && player.id) === id) || null
                 : null;
         }
+        // A hero outside the roster is named `player_<id>` once the boats sail at it.
+        const unnamedId = /^player_(\d+)$/.exec(String(target))?.[1];
+        if (unnamedId)
+            return players.find((player: CampaignRecord) => Number(player && player.id) === Number(unnamedId)) || null;
         return (
             players.find(function (player: CampaignRecord) {
                 return player && (target === "player" ? player.is_me : player.campaign_faction_id === target);
@@ -805,8 +810,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                           (context.zoomMode === "pinch" ? "tap" : "click") +
                           "_" +
                           action;
+                // The hand may point to neutral land or a blocker on the way to the marked enemy.
+                const approaching = dynamicFactionAction && step.trigger?.type === "eliminated" &&
+                    tutorial.target_action_mode !== "attack";
                 context.gestureLabel =
-                    hasText(actionKey)
+                    !approaching && hasText(actionKey)
                         ? tr(actionKey)
                         : step.guide.kind === "ui" && step.guide.target === "hud_council_close"
                           ? tr("menu.close")
@@ -906,7 +914,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusLabel = tr(step.hint_key || step.title_key);
         } else if (step && step.type === "objective") {
         }
-        if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting) {
+        if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting && !anchor.keepLabel) {
             context.gestureLabel = tr("tutorial.campaign_deploy_ffa_offscreen_hint");
             // A pointing hand, never a drag: the camera already moved once, so this only reminds.
             context.gestureOverride = "hover";
@@ -923,15 +931,28 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusOnly = false;
             context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
             context.gestureOverride =
-                anchor.offscreen && !anchor.closePanel ? "drag" : anchor.gesture || "tap";
+                anchor.offscreen && !anchor.closePanel && !anchor.keepLabel ? "drag" : anchor.gesture || "tap";
             context.forceGestureText = true;
             if (anchor.hintOverride && !anchor.closePanel) {
                 context.hintOverride = anchor.hintOverride;
                 context.gestureHint = anchor.hintOverride;
             }
         }
+        // Until the border touches the target there is nothing to Conquer yet: `<hint>_reach_hint` says how to get there.
+        const reachKey = typeof step?.hint_key === "string" ? step.hint_key.replace(/_hint$/, "_reach_hint") : "";
+        const reachRole = step?.trigger?.target;
+        if (
+            reachKey !== step?.hint_key &&
+            hasText(reachKey) &&
+            typeof reachRole === "string" &&
+            !(context.facts?.bordering_faction_ids || []).includes(reachRole) &&
+            !(context.facts?.eliminated_faction_ids || []).includes(reachRole)
+        ) {
+            context.hintOverride = tr(reachKey);
+            context.gestureHint = context.hintOverride;
+        }
         if (context.anchor?.conquestWhileWaiting === true) {
-            const targetPct = Number(runtime.definition?.settings?.victory_territory_percent) || 40;
+            const targetPct = Number(runtime.definition?.settings?.victory_territory_percent) || 25;
             const curPct = Math.max(0, Math.min(100, Number(context.facts.territory_percent || 0)));
             context.territoryProgress = {
                 current: curPct,
@@ -1114,18 +1135,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (triggerType === "warship_built") {
                 // The warship comes out of the Port, so the wait points there.
                 const port = mapGuideAnchor(tutorial.upgrade_buildings?.Port);
-                if (port) return port;
+                return port;
             }
             if (triggerType === "warship_arrived") {
                 // The ship is sailing to the chosen water; the wait follows it. A wait is
                 // never a "close the panel" instruction: patrol closes the sheet by itself.
                 const ship = mapGuideAnchor(tutorial.warship);
-                if (ship)
-                    return {
-                        ...ship,
-                        waiting: true,
-                        instruction: tr(step.hint_key || step.title_key),
-                    };
+                return ship
+                    ? {
+                          ...ship,
+                          waiting: true,
+                          instruction: tr(step.hint_key || step.title_key),
+                      }
+                    : null;
             }
             if (triggerType === "port_site") {
                 // The coastal City is still rising; the wait points at it.
@@ -1212,21 +1234,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return mapGuideAnchor(tutorial.landing) || fallbackAnchor(step, tutorial);
         }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
-            return mapGuideAnchor(tutorial[guide.target]) || fallbackAnchor(step, tutorial);
+            return mapGuideAnchor(tutorial[guide.target]);
         if (guide.kind === "world" && guide.target === "second_place_city") {
-            const activeNuke =
-                triggerType === "nuke_landed" ? mapGuideAnchor(tutorial.active_nuke) : null;
-            if (activeNuke) {
-                return {
-                    ...activeNuke,
-                    instruction: tr(step.title_key),
-                };
-            }
-            return (
+            // A flying nuke keeps one label, "Watch the impact", on screen or off, in flight or not.
+            const watching = triggerType === "nuke_landed";
+            const activeNuke = watching ? mapGuideAnchor(tutorial.active_nuke) : null;
+            const anchor =
+                activeNuke ||
                 mapGuideAnchor(tutorial.rank_target_city) ||
                 targetNameplate(tutorial) ||
-                fallbackAnchor(step, tutorial)
-            );
+                fallbackAnchor(step, tutorial);
+            return anchor && watching
+                ? { ...anchor, instruction: tr(step.title_key), keepLabel: true }
+                : anchor;
         }
         const placingStructure = guide.target === "build_site" ||
             (guide.target === "upgrade_structure" && step.paused_action === "build_until_started" &&
@@ -1609,10 +1629,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     }
                 }
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];
-                return (
-                    (panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind])) ||
-                    (isRequestAction ? null : fallbackAnchor(step, tutorial))
-                );
+                const panelBuilding = panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind]);
+                // The sheet is closed: the tap is on the building, so the labels say that, not the sheet's action.
+                if (panelBuilding) {
+                    const hint = stepTextKey(step, "_building_hint");
+                    return {
+                        ...panelBuilding,
+                        instruction: tr("tutorial.hand_" + (zoomMode() === "pinch" ? "tap" : "click") + "_select"),
+                        ...(hasText(hint) ? { hintOverride: tr(hint) } : {}),
+                    };
+                }
+                return isRequestAction ? null : fallbackAnchor(step, tutorial);
             }
             const isTransferSpotlight =
                 guide.target === "transfer_send" || guide.target === "transfer_request";
@@ -1626,7 +1653,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
             )
                 return fallbackAnchor(step, tutorial);
-            result = window.SOWCampaignView.resolveUiAnchor(source, spotlightPanel);
+            const handTarget = guide.target === "resource_request_card"
+                ? source.querySelector<HTMLElement>(".sow-hud__request-actions") || source
+                : source;
+            result = window.SOWCampaignView.resolveUiAnchor(handTarget, spotlightPanel);
             if (isRequestAction) result.control = source;
             if (
                 guide.target === "attack_ratio" &&

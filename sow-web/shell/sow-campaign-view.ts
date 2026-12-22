@@ -2417,7 +2417,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
         // The build panel's Build/Cancel buttons must stay free: Six Sky stays behind the HUD (not
         // above the dim) and her bubble steps aside while the guide points inside that panel.
-        const underPanel = placementControl;
+        // The betrayal confirm sits in a centered modal: same rule, Six Sky stays behind and silent.
+        const underPanel =
+            placementControl || Boolean(anchor?.control?.closest?.("#sow-hud-betrayal-modal"));
         hostBox.dataset.hostUnder = String(underPanel);
         setHostFront(!underPanel && focusPanel.isDimmed);
         guideSkip.hidden = !(

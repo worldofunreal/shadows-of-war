@@ -2266,17 +2266,35 @@
           ),
         );
       if (step.guide) {
+        const campaign = window.SOWCampaign;
+        const inferred = campaign.guidePolicy({ ...step, guide: { ...step.guide, policy: undefined } });
+        const policy = campaign.guidePolicy(step);
+        const subject = step.trigger?.kind || step.trigger?.target || step.marker?.target || step.guide.target;
+        const info = document.createElement("p");
+        info.textContent = [
+          "Subject · " + subject,
+          "Action · " + (campaign.guideAction(step) || step.guide.gesture),
+          "Recovery · " + (["frame", "track", "frontier"].includes(policy) ? "automatic" : policy),
+          "Focus · " + (step.dim_outside ?? step.guide.kind === "ui" ? "spotlight" : "open"),
+          step.pause_game ? "Paused" : "Live",
+        ].join("  /  ");
+        objective.appendChild(info);
+        objective.appendChild(selectField("Camera policy", step.guide.policy || "auto",
+          [{ value: "auto", label: "Automatic · " + inferred },
+           ...campaign.CAMERA_POLICIES.map(value => ({ value, label: value }))],
+          function (value) {
+            if (value === "auto") delete step.guide.policy;
+            else step.guide.policy = value;
+            markDirty();
+            renderInspector();
+          }));
         objective.appendChild(
           selectField(
             "Hand points at",
             step.guide.kind + ":" + step.guide.target,
-            [
-              { value: "world:expand", label: "Map · expansion" },
-              { value: "world:assault", label: "Map · attack" },
-              { value: "world:target_action", label: "Map · target action" },
-              { value: "world:player", label: "Map · player base" },
-              { value: "world:nameplate", label: "Map · faction nameplate" },
-            ].concat(
+            campaign.WORLD_TARGETS.map(key => ({
+              value: "world:" + key, label: "Map · " + key.replace(/_/g, " "),
+            })).concat(
               inGameUiTargets().map(function (key) {
                 return { value: "ui:" + key, label: "Interface · " + key.replace(/_/g, " ") };
               }),

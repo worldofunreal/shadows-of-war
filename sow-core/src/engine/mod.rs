@@ -561,6 +561,7 @@ pub(crate) enum TutorialBeat {
     AidAccepted,
     /// The player rejected the hero's resource request: private Threat.
     AidRejected,
+    Betrayal,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -2739,12 +2740,25 @@ impl SowEngine {
         let Some(attacker_id) = self.campaign_player_id(faction_id) else {
             return 0;
         };
-        if !self.campaign_faction_can_assault(faction_id, target_id) {
+        // An ally can break its pact even when the armies must first reach one another.
+        let betrayal = self.state.config.tutorial
+            && !preserve_relation
+            && self.state.player(attacker_id).is_some_and(|p| {
+                p.alive && p.tile_count > 0 && p.alliances.contains(&target_id)
+            })
+            && self.state.player(target_id).is_some_and(|p| p.alive && p.tile_count > 0);
+        if !betrayal && !self.campaign_faction_can_assault(faction_id, target_id) {
             return 0;
         }
         let attackers = [attacker_id];
         let targets = [target_id];
         self.break_campaign_assault_alliances(&attackers, &targets, preserve_relation);
+        if betrayal {
+            self.campaign_can_attack_player.insert(attacker_id, true);
+            if !self.tutorial_reacted.contains(&(target_id, attacker_id, TutorialBeat::AidRejected)) {
+                self.ai_emote_tutorial_react(attacker_id, target_id, TutorialBeat::Betrayal);
+            }
+        }
         self.campaign_assault_targets
             .insert(attacker_id, vec![target_id]);
         1

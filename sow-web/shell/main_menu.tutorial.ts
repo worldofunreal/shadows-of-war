@@ -46,7 +46,10 @@ function formatLoanGold(amount: number): string {
     if (amount >= 1_000) return (amount / 1_000).toFixed(amount >= 10_000 ? 0 : 1).replace(/\.0$/, "") + "K";
     return String(Math.round(amount));
 }
-function tutorialGoldSpec(step: CampaignStep): {
+function tutorialGoldSpec(
+    step: CampaignStep,
+    stepById?: (id: string) => CampaignStep | undefined,
+): {
     nuclearKind?: "AtomBomb" | "HydrogenBomb" | "MIRV";
     tierIdx?: number;
     buildingKind?: string;
@@ -61,6 +64,11 @@ function tutorialGoldSpec(step: CampaignStep): {
     if (guideTarget === "build_site" && TUTORIAL_BUILDING_COST_KEYS[triggerType]) {
         const entry = TUTORIAL_BUILDING_COST_KEYS[triggerType];
         return { buildingKind: entry.kind, costKey: entry.costKey };
+    }
+    // The card must already hold the gold when it opens: the select step lends what the upgrade step will ask.
+    if (guideTarget === "upgrade_building" && triggerType === "building_selected") {
+        const next = step.next ? stepById?.(step.next) : undefined;
+        return next ? tutorialGoldSpec(next) : null;
     }
     if (guideTarget === "upgrade_structure") {
         const upgradeKind = String(step.trigger?.kind || "City");
@@ -166,12 +174,8 @@ interface TutorialRuntime {
     goldLoanCount: number;
     lastAllianceOfferAt: number;
     lastResourceOfferAt: number;
-    resourceDecisionEnteredAt: number;
     answerRequestDueAt: number;
     panelClosedStepId: string | null;
-    sawResourceOffer: boolean;
-    resourceOfferDisappearedAt: number;
-    expiredResourceOffers: Set<string>;
     resolvedReactions: Set<string>;
     priorChoices: CampaignRecord;
     failedEpisode: string | null;
@@ -191,6 +195,8 @@ interface TutorialRuntime {
     emoteSerial: number;
     lastAvatarExpressions?: string;
     markerId: number | null | undefined;
+    // The tribe a hunt is locked on, until it is eaten: the hand never hops to a nearer one.
+    borderLock: number | null;
     markerFocus?: string;
     markerAction: "expand" | "attack" | null | undefined;
     modalOpen: boolean | undefined;
@@ -273,12 +279,8 @@ interface TutorialRuntime {
         goldLoanCount: 0,
         lastAllianceOfferAt: 0,
         lastResourceOfferAt: 0,
-        resourceDecisionEnteredAt: 0,
         answerRequestDueAt: 0,
         panelClosedStepId: null,
-        sawResourceOffer: false,
-        resourceOfferDisappearedAt: 0,
-        expiredResourceOffers: new Set(),
         resolvedReactions: new Set(),
         priorChoices: Object.create(null),
         failedEpisode: null,
@@ -297,6 +299,7 @@ interface TutorialRuntime {
         campaignSessionId: 0,
         emoteSerial: 0,
         markerId: undefined as number | null | undefined,
+        borderLock: null as number | null,
         markerAction: undefined as "expand" | "attack" | null | undefined,
         modalOpen: undefined as boolean | undefined,
         cameraReactionTarget: null,
@@ -347,16 +350,13 @@ interface TutorialRuntime {
         runtime.seenGoldLoanSeq = null;
         runtime.goldLoanCount = 0;
         runtime.lastResourceOfferAt = 0;
-        runtime.resourceDecisionEnteredAt = 0;
         runtime.answerRequestDueAt = 0;
         runtime.panelClosedStepId = null;
-        runtime.sawResourceOffer = false;
-        runtime.resourceOfferDisappearedAt = 0;
-        runtime.expiredResourceOffers.clear();
         runtime.lastUnlockCommand = null;
         runtime.resolvedReactions = new Set();
         runtime.priorChoices = Object.create(null);
         runtime.markerId = undefined;
+        runtime.borderLock = null;
         runtime.markerAction = undefined;
         runtime.dialogueResourceKey = null;
         runtime.dialogueGoldSnapshot = null;
@@ -2420,9 +2420,6 @@ interface TutorialRuntime {
                 runtime.mapUiStepRecorded = true;
             }
         }
-        if (runtime.expiredResourceOffers.size > 0) {
-            facts.resource_requests_expired_faction_ids = Array.from(runtime.expiredResourceOffers);
-        }
         if (
             currentStep.trigger &&
             (currentStep.trigger.type === "camera_target" ||
@@ -2432,6 +2429,8 @@ interface TutorialRuntime {
             if (Number.isFinite(targetDistance)) facts.camera_target_distance = targetDistance;
         }
         const machineView = runtime.machine.update(facts, runtime.uiCounts);
+        const stepById = (id: string): CampaignStep | undefined =>
+            ((runtime.definition && runtime.definition.steps) || []).find((item: CampaignStep) => item.id === id);
         if (machineView.required_target_lost && !(facts.eliminated_faction_ids || []).includes("player")) {
             if (!document.getElementById("sow-campaign-error")) {
                 showError(
@@ -2576,10 +2575,6 @@ interface TutorialRuntime {
             if (machineView.step.campaign_offer_alliance_on_enter) runtime.lastAllianceOfferAt = 0;
             if (machineView.step.campaign_offer_resource_request_on_enter) {
                 runtime.lastResourceOfferAt = 0;
-                runtime.resourceDecisionEnteredAt = Date.now();
-                runtime.sawResourceOffer = false;
-                runtime.resourceOfferDisappearedAt = 0;
-                scheduleCampaignWake(machineView.step.id, 15500);
             }
             if (machineView.step.campaign_nuke_on_enter) {
                 const strike = machineView.step.campaign_nuke_on_enter;
@@ -2600,7 +2595,7 @@ interface TutorialRuntime {
                     hold_last_tile: assault.hold_last_tile === true,
                 });
             }
-            const goldSpec = tutorialGoldSpec(machineView.step);
+            const goldSpec = tutorialGoldSpec(machineView.step, stepById);
             if (goldSpec) {
                 runtime.lastNukeGoldTopUpAt = Date.now();
                 runtime.lastGoldTopUpAt = Date.now();
@@ -2681,40 +2676,17 @@ interface TutorialRuntime {
             resourceOffer &&
             !(facts.resource_requests_rejected_faction_ids || []).includes(resourceOffer.faction_id) &&
             !(facts.resource_requests_accepted_faction_ids || []).includes(resourceOffer.faction_id) &&
-            !runtime.expiredResourceOffers.has(resourceOffer.faction_id) &&
             (facts.live_allies || []).includes(resourceOffer.faction_id)
         ) {
-            const nowMs = Date.now();
+            // A missing card is not a decision. Reoffer it until the player responds.
             const activeOffer = (facts.resource_offer_faction_ids || []).includes(resourceOffer.faction_id);
-            if (activeOffer) {
-                runtime.sawResourceOffer = true;
-                runtime.resourceOfferDisappearedAt = 0;
-            } else if (runtime.sawResourceOffer) {
-                if (!runtime.resourceOfferDisappearedAt) {
-                    runtime.resourceOfferDisappearedAt = nowMs;
-                    scheduleCampaignWake(machineView.step.id, 500);
-                } else if (nowMs - runtime.resourceOfferDisappearedAt >= 450) {
-                    runtime.expiredResourceOffers.add(resourceOffer.faction_id);
-                    scheduleCampaignWake(machineView.step.id, 16);
-                }
-            } else if (
-                runtime.resourceDecisionEnteredAt > 0 &&
-                nowMs - runtime.resourceDecisionEnteredAt < 9000 &&
-                nowMs - runtime.lastResourceOfferAt > 3000
-            ) {
-                runtime.lastResourceOfferAt = nowMs;
+            if (!activeOffer && Date.now() - runtime.lastResourceOfferAt >= 3000) {
+                runtime.lastResourceOfferAt = Date.now();
                 send("offer_campaign_resource_request", {
                     faction_id: resourceOffer.faction_id,
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
-            }
-            if (
-                !runtime.modalOpen &&
-                runtime.resourceDecisionEnteredAt > 0 &&
-                nowMs - runtime.resourceDecisionEnteredAt >= 15500
-            ) {
-                runtime.expiredResourceOffers.add(resourceOffer.faction_id);
-                scheduleCampaignWake(machineView.step.id, 16);
+                scheduleCampaignWake(machineView.step.id, 3000);
             }
         }
         const liveLoanSeq = Number(tutorial.gold_loan_seq);
@@ -2734,7 +2706,7 @@ interface TutorialRuntime {
                 }
             }
         }
-        const liveGoldSpec = tutorialGoldSpec(machineView.step);
+        const liveGoldSpec = tutorialGoldSpec(machineView.step, stepById);
         if (liveGoldSpec && Date.now() - runtime.lastGoldTopUpAt >= 1500) {
             const liveGold = Number(hud.gold);
             let livePrice = NaN;
@@ -2812,7 +2784,15 @@ interface TutorialRuntime {
         }
         const borderAttack =
             TUTORIAL_BORDER_ATTACK_STEPS.includes(machineView.step.id) && !machineView.exchange;
-        if (borderAttack && Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
+        if (borderAttack) {
+            const locked = (hud.players || []).some(
+                (p: CampaignRecord) =>
+                    p.id === runtime.borderLock && p.is_alive && p.tile_count > 0 && !p.is_allied && !p.is_me,
+            );
+            if (locked) markerId = runtime.borderLock;
+            else if (Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
+        }
+        if (markerId !== null && (borderAttack || markerTarget === "tribe")) runtime.borderLock = markerId;
         const guideTarget = machineView.step.guide;
         const guideTrigger = machineView.step.trigger;
         const markerAction =
@@ -3613,10 +3593,6 @@ interface TutorialRuntime {
         runtime.seenGoldLoanSeq = null;
         runtime.goldLoanCount = 0;
         runtime.lastResourceOfferAt = 0;
-        runtime.resourceDecisionEnteredAt = 0;
-        runtime.sawResourceOffer = false;
-        runtime.resourceOfferDisappearedAt = 0;
-        runtime.expiredResourceOffers.clear();
         runtime.failedEpisode = null;
         runtime.lastUnlockCommand = null;
         runtime.markerId = undefined;

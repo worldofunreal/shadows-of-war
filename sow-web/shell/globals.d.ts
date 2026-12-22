@@ -43,7 +43,7 @@ declare global {
         cell_size: number;
         atlas_width: number;
         atlas_height: number;
-        sprites: Record<string, Record<string, { x: number; y: number }>>;
+        sprites: Record<string, Record<string, { x: number; y: number; width?: number }>>;
     }
 
     interface Window {

@@ -868,3 +868,25 @@ export function campaignBaseExpressions(
     }
     return expressions;
 }
+
+
+export const CAMERA_POLICIES = ["manual", "frame", "track", "frontier", "ui", "cinematic"] as const;
+export type CameraPolicy = typeof CAMERA_POLICIES[number];
+
+/** The editor and the live guide share the same defaults. DOM controls always take
+ * priority over map framing when an action moves from a building to its card. */
+export function guidePolicy(step: CampaignStep, anchor?: CampaignRecord | null): CameraPolicy {
+    const guide = step.guide;
+    const trigger = step.trigger?.type;
+    if (anchor?.control || anchor?.closePanel) return "ui";
+    if (step.camera_only || trigger === "deployed" || trigger === "deployment_over" ||
+        ["zoom_in", "zoom_out", "pan_keys"].includes(guide?.gesture)) return "manual";
+    if (CAMERA_POLICIES.includes(guide?.policy)) return guide.policy;
+    if (anchor?.conquestWhileWaiting) return "frontier";
+    if (step.type === "scene" || step.type === "choice") return "cinematic";
+    if (step.camera?.follow || trigger === "warship_arrived" || trigger === "incoming_nuke_landed" ||
+        guide?.target === "warship" || trigger === "nuke_landed" || trigger === "landing") return "track";
+    if (guide?.kind === "ui" && !Number.isFinite(anchor?.worldX)) return "ui";
+    if (guide?.target === "expand" || (guide?.target === "assault" && !step.trigger?.target)) return "frontier";
+    return step.camera && !guide ? "cinematic" : "frame";
+}

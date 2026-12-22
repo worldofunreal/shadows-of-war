@@ -1283,6 +1283,8 @@ impl SowApp {
                         && engine.state.config.tutorial
                     {
                         engine.set_campaign_unlocks(unlocks);
+                        // Unlocks change under pause too: the open card must not keep its old locked buttons.
+                        self.invalidate_paused_hud_state();
                     }
                 }
                 WebMenuCommand::SetCampaignAttackPermission {
@@ -1450,25 +1452,12 @@ impl SowApp {
                                     troops,
                                 },
                             );
-                            // Bypass normal AI emergency-aid throttling (troop ratio / under-attack / pending cap)
-                            // so the scripted tutorial aid card always appears and shows a 15s countdown.
+                            // Scripted aid bypasses AI throttling but uses the normal request lifetime.
                             if let Some(engine) = self.sim.engine.as_mut() {
-                                let ttl_half = sow_core::diplomacy::RESOURCE_REQUEST_TTL_TICKS / 2;
                                 let tick = engine.current_tick_u32();
-                                let tutorial_created_tick = if tick >= ttl_half {
-                                    tick - ttl_half
-                                } else {
-                                    tick
-                                };
-                                if let Some(existing) =
-                                    engine.resource_requests_proposed.iter_mut().find(|req| {
-                                        req.proposer == actor
-                                            && req.target == human
-                                            && !req.is_trade()
-                                    })
-                                {
-                                    existing.created_tick = tutorial_created_tick;
-                                } else {
+                                if !engine.resource_requests_proposed.iter().any(|req| {
+                                    req.proposer == actor && req.target == human && !req.is_trade()
+                                }) {
                                     engine.resource_requests_proposed.push(
                                         sow_core::engine::ResourceRequestProposed {
                                             proposer: actor,
@@ -1477,10 +1466,12 @@ impl SowApp {
                                             troops,
                                             pay_gold: 0.0,
                                             pay_troops: 0.0,
-                                            created_tick: tutorial_created_tick,
+                                            created_tick: tick,
                                         },
                                     );
-                                    self.sim.last_synced_hud_key = None;
+                                    self.sim.current_snapshot = Some(engine.build_snapshot());
+                                    self.invalidate_paused_hud_state();
+                                    self.sync_hud_player_state();
                                 }
                             }
                         }
@@ -1659,7 +1650,14 @@ impl SowApp {
                             } else {
                                 0
                             };
-                            if attackers == 0 {
+                            if attackers > 0 {
+                                // The threat scene pauses ticks. Publish the broken pact and emote now.
+                                let mut snapshot = engine.build_snapshot();
+                                self.apply_snapshot_fx(&mut snapshot, self.sim.my_player_id.unwrap_or(0), &[]);
+                                self.sim.current_snapshot = Some(snapshot);
+                                self.invalidate_paused_hud_state();
+                                self.sync_hud_player_state();
+                            } else {
                                 log::warn!(
                                     "[CAMPAIGN] assault had no valid scripted attackers or target"
                                 );
@@ -3117,20 +3115,7 @@ impl SowApp {
                             }
                             CameraShotKind::Link if readable => {
                                 // A build or upgrade target: close enough that districts draw.
-                                let quality = self.ui.app.settings_state.graphics_quality;
-                                let dpr = crate::web_canvas::device_pixel_ratio() as f32;
-                                let districts = crate::theme::dev_config::DevConfig::with(|dev| {
-                                    crate::render::world::overlays::district_camera_zoom(
-                                        &self.input,
-                                        dpr,
-                                        dev,
-                                        quality,
-                                    )
-                                });
-                                // 10% past the cutoff so easing never stops on its edge.
-                                let closeup =
-                                    crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS * dpr;
-                                (to, zoom.max(districts * 1.1).max(closeup).min(zoom_ceiling))
+                                (to, zoom.max(tutorial_build_zoom(self)))
                             }
                             CameraShotKind::Link => (to, zoom),
                         };
@@ -4015,6 +4000,7 @@ fn tutorial_border_action_tiles(
     players: &[sow_core::protocol::PlayerSnapshot],
     expand_aim: ExpandAim,
     camera_center: Option<(i32, i32)>,
+    attack_intent: bool,
 ) -> TutorialBorderActionTiles {
     if map_w == 0 || map_w.checked_mul(map_h).is_none() {
         return TutorialBorderActionTiles::default();
@@ -4134,7 +4120,9 @@ fn tutorial_border_action_tiles(
             {
                 approach = Some((next_distance, next as u32));
             }
-            let legal_general = if target_is_attackable {
+            // An ally is not attackable yet, but a lesson that asks to attack it still has to
+            // clear whoever stands in the way (tribes, rivals); other lessons only cross free land.
+            let legal_general = if target_is_attackable || attack_intent {
                 tutorial_owner_is_attackable(owner, my_pid, me, players)
             } else {
                 owner == 0
@@ -5208,6 +5196,7 @@ fn tutorial_guide_tiles(
                     &snapshot.players,
                     expand_aim,
                     camera_tile,
+                    app.ui.tutorial_marker_action == Some(TutorialMarkerAction::Attack),
                 )
             })
             .unwrap_or_default();
@@ -5517,9 +5506,22 @@ fn tutorial_camera_is_home(
         && app.input.camera_shot.is_none()
 }
 
+// Both the shot and the guide use the same district visibility threshold.
+fn tutorial_build_zoom(app: &SowApp) -> f32 {
+    let quality = app.ui.app.settings_state.graphics_quality;
+    let dpr = crate::web_canvas::device_pixel_ratio() as f32;
+    let districts = crate::theme::dev_config::DevConfig::with(|dev| {
+        crate::render::world::overlays::district_camera_zoom(&app.input, dpr, dev, quality)
+    });
+    (districts * 1.1)
+        .max(crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS * dpr)
+        .min(crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h))
+}
+
 fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
     let input = &app.input;
     input.is_pointer_gesture_active()
+        || input.building_drag.is_some()
         || input.key_pan_up
         || input.key_pan_down
         || input.key_pan_left
@@ -5634,8 +5636,9 @@ fn tutorial_snapshot_payload(
     let viewport_w = app.input.screen_w / sf;
     let viewport_h = app.input.screen_h / sf;
     let linear_alpha = app.time.interp.linear_alpha(web_time::Instant::now());
+    // The snapshot is lent out of `app.sim` while this payload builds, so it is passed in.
     let (active_nuke_world, warship_world, active_boat_world) =
-        tutorial_mover_world_positions(app, linear_alpha);
+        tutorial_mover_world_positions(app, snapshot, linear_alpha);
     let project_world_anchor = |world: [f32; 2]| {
         let point =
             crate::render::world::overlays::world_to_screen(world[0], world[1], &app.input, sf);
@@ -6298,6 +6301,7 @@ fn tutorial_snapshot_payload(
             "x": app.input.camera_x,
             "y": app.input.camera_y,
             "zoom": app.input.camera_zoom,
+            "build_zoom": tutorial_build_zoom(app),
             "width": app.input.screen_w,
             "height": app.input.screen_h,
             "scale": sf,
@@ -6432,7 +6436,7 @@ fn tutorial_snapshot_payload(
             serde_json::json!(observation.camera_pan_views * pan_tiles_per_view);
         facts["camera_pan_goal_tiles"] =
             serde_json::json!(DEPLOY_FFA_PAN_GOAL_VIEWS * pan_tiles_per_view);
-        facts["free_land"] = serde_json::json!(observation.guide_expand.is_some());
+        facts["free_land"] = serde_json::json!(observation.free_land);
         facts["live_allies"] = serde_json::json!(live_allies);
         facts["campaign_assault_ready_faction_ids"] =
             serde_json::json!(campaign_assault_ready_faction_ids);
@@ -6507,11 +6511,13 @@ fn tutorial_snapshot_payload(
         // Boats sail at one entity; it stays the lesson's target after they land.
         let boat_target = app.sim.tutorial_observation.boat_target;
         facts["boat_target_player_id"] = serde_json::json!(boat_target);
-        facts["boat_target_faction_id"] = serde_json::json!(boat_target.and_then(|id| {
+        // Boats may sail at a hero outside the roster: the lesson still waits for that one to fall.
+        facts["boat_target_faction_id"] = serde_json::json!(boat_target.map(|id| {
             app.sim
                 .engine
                 .as_ref()
                 .and_then(|engine| engine.campaign_faction_ids.get(&id).cloned())
+                .unwrap_or_else(|| format!("player_{id}"))
         }));
         // Seconds until the soonest own boat lands, so the hand can say how long the wait is.
         let boat_eta_seconds = snapshot
@@ -9576,6 +9582,7 @@ type TutorialNukePosition = ([f32; 2], Option<[f32; 2]>);
 
 fn tutorial_mover_world_positions(
     app: &SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
     linear_alpha: f32,
 ) -> (
     Option<TutorialNukePosition>,
@@ -9585,9 +9592,6 @@ fn tutorial_mover_world_positions(
     if !app.ui.tutorial_active || !app.net.is_offline {
         return (None, None, None);
     }
-    let Some(snapshot) = app.sim.current_snapshot.as_ref() else {
-        return (None, None, None);
-    };
     let my_pid = app.sim.my_player_id.unwrap_or(app.ui.app.hud_state.my_player_id);
     let ffa = app.ui.tutorial_campaign.episode_id() == "deploy_ffa";
     let focus = app.sim.tutorial_observation.guide_focus.as_str();
@@ -9690,8 +9694,13 @@ pub(crate) fn publish_world_anchors(app: &SowApp) {
         let viewport_w = app.input.screen_w / screen_scale;
         let viewport_h = app.input.screen_h / screen_scale;
         let linear_alpha = app.time.interp.linear_alpha(web_time::Instant::now());
-        let (nuke_world, warship_world, boat_world) =
-            tutorial_mover_world_positions(app, linear_alpha);
+        let (nuke_world, warship_world, boat_world) = app
+            .sim
+            .current_snapshot
+            .as_ref()
+            .map_or((None, None, None), |snapshot| {
+                tutorial_mover_world_positions(app, snapshot, linear_alpha)
+            });
         let project = |world_opt: Option<[f32; 2]>| {
             let world = world_opt?;
             let point = crate::render::world::overlays::world_to_screen(

@@ -167,6 +167,9 @@ export interface CampaignApi {
         facts?: CampaignRecord,
     ): CampaignUnlocks;
     zoomInputMode(info?: CampaignRecord): "pinch" | "trackpad" | "wheel";
+    guidePolicy: typeof import("./rules.ts").guidePolicy;
+    CAMERA_POLICIES: typeof import("./rules.ts").CAMERA_POLICIES;
+    WORLD_TARGETS: typeof import("./rules.ts").WORLD_TARGETS;
     guideAction(step: CampaignStep): string | null;
     zoomOutProgress(facts: CampaignRecord): number;
     zoomOutTarget(facts: CampaignRecord, amount: number): number;

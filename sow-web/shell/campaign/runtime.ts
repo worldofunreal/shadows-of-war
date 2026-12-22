@@ -91,7 +91,8 @@ export function create(
         const role = facts.boat_target_faction_id;
         if (typeof role !== "string" || !role) return;
         if (step.trigger) step.trigger.target = role;
-        if (step.marker) step.marker.target = role;
+        // A hero outside the roster has no role name: its marker keeps resolving through the picked player.
+        if (step.marker && !role.startsWith("player_")) step.marker.target = role;
     }
     const allianceOfferFactionIds = new Set(
         ((roster && roster.factions) || [])
@@ -205,8 +206,7 @@ export function create(
         const nukes: string[] = f.manual_nukes || [];
         const reqAidDone = Boolean(
             f.resource_requests_rejected_faction_ids?.includes("requested_ally") ||
-                f.resource_requests_accepted_faction_ids?.includes("requested_ally") ||
-                f.resource_requests_expired_faction_ids?.includes("requested_ally"),
+                f.resource_requests_accepted_faction_ids?.includes("requested_ally"),
         );
         const aliveTribes = ["tribe", "tribe_2", "tribe_3"].filter((r) => !dead(r));
         const camp = ready.MilitaryCamp;
@@ -263,6 +263,8 @@ export function create(
             req_ally_pending: reqSent.includes("requested_ally"),
             req_ally_menu: f.menu_role === "requested_ally",
             req_ally_allied: liveAllies.includes("requested_ally"),
+            req_ally_alive: !dead("requested_ally"),
+            off_ally_alive: !dead("offering_ally"),
             req_ally_aid_pending:
                 !dead("requested_ally") && liveAllies.includes("requested_ally") && !reqAidDone,
             off_ally_open:
@@ -384,9 +386,12 @@ export function create(
         let current: number,
             target = Number(trigger.value || 1);
         if (trigger.type === "contact" || trigger.type === "defeated" || trigger.type === "eliminated") {
+            // `live` asks who touches the border now; plain contact is a memory that never clears.
             const field =
                 trigger.type === "contact"
-                    ? "contact_faction_ids"
+                    ? trigger.live === true
+                        ? "bordering_faction_ids"
+                        : "contact_faction_ids"
                     : trigger.type === "defeated"
                       ? "defeated_faction_ids"
                       : "eliminated_faction_ids";
@@ -394,7 +399,7 @@ export function create(
                 current = trigger.targets.filter(
                     (factionId: string) =>
                         (facts[field] || []).includes(factionId) &&
-                        !(reference[field] || []).includes(factionId),
+                        (trigger.live === true || !(reference[field] || []).includes(factionId)),
                 ).length;
                 target = Number(trigger.value || 1);
             } else if (
@@ -410,7 +415,7 @@ export function create(
             } else {
                 current =
                     (facts[field] || []).includes(trigger.target) &&
-                    !(reference[field] || []).includes(trigger.target)
+                    (trigger.live === true || !(reference[field] || []).includes(trigger.target))
                         ? 1
                         : 0;
                 target = 1;
@@ -552,8 +557,7 @@ export function create(
         } else if (trigger.type === "resource_request_resolved" && trigger.target) {
             current =
                 (facts.resource_requests_rejected_faction_ids || []).includes(trigger.target) ||
-                (facts.resource_requests_accepted_faction_ids || []).includes(trigger.target) ||
-                (facts.resource_requests_expired_faction_ids || []).includes(trigger.target)
+                (facts.resource_requests_accepted_faction_ids || []).includes(trigger.target)
                     ? 1
                     : 0;
             target = 1;
@@ -632,7 +636,9 @@ export function create(
         if (!factionTargets.length) return false;
         const field =
             trigger.type === "contact"
-                ? "contact_faction_ids"
+                ? trigger.live === true
+                    ? "bordering_faction_ids"
+                    : "contact_faction_ids"
                 : trigger.type === "defeated"
                   ? "defeated_faction_ids"
                   : trigger.type === "eliminated"

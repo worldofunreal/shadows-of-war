@@ -892,6 +892,7 @@ export function validateSteps(context: CampaignValidationContext) {
                         "faction",
                         "required",
                         "rank_target",
+                        "live",
                     ],
                     step,
                     "trigger",
@@ -1217,7 +1218,7 @@ export function validateSteps(context: CampaignValidationContext) {
             issue(step, "marker", "Unknown marked faction.");
         if (step.guide) {
             const guide = step.guide;
-            knownFields(guide, ["kind", "target", "gesture", "to", "show_label"], step, "guide");
+            knownFields(guide, ["kind", "target", "gesture", "to", "show_label", "policy"], step, "guide");
             if (own(guide, "show_label") && typeof guide.show_label !== "boolean")
                 issue(step, "guide.show_label", "Choose whether the hand shows text.");
             if (!["objective", "guide"].includes(step.type))

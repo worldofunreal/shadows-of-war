@@ -3750,6 +3750,9 @@ html[dir="rtl"] .sow-hud__bot-badge {
 .sow-hud__request-resources[hidden],
 .sow-hud__request-swap[hidden],
 .sow-hud__request-metric[hidden],
+/* The simulation pauses for the Inbox choice. Wall time cannot expire it. */
+#sow-hud.is-guiding-request .sow-hud__request-timer,
+#sow-hud.is-guiding-request .sow-hud__request-timer-bar,
 .sow-hud__request-timer[hidden],
 .sow-hud__request-toasts[hidden],
 .sow-hud__request-toast-more[hidden] {

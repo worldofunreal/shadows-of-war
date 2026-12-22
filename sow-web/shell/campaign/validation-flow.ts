@@ -65,7 +65,8 @@ export function validateFlow(context: CampaignValidationContext) {
         edges(byId.get(key)!).forEach(visit);
     };
     const adaptive = definition.flow !== "graph" && adaptiveFFA(definition);
-    if (definition.objectives !== undefined && !adaptive)
+    // Graph FFA also uses objectives to group steps into schools.
+    if (definition.objectives !== undefined && !adaptiveFFA(definition))
         issue(null, "objectives", "Only the world FFA supports adaptive objectives.");
     if (adaptive) {
         if (JSON.stringify(definition.objectives) !== JSON.stringify(Object.keys(lessons)) ||
@@ -118,6 +119,24 @@ export function validateFlow(context: CampaignValidationContext) {
         });
     });
     byId.forEach((step) => {
+        const guide = step.guide;
+        if (guide) {
+            const advise = (message: string) => warnings.push({ step: step.id, field: "guide", message });
+            if (guide.policy && !rules.CAMERA_POLICIES.includes(guide.policy))
+                advise("Unknown camera policy. The automatic default applies.");
+            if (guide.target === "upgrade_building" && !step.trigger?.kind &&
+                !["port_level", "city_level"].includes(step.trigger?.type))
+                advise("Select a building kind so the hand has a subject.");
+            if (step.camera?.to && step.marker?.target && step.marker.target !== "player" &&
+                step.camera.to !== step.marker.target)
+                advise("The shot and the action point to different subjects.");
+            if (guide.kind === "world" && guide.policy === "ui")
+                advise("UI policy cannot recover an offscreen map target.");
+            if (guide.policy === "cinematic" && !step.camera)
+                advise("Add a shot or use automatic map framing.");
+            if (step.camera?.follow && guide.kind === "ui")
+                advise("Tracking yields to the open control.");
+        }
         if (!reached.has(step.id) && !menuFlowReachable.has(step.id))
             warnings.push({
                 step: step.id,

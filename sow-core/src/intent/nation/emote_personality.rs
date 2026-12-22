@@ -562,7 +562,7 @@ impl SowEngine {
         }
         let (kind, private) = match beat {
             TutorialBeat::Contact | TutorialBeat::Request => (EmoteKind::Greet, false),
-            TutorialBeat::Attacked => (EmoteKind::Threat, false),
+            TutorialBeat::Attacked | TutorialBeat::Betrayal => (EmoteKind::Threat, false),
             TutorialBeat::Eaten => (EmoteKind::Help, false),
             TutorialBeat::AidAccepted => (EmoteKind::Celebrate, true),
             TutorialBeat::AidRejected => (EmoteKind::Threat, true),

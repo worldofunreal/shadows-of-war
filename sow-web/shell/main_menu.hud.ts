@@ -1684,27 +1684,13 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       atlas &&
       (atlas[String(Number(level) || 1)] ??
         atlas[String(Object.keys(atlas).length)]);
-    if (
-      sprite &&
-      art.cell_size > 0 &&
-      art.atlas_width > art.cell_size &&
-      art.atlas_height > art.cell_size
-    ) {
-      const backgroundWidth = ((art.atlas_width * 100) / art.cell_size).toFixed(
-        4,
-      );
-      const backgroundHeight = (
-        (art.atlas_height * 100) /
-        art.cell_size
-      ).toFixed(4);
-      const positionX = (
-        (sprite.x * 100) /
-        (art.atlas_width - art.cell_size)
-      ).toFixed(4);
-      const positionY = (
-        (sprite.y * 100) /
-        (art.atlas_height - art.cell_size)
-      ).toFixed(4);
+    // Cities are packed larger than other buildings, so each sprite carries its own size.
+    const cell = (sprite && sprite.width) || art.cell_size;
+    if (sprite && cell > 0 && art.atlas_width > cell && art.atlas_height > cell) {
+      const backgroundWidth = ((art.atlas_width * 100) / cell).toFixed(4);
+      const backgroundHeight = ((art.atlas_height * 100) / cell).toFixed(4);
+      const positionX = ((sprite.x * 100) / (art.atlas_width - cell)).toFixed(4);
+      const positionY = ((sprite.y * 100) / (art.atlas_height - cell)).toFixed(4);
       const atlasUrl = escapeHudText(asset(art.atlas));
       const ready = window.SOW_INITIAL_LOADER_READY === true;
       const style =
@@ -11444,14 +11430,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       });
     }
     // A request decision is answered from the inbox, so the tutorial opens it once and the
-    // player keeps control of it after that (guide focus "requests", set by ffa-objectives).
+    // player keeps control of it after that (guide focus "requests").
     const requestDecisionFocus = hud.tutorial?.facts?.guide_focus === "requests";
+    hudRoot?.classList.toggle("is-guiding-request", requestDecisionFocus);
     if (requestDecisionFocus && !requestDecisionInboxOpened) {
       requestDecisionInboxOpened = true;
       if (inboxFilter !== "all") inboxFilter = "all";
       if (activeHudPanel !== "inbox") setHudPanel("inbox");
-    } else if (!requestDecisionFocus) {
+    } else if (!requestDecisionFocus && requestDecisionInboxOpened) {
       requestDecisionInboxOpened = false;
+      if (activeHudPanel === "inbox") setHudPanel(null);
     }
     const nextAllianceOfferPinned =
       hud.tutorial?.facts?.guide_focus === "alliance_offer";
@@ -11812,7 +11800,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           betrayal.is_teammate ? "endgame.cancel" : "hud.keep_alliance",
         );
         hudRefs!.betrayalConfirmLabel.textContent = SOW_t(
-          betrayal.is_fleet ? "hud.map_action_fleet" : "hud.map_action_attack",
+          betrayal.is_fleet ? "hud.map_action_fleet" : "hud.betray",
         );
         renderPlayerIdentity(
           hudRefs!.betrayalIdentity,

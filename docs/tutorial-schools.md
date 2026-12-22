@@ -10,7 +10,7 @@ A school is one lesson group of `deploy_ffa`: an entry of `objectives` in the tr
 
 Measured by script over the graph and the English copy. The ten unreachable steps (older betrayal order, emote help/threat, one tribe hunt) were deleted with their unique copy. Fixing any of these changes player-facing text or structure, so each needs the owner's pick first.
 
-1. **About 50 sprite hints are longer than four words** (the owner's rule: three, four at most). Examples: `inbox_open`, `city_to_nuclear`, `betrayal_attack_offering`, `rankings_close`.
+1. **About 50 sprite hints are longer than four words** (the owner's rule: three, four at most). Examples: `city_to_nuclear`, `betrayal_attack_offering`, `rankings_close`.
 2. **School tags are loose**: 14 steps have no `objective`, `automator` (4) and `dominate` (2) are not in `objectives`, and `victory` is listed but unused.
 3. **Host side**: the guide rule is `auto` (she stands away from the target), but 10 guide steps and 8 objective steps use `left` or `right`.
 4. **Hand labels**: 52 tap steps rely on the generic hand text ("Tap here") instead of their own action label. Decide which steps must name their action.
@@ -18,7 +18,7 @@ Measured by script over the graph and the English copy. The ten unreachable step
 6. **Camera scheduler in `main_menu.tutorial.ts` still uses separate competing blocks** (`dialogueActive`, `currentStepCue`, `passedStepCue`, `preciseAttack`, `expansionAction`, `marker:`, `guideAutoFocus`) with separate keys and early `return`s (radial-menu races were mitigated, but unifying into one per-step scheduler remains open).
 7. **Dead CSS keyframe reference**: `main_menu.hud.css:8251` references `animation: sow-building-card-in`, which is not defined.
 8. **Leftover `[tap-debug]` logs** remain in `sow-client/src/sim/turn.rs`, `sow-client/src/input/intents.rs`, `sow-client/src/input/map_click.rs`, and `sow-web/shell/campaign/runtime.ts`.
-9. **UI-guided steps with `camera` shots** (`deploy_ffa_ask_transfer`, `deploy_ffa_offer_accept`, `deploy_ffa_ally_request`, `deploy_ffa_resource_decision`) are now flagged as advisory warnings by `validateFlow()`; radial-menu targets already skip the shot when `targetMapMenuOpen` is true.
+9. **UI-guided steps with `camera` shots** (`deploy_ffa_offer_accept`, `deploy_ffa_ally_request`) are now flagged as advisory warnings by `validateFlow()`; radial-menu targets already skip the shot when `targetMapMenuOpen` is true.
 
 Every claim below is marked **confirmed** (read in code) or **to verify** (needs a check before it is built on).
 
@@ -72,7 +72,7 @@ The long waits run unpaused and tell the player to keep conquering. Short waits 
 Two mechanisms exist, both **confirmed**:
 
 1. **Fixed grant** — `grant_gold_on_enter` on a step. Once per step (`runtime.rewardedCues`).
-2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). When an upgrade card is open, the client sends its displayed price on entry and rechecks it after 1.5 s; the server covers the larger of that price and its own quote.
+2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). The loan arrives before the card does: the select step (`building_selected`, hand on the building) lends what the upgrade step right after it will ask, so the card never opens short. When an upgrade card is open, the client sends its displayed price on entry and rechecks it after 1.5 s; the server covers the larger of that price and its own quote.
 
 **Pause and the panel.** The loan changes the player's gold, not the snapshot tick. A paused game never advances the tick, and the HUD and cost caches are keyed by it, so a loan made under pause must drop them or the panel keeps the old gold and the Upgrade or Build button stays "short". `App::invalidate_paused_hud_state` (`sow-client/src/sim/turn.rs`) does that; the loan and every paused action call it. Any new campaign command that changes gold, troops or requests while paused must call it too.
 
@@ -131,3 +131,7 @@ Each step is small, reuses an owner above, and ends with `cd sow-web && bunx tsc
 4. Lesson D scene (after the table is verified).
 5. Lesson E (Tower to Lv 6).
 6. Fold this file into `campaign-authoring.md` and delete it.
+
+### Aid and betrayal
+
+The Inbox decision requires Send or Ignore. Ignore turns the requester against the player. Send keeps the requester friendly and provokes the other ally if still allied. The threat shot introduces the traitor, then the hand follows that faction until elimination. Tower and Farm precede the player’s own request to the remaining ally. Skip that lesson if neither ally remains.
