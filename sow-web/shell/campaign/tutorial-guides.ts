@@ -294,6 +294,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     function conquestGuideAnchor(
         tutorial: CampaignRecord,
         hud: CampaignRecord | null | undefined,
+        allowOffscreen = false,
     ): TutorialAnchor | null {
         const plate = enemyNameplate(tutorial, hud);
         if (plate && !plate.offscreen) return { ...plate, landTarget: "attack" };
@@ -301,6 +302,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (assault && !assault.offscreen) return { ...assault, landTarget: "attack" };
         const expand = mapGuideAnchor(tutorial.expand);
         if (expand && !expand.offscreen) return { ...expand, landTarget: "expand" };
+        if (!allowOffscreen) return null;
+        // A wait with nothing to hit on screen: point at the border target anyway so the camera
+        // goes to it (the guide focus moves for any off-screen anchor) and follows it as it changes.
+        if (assault) return { ...assault, landTarget: "attack" };
+        if (expand) return { ...expand, landTarget: "expand" };
         return null;
     }
 
@@ -1436,7 +1442,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     if (busyEntry) {
                         // Already under construction: reuse the conquest hand and territory bar
                         // instead of slapping "Click to upgrade" over the construction bar.
-                        const conquest = conquestGuideAnchor(tutorial, hud);
+                        const conquest = conquestGuideAnchor(tutorial, hud, true);
                         return conquest ? { ...conquest, conquestWhileWaiting: true } : null;
                     }
                 }

@@ -1235,6 +1235,88 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         liteEffects: () => touchEffects?.matches === true,
     });
     let focusCompletedStepId = "";
+    let placementRafId = 0;
+    let placementTrackedControl: HTMLElement | null = null;
+    let placementTrackedSpec: {
+        dim: boolean;
+        round: boolean;
+        radius: number | undefined;
+    } | null = null;
+    let placementTrackedKey = "";
+    function stopPlacementControlLoop() {
+        if (placementRafId && typeof view?.cancelAnimationFrame === "function") {
+            view.cancelAnimationFrame(placementRafId);
+        }
+        placementRafId = 0;
+        placementTrackedControl = null;
+        placementTrackedSpec = null;
+        placementTrackedKey = "";
+    }
+    function syncPlacementControlFrame() {
+        placementRafId = 0;
+        if (destroyed || root.hidden || !model || !placementTrackedControl || !placementTrackedSpec) {
+            stopPlacementControlLoop();
+            return;
+        }
+        const control = placementTrackedControl;
+        if (
+            !control.isConnected ||
+            (typeof control.matches === "function" && control.matches(":disabled")) ||
+            !control.getClientRects?.().length
+        ) {
+            stopPlacementControlLoop();
+            return;
+        }
+        const rect = control.getBoundingClientRect();
+        const rootRect =
+            typeof root.getBoundingClientRect === "function" ? root.getBoundingClientRect() : null;
+        const ox = rootRect && Number.isFinite(rootRect.left) ? rootRect.left : 0;
+        const oy = rootRect && Number.isFinite(rootRect.top) ? rootRect.top : 0;
+        if (rect.width > 0 && rect.height > 0) {
+            const key =
+                `${Math.round(rect.left * 2)},${Math.round(rect.top * 2)},` +
+                `${Math.round(rect.width * 2)},${Math.round(rect.height * 2)}|` +
+                `${Math.round(ox * 2)},${Math.round(oy * 2)}`;
+            if (key !== placementTrackedKey) {
+                placementTrackedKey = key;
+                const cx = rect.left + rect.width / 2;
+                const cy = rect.top + rect.height / 2;
+                focusPanel.show({
+                    x: cx,
+                    y: cy,
+                    width: rect.width,
+                    height: rect.height,
+                    pad: 6,
+                    radius: placementTrackedSpec.radius,
+                    round: placementTrackedSpec.round,
+                    retarget: false,
+                    dim: placementTrackedSpec.dim,
+                });
+                const localX = cx - ox;
+                const localY = cy - oy;
+                gesture.style.transform = guideTransform(localX, localY);
+                gesture.dataset.handFlip = String(localX + 64 > root.clientWidth);
+                guideX = localX;
+                guideY = localY;
+                if (!gestureLabel.hidden) {
+                    positionGuideLabel({ x: localX, y: localY }, gesture.classList.contains("is-status"));
+                }
+            }
+        }
+        if (typeof view?.requestAnimationFrame === "function") {
+            placementRafId = view.requestAnimationFrame(syncPlacementControlFrame);
+        }
+    }
+    function startPlacementControlLoop(
+        control: HTMLElement,
+        spec: { dim: boolean; round: boolean; radius: number | undefined },
+    ) {
+        placementTrackedControl = control;
+        placementTrackedSpec = spec;
+        if (!placementRafId && typeof view?.requestAnimationFrame === "function") {
+            placementRafId = view.requestAnimationFrame(syncPlacementControlFrame);
+        }
+    }
     let hostSprite = find<HTMLImageElement>(".sow-story__host-sprite");
     const view = doc.defaultView;
     let portraitFrame = 0,
@@ -1331,7 +1413,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     );
                     avatar = faction && (faction.avatar || avatar);
                 }
-                if (!avatar || avatar === "null") return;
+                if (!avatar || avatar === "null" || avatar === "player") return;
                 const step = (definition.steps || []).find(
                     (item) =>
                         item.speaker === key ||
@@ -1817,6 +1899,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             resetBubbleState(handBubbleState);
             gesture.classList.remove("is-exiting");
             focusCompletedStepId = "";
+            stopPlacementControlLoop();
             focusPanel.close();
             closeLayer(shade);
             gesture.classList.remove("is-following", "is-camera-following", "is-status", "is-compact");
@@ -1906,6 +1989,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const actor = (context.players || []).find((player: CampaignRecord) =>
             faction === "player" ? player.is_me : player.campaign_faction_id === faction,
         );
+        // `player` is a dynamic portrait source: use the selected hero for the local player.
+        if (character.avatar === "player") {
+            const selectedHero = (context.players || []).find((player: CampaignRecord) => player.is_me);
+            const playerAvatar =
+                typeof selectedHero?.avatar_slug === "string" ? selectedHero.avatar_slug : "";
+            character.avatar = playerAvatar && playerAvatar !== "null" ? playerAvatar : "null";
+        }
         const authoredExpression = line.portrait_expression || step.portrait_expression;
         const expression = hasHost
             ? "calm"
@@ -2273,6 +2363,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
         );
         const showFocus = Boolean(guideVisible && anchor.width && !context.deferFocus);
+        const focusDim = Boolean(
+            step.dim_outside !== false &&
+                anchor.dimOutside !== false &&
+                Boolean(anchor.dimOutside || stepDimsOutside(step)),
+        );
+        const focusRadius = anchor.round ? undefined : 8;
+        const focusRound = anchor.round === true;
         if (showFocus) {
             focusCompletedStepId = "";
             const spotlightX = Number.isFinite(anchor.spotlightX) ? anchor.spotlightX : anchor.x;
@@ -2289,24 +2386,34 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 width: spotlightWidth,
                 height: spotlightHeight,
                 pad: 6,
-                radius: anchor.round ? undefined : 8,
-                round: anchor.round === true,
+                radius: focusRadius,
+                round: focusRound,
                 ...(anchor.cameraTracked || placementControl ? { retarget: false } : {}),
                 // `dim_outside: false` keeps the map lit while the player still acts on it.
-                dim:
-                    step.dim_outside !== false &&
-                    anchor.dimOutside !== false &&
-                    Boolean(anchor.dimOutside || stepDimsOutside(step)),
+                dim: focusDim,
             });
-        } else if (context.deferFocus) {
-            focusPanel.close();
-        } else if (uiGuideDone && focusPanel.isOpen && focusCompletedStepId !== step.id) {
-            focusCompletedStepId = step.id;
-            focusPanel.complete(() => {
-                if (focusCompletedStepId === step.id) focusPanel.close();
-            });
-        } else if (!(uiGuideDone && focusCompletedStepId === step.id)) {
-            focusPanel.close();
+            if (placementControl && anchor.control) {
+                placementTrackedKey = "";
+                startPlacementControlLoop(anchor.control, {
+                    dim: focusDim,
+                    round: focusRound,
+                    radius: focusRadius,
+                });
+            } else {
+                stopPlacementControlLoop();
+            }
+        } else {
+            stopPlacementControlLoop();
+            if (context.deferFocus) {
+                focusPanel.close();
+            } else if (uiGuideDone && focusPanel.isOpen && focusCompletedStepId !== step.id) {
+                focusCompletedStepId = step.id;
+                focusPanel.complete(() => {
+                    if (focusCompletedStepId === step.id) focusPanel.close();
+                });
+            } else if (!(uiGuideDone && focusCompletedStepId === step.id)) {
+                focusPanel.close();
+            }
         }
         // The build panel's Build/Cancel buttons must stay free: Six Sky stays behind the HUD (not
         // above the dim) and her bubble steps aside while the guide points inside that panel.
@@ -2326,6 +2433,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (guideVisible) {
             let targetX = anchor.x;
             let targetY = anchor.y;
+            if (placementControl && typeof root.getBoundingClientRect === "function") {
+                const rootRect = root.getBoundingClientRect();
+                if (Number.isFinite(rootRect.left)) targetX -= rootRect.left;
+                if (Number.isFinite(rootRect.top)) targetY -= rootRect.top;
+            }
             if (step.guide.kind === "world" && !anchor.control && !anchor.width) {
                 ({ x: targetX, y: targetY } = avoidTopRightToolbar(targetX, targetY));
             }
@@ -2353,11 +2465,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             const originX = animateHomeGuide ? root.clientWidth * 0.5 : targetX;
             const originY = animateHomeGuide ? root.clientHeight * 0.5 : targetY;
             const homeMotionPending = animateHomeGuide && homeGuideAnimationStep !== step.id;
-            const follow = !homeGuide && guideWasVisible && !wasHidden;
+            const follow = !homeGuide && !placementControl && guideWasVisible && !wasHidden;
             gesture.classList.toggle("is-following", follow);
             if (homeMotionPending) {
                 gesture.style.transform = guideTransform(originX, originY);
-            } else moveGuideTo(targetX, targetY, step.id, !reducedMotion && !cameraTracking);
+            } else moveGuideTo(targetX, targetY, step.id, !reducedMotion && !cameraTracking && !placementControl);
             if (
                 guideAppeared &&
                 !reducedMotion &&
@@ -2609,6 +2721,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearCelebrationTimers();
             clearHostState();
             resetBubbleState(handBubbleState);
+            stopPlacementControlLoop();
             focusPanel.destroy();
             if (hostBackdrop) {
                 hostBackdrop.remove();

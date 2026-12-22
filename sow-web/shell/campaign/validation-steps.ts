@@ -63,6 +63,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_attack_on_enter",
             "campaign_halt_on_enter",
             "campaign_assault_on_enter",
+            "campaign_nuke_on_enter",
             "pause_game",
             "wait_before",
             "unlocks",
@@ -92,6 +93,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "attack_ratio_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
+            "campaign_nuke_on_enter",
             "pause_game",
             "wait_before",
             "unlocks",
@@ -122,6 +124,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "attack_ratio_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
+            "campaign_nuke_on_enter",
             "unlocks",
             "exchange",
             "unavailable_next",
@@ -160,6 +163,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "attack_ratio_on_enter",
             "campaign_attack_on_enter",
             "campaign_assault_on_enter",
+            "campaign_nuke_on_enter",
             "unlocks",
             "exchange",
             "unavailable_next",
@@ -264,6 +268,22 @@ export function validateSteps(context: CampaignValidationContext) {
                 step.grant_gold_on_enter > 20000000)
         )
             issue(step, "grant_gold_on_enter", "Choose 1–20000000 gold grant on step entry.");
+        if (own(step, "campaign_nuke_on_enter")) {
+            const strike = step.campaign_nuke_on_enter;
+            knownFields(strike, ["attacker_faction_id", "covered"], step, "campaign_nuke_on_enter");
+            if (
+                !object(strike) ||
+                !id(strike.attacker_faction_id) ||
+                (roster && !rosterFactions.has(strike.attacker_faction_id) && !allowMissingFactionReferences)
+            )
+                issue(
+                    step,
+                    "campaign_nuke_on_enter.attacker_faction_id",
+                    "Choose an existing campaign faction to fire the nuke.",
+                );
+            if (object(strike) && own(strike, "covered") && typeof strike.covered !== "boolean")
+                issue(step, "campaign_nuke_on_enter.covered", "Covered must be true or false.");
+        }
         if (own(step, "campaign_assault_on_enter")) {
             const assault = step.campaign_assault_on_enter;
             knownFields(

@@ -80,6 +80,13 @@ enum WebMenuCommand {
         #[serde(default)]
         hold_last_tile: bool,
     },
+    /// Script: `attacker_faction_id` fires one Atom bomb at the player (`covered`: a City under
+    /// their SAM; else a decoy City away from the best one).
+    ActivateCampaignNuke {
+        attacker_faction_id: String,
+        #[serde(default)]
+        covered: bool,
+    },
     AnswerCampaignRequest {
         faction_id: String,
         /// `alliance` or `resource`: which of the human's pending requests the faction answers.
@@ -1659,6 +1666,30 @@ impl SowApp {
                             }
                         } else {
                             log::warn!("[CAMPAIGN] assault target not found: {target_faction_id}");
+                        }
+                    }
+                }
+                WebMenuCommand::ActivateCampaignNuke {
+                    attacker_faction_id,
+                    covered,
+                } => {
+                    if self.ui.tutorial_active && self.net.is_offline {
+                        let victim = self.sim.my_player_id;
+                        let launched = self.sim.engine.as_mut().zip(victim).is_some_and(
+                            |(engine, victim)| {
+                                let attacker = engine
+                                    .campaign_faction_ids
+                                    .iter()
+                                    .find_map(|(id, faction)| {
+                                        (faction == &attacker_faction_id).then_some(*id)
+                                    });
+                                attacker.is_some_and(|attacker| {
+                                    engine.launch_campaign_nuke(attacker, victim, covered)
+                                })
+                            },
+                        );
+                        if !launched {
+                            log::warn!("[CAMPAIGN] scripted nuke had no attacker or target");
                         }
                     }
                 }
@@ -4554,7 +4585,12 @@ fn tutorial_collect_building_anchors(
             continue;
         };
         let (x, y) = (building.tile_idx % map_w, building.tile_idx / map_w);
-        let cap = if building.kind == sow_core::game::BuildingKind::MilitaryCamp {
+        // Camps and Towers rank by the level of the City that covers them: that level is their
+        // upgrade ceiling, so the lesson lands on the one that can reach the silo/SAM level.
+        let cap = if matches!(
+            building.kind,
+            sow_core::game::BuildingKind::MilitaryCamp | sow_core::game::BuildingKind::Tower
+        ) {
             sow_core::building::owning_city_for_coord(my_pid, x, y, cities, cfg)
                 .map_or(0, |city| city.active_level)
         } else {
@@ -6382,6 +6418,12 @@ fn tutorial_snapshot_payload(
             .and_then(|engine| engine.eras.player(my_pid))
             .is_some_and(|mine| mine.offer.is_some() && mine.offered.is_some());
         facts["era_offer_open"] = serde_json::json!(era_offer_open);
+        facts["era_offers_pending"] = serde_json::json!(
+            app.sim
+                .engine
+                .as_ref()
+                .map_or(0, |engine| engine.pending_era_offers(my_pid))
+        );
         facts["building_panel_open"] = serde_json::json!(app.input.map_context_menu.is_some_and(
             |menu| menu.view == MapContextMenuView::BuildingDetails
         ));
@@ -6559,6 +6601,41 @@ fn tutorial_snapshot_payload(
         facts.insert(
             "warship_patrol_orders".to_string(),
             serde_json::json!(observation.warship_patrol_orders),
+        );
+        // Nukes other players have fired: how many are still flying, how many have landed or been
+        // shot down, and whether a scripted decoy City exists to take a hit.
+        let (incoming_in_flight, incoming_launched) =
+            app.sim.engine.as_ref().map_or((0, 0), |engine| {
+                (
+                    engine
+                        .projectiles
+                        .iter()
+                        .filter(|p| {
+                            p.owner_id != my_pid
+                                && p.active
+                                && matches!(p.kind, sow_core::game::ProjectileKind::Nuke { .. })
+                        })
+                        .count() as u32,
+                    engine
+                        .nuke_launches
+                        .iter()
+                        .filter(|(id, _)| **id != my_pid)
+                        .map(|(_, n)| *n)
+                        .sum::<u32>(),
+                )
+            });
+        facts.insert(
+            "incoming_nukes_resolved".to_string(),
+            serde_json::json!(incoming_launched.saturating_sub(incoming_in_flight)),
+        );
+        facts.insert(
+            "decoy_city_available".to_string(),
+            serde_json::json!(
+                app.sim
+                    .engine
+                    .as_ref()
+                    .is_some_and(|engine| engine.campaign_decoy_city(my_pid).is_some())
+            ),
         );
         facts.insert(
             "nukes_in_flight".to_string(),

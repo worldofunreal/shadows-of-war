@@ -38,9 +38,10 @@ Tutorial durations (confirmed from `sow-core/src/building/core.rs` and `intent/b
 | City 1→2, 2→3 | 5, 6.6 |
 | Camp 6→7, 7→8 | 10.6, 12 |
 | Camp 1→6 (one Max order) | 33 |
-| City 3→8 (one Max order) | 58 |
+| City 3→6 (one Max order, the loan sizes it) | ~25 |
+| City 6→7, 7→8 | ~13, ~17 |
 
-Only the last two are long. Both steps already run unpaused and `city_to_nuclear` already tells the player to keep conquering. Short waits stay as they are.
+The long waits run unpaused and tell the player to keep conquering. Short waits stay as they are.
 
 ## 3. Systems we reuse (the canonical owners)
 
@@ -60,7 +61,7 @@ Only the last two are long. Both steps already run unpaused and `city_to_nuclear
 
 ## 4. Game rules the lessons depend on
 
-- **Every building level is unlocked from the intro** (`deploy_ffa_intro.unlocks`: all kinds to 8). The player can already press Upgrade All or MAX ALL at any time; gold is the only brake. **confirmed**
+- **City, Camp and Tower unlock one level per quest.** The intro opens them at Lv 1 (the other kinds stay at 8) and each upgrade step carries its own `unlocks` for the level it asks for (`city_to_nuclear` opens City 6, the Hydrogen steps Camp 7, and so on; `upgrade_all_intro` opens 7 and `dominate_intro` 8). The Max button, Upgrade All and MAX ALL all stop at the unlocked level (`campaign_allows_building`), so an order never overshoots the quest. Unlocks only rise, and a step that is skipped by a branch is not a problem because each quest step opens what it needs itself. **confirmed**
 - **A building never passes the level of the City that covers it** (`building_upgrade_level_cap`). Upgrade All raises Cities first, then the cheapest step of the lowest level, and may need several presses. **confirmed** (`sow-core/src/intent/upgrade_all.rs`)
 - **One order can queue several levels**: `upgrade_targets` holds the target and the engine starts the next step each time one completes, so the player does not need to be present. **confirmed**
 - **Tower at Lv 6 is a SAM; Camp at Lv 6 is a silo** (`BuildingKind::STRATEGIC_LEVEL`). No separate SAM building. **confirmed**
@@ -90,13 +91,17 @@ Names say the mechanic, never a hero or a city. Pause rules: guided action steps
 | C | MAX ALL | `max_all_tap` | `structure_upgrade`, scope step | `[data-upgrade-all-max-global]` | Same as B |
 | D | Gold or troops | one scene after B | none | none | No wait |
 | E | Tower to SAM | `sam_upgrade_tap` on a Tower to Lv 6 | `structure_level` Tower = 6 | card Max button | Long step runs unpaused while the player conquers |
-| F | Nuke against SAM (optional) | needs a new campaign command | see section 8 | — | — |
+| F | Nuke against SAM | `deploy_ffa_incoming_decoy`, `deploy_ffa_incoming_sam` | `incoming_nuke_landed` | none | Scripted strike; see below |
 
 **Waiting for many upgrades.** `structure_level` is the highest level of a single building, and no metric counts "all". So a school step completes when the first building reaches the target; the others keep climbing on their own through `upgrade_targets`. We do not add an "all" metric; the lesson makes no promise about the rest.
 
 **Max buttons.** The hand already picks the Max button when the trigger is `structure_level`, and the Plus-one button otherwise (`tutorial-guides.ts`). A lesson that wants Max uses a `structure_level` trigger; a lesson that wants "start something" uses `structure_upgrade`. Do not mix them in one step: changing a trigger type changes which button the hand shows and which levels the loan covers.
 
-**Placement of the long waits.** The City 3→8 and Camp 1→6 steps stay as they are. Lessons A–E use the existing 5–13 s waits as their action time.
+**The nuclear school goes tier by tier.** A Camp never passes the City that covers it, so each tier raises the City first and the Camp second, and one nuke follows each tier: City Lv 6 → Camp Lv 6 → Atom Bomb → warning and Tower to Lv 6 (SAM) → City Lv 7 → Camp Lv 7 → Hydrogen Bomb → Upgrade All and the Automator for buildings and troops → City Lv 8 → Camp Lv 8 → MIRV → Automator nukes. Lessons B and E are those steps (`deploy_ffa_upgrade_all_*`, `deploy_ffa_tower_to_sam`).
+
+**Scripted strikes (lesson F).** Bots do not nuke the player by their own rules (IQ ≥ 100, own Lv 6 Camp, a legal target, and they avoid SAM-covered Cities), so the episode fires the missile itself: `campaign_nuke_on_enter: {attacker_faction_id, covered}` on a step sends `activate_campaign_nuke`, and `launch_campaign_nuke` (`sow-core/src/intent/nukes.rs`) puts one Atom bomb in the air from that faction's home, with no gold, silo or bot rule. After the first nuke `deploy_ffa_incoming_decoy` hits a City that is not the best one and is clear of its blast, so the player loses little; the camera rides the missile (`focus: "incoming_nuke"`) and 2 s after it lands the warning dialog explains the SAM. After Tower Lv 6, `deploy_ffa_incoming_sam` aims at the City under the SAM and the player sees it shot down. Both steps end on `incoming_nuke_landed` (`incoming_nukes_resolved` counts nukes fired by others that have landed or been intercepted, so the step cannot end before the missile exists). Branches skip a strike when the rival is dead or there is no decoy City (`decoy_city_available`), so the lesson never stalls.
+
+**Conquer while it cooks.** Every `structure_level` wait works the same way, with no extra graph nodes. Once the order runs, the orchestrator closes the building card (`close_map_context_menu`, once per step) and the guide falls to the conquest hand: it points at what touches the border and, when that is off screen, the guide focus moves the camera to it and follows it as the target changes. Each wait says its own line in `<step>_wait_hint`. Chasing a rival by sea is not part of it: boats stay in the navigation school.
 
 ## 7. Writing and presentation standards
 
@@ -113,9 +118,8 @@ Names say the mechanic, never a hero or a city. Pause rules: guided action steps
 
 1. **Loan voice on Upgrade All / MAX ALL**: fixed grant (existing) or a new loan kind. Recommendation: fixed grant.
 2. **Gold-versus-troops table** (lesson D): verify each building's role in code before writing copy.
-3. **Nuke against SAM (lesson F)**: bots launch nukes only with IQ ≥ 100 (the episode sets `bot_iq: 60`), a Lv 6 Camp of their own, a legal target (the rival has `can_attack_player: false`), and they avoid SAM-covered targets by design. The engine has no hook to force a launch. Option: one small campaign command, modeled on `ActivateCampaignAssault`, that fires one missile from the rival at the player's covered City. Needs owner approval as new design.
-4. **District row selector** for lesson A: confirm the final markup in `main_menu.hud.ts` before adding the `UI_TARGETS` key.
-5. **Measured wait times** in the running game; the table in section 2 is computed.
+3. **District row selector** for lesson A: confirm the final markup in `main_menu.hud.ts` before adding the `UI_TARGETS` key.
+4. **Measured wait times** in the running game; the table in section 2 is computed.
 
 ## 9. Build order
 
@@ -126,5 +130,4 @@ Each step is small, reuses an owner above, and ends with `cd sow-web && bunx tsc
 3. Lessons B and C; fixed gold grants sized from the card's displayed cost.
 4. Lesson D scene (after the table is verified).
 5. Lesson E (Tower to Lv 6).
-6. Decide lesson F; if approved, the campaign command and the data step.
-7. Fold this file into `campaign-authoring.md` and delete it.
+6. Fold this file into `campaign-authoring.md` and delete it.

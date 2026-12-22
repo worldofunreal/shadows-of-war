@@ -159,8 +159,13 @@ export function create(
             !["dialogue", "chapter", "celebration"].includes(step.presentation || "")
         );
     }
-    function enter(key: string) {
+    // A step an interrupt took the player away from comes back as it was: same progress baseline,
+    // no new camera cue (`view().resumed` tells the camera to stay put).
+    let resumedStepId: string | null = null;
+    const interruptResume = new Map<string, { baseline: CampaignRecord; uiBaseline: CampaignRecord }>();
+    function enter(key: string, resuming = false) {
         if (!byId.has(key)) throw new Error("Unknown campaign destination: " + key);
+        resumedStepId = resuming ? key : null;
         if (exchange) clearExchange();
         state.id = key;
         state.line = 0;
@@ -174,7 +179,7 @@ export function create(
         reactionTimerStartedAtMs = currentTimeMs;
         const step = byId.get(key)!;
         if (boatTargetStepIds.has(key)) bindBoatTarget(step);
-        if (step.camera)
+        if (step.camera && !resuming)
             emitCameraCue({
                 id: "step:" + key,
                 kind: "step",
@@ -212,7 +217,7 @@ export function create(
             city_selected: selected(ready.City),
             // District lessons check player-finished counts (`StructureReady` while owned) so
             // captured bot/tribe buildings never skip teaching a district. Live structural
-            // prerequisites (`has_city`, `city_level`, `has_port`, `has_camp_cap8`) stay on `ready`.
+            // prerequisites (`has_city`, `city_level`, `has_port`, `camp_cap`) stay on `ready`.
             has_tower: Number(f.towers || 0) > 0,
             tower_building: Boolean(busy.Tower),
             has_farm: Number(f.farms || 0) > 0,
@@ -226,13 +231,15 @@ export function create(
             camp_level: Number(camp?.level || 0),
             camp_cap: Number(camp?.cap || 0),
             camp_selected: selected(camp),
+            // The Tower under the highest City: its level is the SAM lesson's goal (Lv 6).
+            tower_level: Number(ready.Tower?.level || 0),
+            tower_selected: selected(ready.Tower),
             has_port: Boolean(ready.Port),
             port_building: Boolean(busy.Port),
             port_queued: Boolean(ready.Port?.queued),
             port_site_ready: Boolean(f.port_site_ready),
             has_warship: Number(f.warships_owned || 0) > 0,
-            has_camp_cap8: Number(camp?.cap || 0) >= 8,
-            camp_cap8_building: Number(busy.MilitaryCamp?.cap || 0) >= 8,
+            camp_building_cap: Number(busy.MilitaryCamp?.cap || 0),
             coastal_site: Boolean(f.has_shore || f.port_site_ready || f.coast_city_needed),
             boxed_in:
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
@@ -240,6 +247,8 @@ export function create(
             boat_target_alive:
                 typeof f.boat_target_faction_id === "string" && !dead(f.boat_target_faction_id),
             tribe_bordering: aliveTribes.some((r) => bordering.includes(r)),
+            rival_alive: !dead("rival"),
+            decoy_city_available: f.decoy_city_available === true,
             tribe_1_alive: !dead("tribe"),
             tribe_2_alive: !dead("tribe_2"),
             tribe_3_alive: !dead("tribe_3"),
@@ -297,6 +306,15 @@ export function create(
     const interruptsFired = new Set<string>();
     const activeInterrupts = new Set<string>();
     let cameraSettleStartedMs: number | null = null;
+    function resumeInterrupted(key: string) {
+        const saved = interruptResume.get(key);
+        interruptResume.delete(key);
+        enter(key, true);
+        if (saved) {
+            baseline = saved.baseline;
+            uiBaseline = saved.uiBaseline;
+        }
+    }
     function popInterruptReturn(): string | null {
         while (interruptReturnStack.length) {
             const back = interruptReturnStack.pop()!;
@@ -1106,6 +1124,7 @@ export function create(
             choices: step!.choices || [],
             state,
             unlocks: copy(state.unlocks),
+            resumed: resumedStepId === state.id,
             waiting: waitRemainingMs > 0,
             holding: waitKind === "hold" && waitRemainingMs > 0,
             wait_remaining_ms: waitRemainingMs,
@@ -1418,16 +1437,19 @@ export function create(
             const route = (step!.routes || []).find((route: CampaignRecord) => matches(route.when));
             if (route) destination = route.next;
         }
+        let resuming = false;
         if (typeof destination !== "string" || !byId.has(destination)) {
             const returnTo = popInterruptReturn();
             if (!returnTo) return false;
             destination = returnTo;
+            resuming = true;
         }
         if (!state.completed.includes(step!.id)) state.completed.push(step!.id);
         // A step's emote directive takes effect exactly when the step completes.
         cancelBackgroundEmoteFor(step!);
         if (hooks && typeof hooks.onStepComplete === "function") hooks.onStepComplete(step);
-        enter(destination);
+        if (resuming) resumeInterrupted(destination);
+        else enter(destination);
         return true;
     }
     function update(nextFacts?: CampaignRecord, nextUi?: CampaignRecord) {
@@ -1473,7 +1495,7 @@ export function create(
                     // If the player resolved/expired the interrupt (e.g., era timer ended), return automatically.
                     if (item.entry === state.id && interruptReturnStack.length) {
                         const returnTo = popInterruptReturn();
-                        if (returnTo) enter(returnTo);
+                        if (returnTo) resumeInterrupted(returnTo);
                     }
                 }
             }
@@ -1505,6 +1527,7 @@ export function create(
                 interruptsFired.add(hit.id);
                 activeInterrupts.add(hit.id);
                 interruptReturnStack.push(state.id);
+                interruptResume.set(state.id, { baseline: copy(baseline), uiBaseline: { ...uiBaseline } });
                 enter(hit.entry);
             }
         }
@@ -1614,6 +1637,13 @@ export function create(
                 if (facts.camera_motion_active === true && currentTimeMs - cameraSettleStartedMs < 1500) break;
                 cameraSettleStartedMs = null;
             }
+            // An interrupt's entry step lasts as long as its condition: a queue of era offers is
+            // chosen to the end before the lesson it interrupted comes back.
+            if (
+                interruptReturnStack.length &&
+                definition.interrupts?.some((item) => item.entry === step!.id && matches(item.when))
+            )
+                break;
             if (!advance(null, step!.id, true)) break;
         }
         return view();

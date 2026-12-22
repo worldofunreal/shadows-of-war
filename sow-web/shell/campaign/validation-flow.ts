@@ -194,11 +194,11 @@ export function validateFlow(context: CampaignValidationContext) {
     if (definition.flow === "graph") {
         const buildGuards: Record<string, string[]> = {
             city: ["has_city", "city_building", "cities"],
-            tower: ["has_tower", "tower_building", "towers"],
+            tower: ["has_tower", "tower_building", "towers", "tower_level"],
             farm: ["has_farm", "farm_building", "farms"],
             factory: ["has_factory", "factory_building", "factories"],
             trading_post: ["has_trading", "trading_building", "trading_posts"],
-            military_camp: ["has_camp", "camp_building", "military_camps", "has_camp_cap8", "camp_cap8_building"],
+            military_camp: ["has_camp", "camp_building", "military_camps", "camp_cap", "camp_building_cap"],
             port: ["has_port", "port_building", "ports"],
             sam: ["has_sam", "sam_building", "sams"],
         };

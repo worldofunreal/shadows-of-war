@@ -910,27 +910,40 @@ impl SowEngine {
         if eligible.is_empty() {
             return;
         }
-        // A City must finish construction or its current upgrade before opening the next era.
-        let mut structures = vec![0u8; self.state.player_lookup.len()];
-        for building in &self.buildings {
-            let owner = usize::from(building.owner_id);
-            if building.kind == BuildingKind::City
-                && owner != 0
-                && !building.under_construction
-                && let Some(level) = structures.get_mut(owner)
-            {
-                *level = (*level).max(building.active_level());
-            }
-        }
         for (pid, era) in eligible {
-            let level = structures
-                .get(usize::from(pid))
-                .copied()
-                .unwrap_or_default();
+            let level = self.completed_city_level(pid);
             if level >= era.level() {
                 self.open_era(pid, era, level);
             }
         }
+    }
+
+    /// Best City level `pid` has finished. A City must finish construction or its current
+    /// upgrade before it opens the next era.
+    fn completed_city_level(&self, pid: u16) -> u8 {
+        self.buildings
+            .iter()
+            .filter(|b| {
+                b.kind == BuildingKind::City && b.owner_id == pid && pid != 0 && !b.under_construction
+            })
+            .map(|b| b.active_level())
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// Eras `pid` has earned with its finished City but whose offer is not open yet. A big
+    /// upgrade earns several at once and they open one after another, so a tutorial that
+    /// waits on this stays out of the way until the whole queue is chosen.
+    pub fn pending_era_offers(&self, pid: u16) -> u8 {
+        if !self.eras_enabled() {
+            return 0;
+        }
+        let level = self.completed_city_level(pid);
+        let opened = self.eras.player(pid).map_or(0, |cards| cards.points);
+        (opened..Era::ALL.len() as u8)
+            .filter_map(Era::from_index)
+            .take_while(|era| era.level() <= level)
+            .count() as u8
     }
 
     /// Moves `pid` into `era` (one more policy): bots take a dealt policy at once, humans get

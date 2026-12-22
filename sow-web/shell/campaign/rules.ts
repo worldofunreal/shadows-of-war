@@ -83,6 +83,7 @@ export const METRICS: Record<string, string> = {
     landing: "landings",
     nuke: "nukes",
     nuke_landed: "nukes_in_flight",
+    incoming_nuke_landed: "incoming_nukes_resolved",
     rankings_closed: "leaderboard_open",
     deployment_over: "deployment_active",
     port_site: "port_site_ready",
@@ -434,6 +435,7 @@ export const UI_TARGETS: Record<string, string> = {
         '#sow-hud .sow-council__row[data-council-row="attack"] [data-council-shift="2"][data-council-value="3"]',
     hud_council_nukes_on: '#sow-hud [data-council-row="nukes"] [data-council-value="1"]',
     hud_council_close: "#sow-hud .sow-policies__close",
+    hud_upgrade_all: '#sow-hud-map-menu.is-building-card [data-upgrade-city-all-max]',
     hud_inbox: '#sow-hud [data-command="toggle_inbox"]',
     dock_city: '#sow-hud [data-command="select_building"][data-kind="City"]',
     district_farm: '#sow-hud [data-select-district="Farm"]',
@@ -706,6 +708,7 @@ export function factionReferenceIds(definition: CampaignDefinition): Set<string>
             step.campaign_assault_on_enter.target !== "player_and_allies"
         )
             add(step.campaign_assault_on_enter.target);
+        if (object(step.campaign_nuke_on_enter)) add(step.campaign_nuke_on_enter.attacker_faction_id);
         if (object(step.marker)) add(step.marker.target);
         if (object(step.camera)) {
             add(step.camera.from);
@@ -791,6 +794,12 @@ export function removeFactionReferences(
                 targets.find((target) => typeof target === "string" && !removed.has(target));
             if (replacement) step.marker.target = replacement;
             else delete step.marker;
+        }
+        if (
+            object(step.campaign_nuke_on_enter) &&
+            removed.has(step.campaign_nuke_on_enter.attacker_faction_id)
+        ) {
+            delete step.campaign_nuke_on_enter;
         }
         if (object(step.campaign_assault_on_enter) && removed.has(step.campaign_assault_on_enter.target)) {
             delete step.campaign_assault_on_enter;

@@ -138,7 +138,6 @@ impl SowEngine {
             return;
         }
         let player_gold = player.gold;
-        let w = self.state.map.width;
         let cost = self.nuclear_price(player_id, kind);
         let reported_cost = if cost.is_finite() && cost >= 0.0 {
             cost
@@ -201,6 +200,13 @@ impl SowEngine {
         };
         self.state.player_mut(player_id).unwrap().gold -= cost;
         self.spend_nuclear_charge(silo_id);
+        self.spawn_nuke_projectile(player_id, level, silo_tile, target_tile);
+        self.note_era_nuke(player_id);
+    }
+
+    /// Put one nuke in the air: the launch counter, the retaliation record and the projectile.
+    fn spawn_nuke_projectile(&mut self, player_id: u16, level: u8, src_tile: u32, target_tile: u32) {
+        let w = self.state.map.width;
         let count = self.nuke_launches.entry(player_id).or_default();
         *count = count.saturating_add(1);
 
@@ -219,25 +225,18 @@ impl SowEngine {
                 .insert(target_owner, (player_id, self.state.tick));
         }
 
-        // Spawn projectile
         let id = self.state.next_projectile_id;
         self.state.next_projectile_id = self.state.next_projectile_id.wrapping_add(1).max(1);
-
-        let path = std::sync::Arc::new(crate::pathfinding::bresenham_line(
-            silo_tile,
-            target_tile,
-            w,
-        ));
+        let path = std::sync::Arc::new(crate::pathfinding::bresenham_line(src_tile, target_tile, w));
         let steps_per_tick = self
             .state
             .player(player_id)
             .map_or(2, |player| player.era_bonus.nuke_steps_per_tick());
-
         self.projectiles.push(crate::game::Projectile {
             id,
             kind: ProjectileKind::Nuke { level },
             owner_id: player_id,
-            src_tile: silo_tile,
+            src_tile,
             dst_tile: target_tile,
             path,
             path_cursor: 0,
@@ -248,6 +247,79 @@ impl SowEngine {
             damage: 0.0,
             expires_at_tick: u64::MAX,
         });
-        self.note_era_nuke(player_id);
+    }
+
+    /// Campaign script: a City of `victim_id` that is not its top City and lies clear of the top
+    /// City's blast, where a scripted strike can hurt without setting the player back.
+    pub fn campaign_decoy_city(&self, victim_id: u16) -> Option<u32> {
+        let (top, cities) = self.campaign_victim_cities(victim_id)?;
+        let w = self.state.map.width;
+        let clear = crate::game::nuke_outer_radius(1) + 20;
+        cities
+            .iter()
+            .rev()
+            .find(|c| {
+                c.id != top.id
+                    && crate::execution::sam::sam_tile_distance(c.tile_idx, top.tile_idx, w) > clear
+            })
+            .map(|c| c.tile_idx)
+    }
+
+    /// Finished Cities of `victim_id`, best first (level, then id), with the best one split off.
+    fn campaign_victim_cities(&self, victim_id: u16) -> Option<(crate::building::Building, Vec<crate::building::Building>)> {
+        let mut cities: Vec<_> = self
+            .buildings
+            .iter()
+            .filter(|b| {
+                b.owner_id == victim_id
+                    && b.kind == BuildingKind::City
+                    && !b.under_construction
+                    && b.active_level() > 0
+            })
+            .copied()
+            .collect();
+        cities.sort_by_key(|b| (std::cmp::Reverse(b.active_level()), b.id));
+        Some((*cities.first()?, cities))
+    }
+
+    /// Campaign script: `attacker_id` fires one Atom bomb from its home at a City of `victim_id`,
+    /// with no gold, silo or bot rule involved. `covered` aims at a City under the victim's SAM
+    /// (else the top City); otherwise at the decoy City. False when there is nothing to hit.
+    pub fn launch_campaign_nuke(&mut self, attacker_id: u16, victim_id: u16, covered: bool) -> bool {
+        if self.campaign_unlocks.is_none() || self.state.phase != GamePhase::Playing {
+            return false;
+        }
+        let w = self.state.map.width;
+        let Some((hx, hy)) = self
+            .state
+            .player(attacker_id)
+            .filter(|p| p.alive)
+            .and_then(|p| p.home)
+        else {
+            return false;
+        };
+        let target = if covered {
+            let Some((top, cities)) = self.campaign_victim_cities(victim_id) else {
+                return false;
+            };
+            let sams = self.ensure_sam_tiles_cache().to_vec();
+            cities
+                .iter()
+                .find(|c| {
+                    sams.iter().any(|&(tile, owner, range, ..)| {
+                        owner == victim_id
+                            && crate::execution::sam::sam_tile_distance(tile, c.tile_idx, w) <= range
+                    })
+                })
+                .unwrap_or(&top)
+                .tile_idx
+        } else {
+            let Some(tile) = self.campaign_decoy_city(victim_id) else {
+                return false;
+            };
+            tile
+        };
+        self.spawn_nuke_projectile(attacker_id, 1, hy * w + hx, target);
+        true
     }
 }

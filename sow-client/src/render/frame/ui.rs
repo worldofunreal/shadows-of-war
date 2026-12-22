@@ -135,6 +135,42 @@ impl SowApp {
             .is_some_and(|shot| shot.machinima)
     }
 
+    /// Campaign focus `incoming_nuke`: the camera rides the first nuke someone else fired at us
+    /// until it lands or is shot down. A drag or a pinch ends the glide, as everywhere else.
+    fn follow_incoming_nuke(&mut self) {
+        if !(self.ui.tutorial_active
+            && self.net.is_offline
+            && self.sim.tutorial_observation.guide_focus == "incoming_nuke")
+            || self.input.is_pointer_gesture_active()
+        {
+            return;
+        }
+        let my_pid = self.sim.my_player_id.unwrap_or(self.ui.app.hud_state.my_player_id);
+        let Some(projectile) = self.sim.engine.as_ref().and_then(|engine| {
+            engine.projectiles.iter().find(|p| {
+                p.owner_id != my_pid
+                    && p.active
+                    && matches!(p.kind, sow_core::game::ProjectileKind::Nuke { .. })
+            })
+        }) else {
+            return;
+        };
+        let alpha = self.time.interp.linear_alpha(web_time::Instant::now());
+        let world = self
+            .ui
+            .mover_scene
+            .interpolated_nuke_world(projectile.id, alpha)
+            .or_else(|| {
+                projectile.path.get(projectile.path_cursor).map(|&tile| {
+                    let w = self.sim.map_w.max(1);
+                    [(tile % w) as f32 + 0.5, (tile / w) as f32 + 0.5]
+                })
+            });
+        if let Some([x, y]) = world {
+            self.input.camera_focus_target = Some((x, y));
+        }
+    }
+
     pub(super) fn advance_camera(&mut self, dt: f32) {
         if self.ui.app.phase == ClientPhase::Playing && !self.input.input_focused {
             let dx = self.input.key_pan_left as i32 as f32 - self.input.key_pan_right as i32 as f32;
@@ -146,6 +182,7 @@ impl SowApp {
                 self.clamp_camera_to_map();
             }
         }
+        self.follow_incoming_nuke();
         if let Some(mut shot) = self.input.camera_shot.take() {
             let (x, y, zoom) = shot.left_at;
             let player_moved_camera = self.input.camera_focus_target.is_some()

@@ -227,16 +227,25 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         target.style.transform = `translate3d(${r2(box.x)}px, ${r2(box.y)}px, 0)`;
     }
 
-    function measureViewport(): { vw: number; vh: number } {
+    function measureViewport(): { vw: number; vh: number; ox: number; oy: number } {
         if (options.scoped) {
+            const rect =
+                typeof options.container.getBoundingClientRect === "function"
+                    ? options.container.getBoundingClientRect()
+                    : null;
+            const hasRect = Boolean(rect && rect.width > 0 && rect.height > 0);
             return {
-                vw: Math.max(1, options.container.clientWidth || win?.innerWidth || 1),
-                vh: Math.max(1, options.container.clientHeight || win?.innerHeight || 1),
+                vw: Math.max(1, hasRect ? rect!.width : options.container.clientWidth || win?.innerWidth || 1),
+                vh: Math.max(1, hasRect ? rect!.height : options.container.clientHeight || win?.innerHeight || 1),
+                ox: hasRect && Number.isFinite(rect!.left) ? rect!.left : 0,
+                oy: hasRect && Number.isFinite(rect!.top) ? rect!.top : 0,
             };
         }
         return {
             vw: Math.max(1, win?.innerWidth || doc.documentElement.clientWidth || 1),
             vh: Math.max(1, win?.innerHeight || doc.documentElement.clientHeight || 1),
+            ox: 0,
+            oy: 0,
         };
     }
 
@@ -253,10 +262,10 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         const pad = rect.pad ?? DEFAULT_PAD;
         const w = rawW + pad * 2;
         const h = rawH + pad * 2;
-        const x = rawX - w / 2;
-        const y = rawY - h / 2;
+        const { vw, vh, ox, oy } = measureViewport();
+        const x = rawX - ox - w / 2;
+        const y = rawY - oy - h / 2;
         const r = rect.round ? Math.min(w, h) / 2 : (rect.radius ?? DEFAULT_RADIUS);
-        const { vw, vh } = measureViewport();
         const dim = rect.dim !== false;
         const box: RectBox = { x, y, w, h, r, vw, vh, dim };
 
@@ -332,21 +341,24 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         }
 
         // Already open: skip work if geometry unchanged.
+        const snap = rect.retarget === false;
+        const eps = snap ? 0.25 : 1.5;
         const moved =
             !prev ||
-            Math.abs(prev.x - box.x) > 1.5 ||
-            Math.abs(prev.y - box.y) > 1.5 ||
-            Math.abs(prev.w - box.w) > 1.5 ||
-            Math.abs(prev.h - box.h) > 1.5;
+            Math.abs(prev.x - box.x) > eps ||
+            Math.abs(prev.y - box.y) > eps ||
+            Math.abs(prev.w - box.w) > eps ||
+            Math.abs(prev.h - box.h) > eps;
         const dimChanged = !prev || prev.dim !== box.dim;
-        const viewChanged = !prev || prev.vw !== box.vw || prev.vh !== box.vh || prev.r !== box.r;
+        const viewChanged = !prev || Math.abs(prev.vw - box.vw) > eps || Math.abs(prev.vh - box.vh) > eps || prev.r !== box.r;
+        if (snap && targetAnim) targetAnim = cancelAnim(targetAnim);
         if (!moved && !dimChanged && !viewChanged) return;
 
         applyGeometry(box);
         if (
             moved &&
             prev &&
-            rect.retarget !== false &&
+            !snap &&
             !isReduced &&
             !isLite &&
             typeof target.animate === "function"

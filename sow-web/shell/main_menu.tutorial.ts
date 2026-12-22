@@ -168,6 +168,7 @@ interface TutorialRuntime {
     lastResourceOfferAt: number;
     resourceDecisionEnteredAt: number;
     answerRequestDueAt: number;
+    panelClosedStepId: string | null;
     sawResourceOffer: boolean;
     resourceOfferDisappearedAt: number;
     expiredResourceOffers: Set<string>;
@@ -274,6 +275,7 @@ interface TutorialRuntime {
         lastResourceOfferAt: 0,
         resourceDecisionEnteredAt: 0,
         answerRequestDueAt: 0,
+        panelClosedStepId: null,
         sawResourceOffer: false,
         resourceOfferDisappearedAt: 0,
         expiredResourceOffers: new Set(),
@@ -347,6 +349,7 @@ interface TutorialRuntime {
         runtime.lastResourceOfferAt = 0;
         runtime.resourceDecisionEnteredAt = 0;
         runtime.answerRequestDueAt = 0;
+        runtime.panelClosedStepId = null;
         runtime.sawResourceOffer = false;
         runtime.resourceOfferDisappearedAt = 0;
         runtime.expiredResourceOffers.clear();
@@ -1883,6 +1886,10 @@ interface TutorialRuntime {
             return;
         }
 
+        // Back from an interruption (an era offer): the lesson resumes, the camera stays where the
+        // player left it.
+        if (machineView.resumed === true) return;
+
         const currentStepCue = currentCues.find(
             (cue) => cue.kind === "step" && cue.stepId === stepId && cue.camera,
         );
@@ -2574,6 +2581,13 @@ interface TutorialRuntime {
                 runtime.resourceOfferDisappearedAt = 0;
                 scheduleCampaignWake(machineView.step.id, 15500);
             }
+            if (machineView.step.campaign_nuke_on_enter) {
+                const strike = machineView.step.campaign_nuke_on_enter;
+                send("activate_campaign_nuke", {
+                    attacker_faction_id: strike.attacker_faction_id,
+                    covered: strike.covered === true,
+                });
+            }
             if (machineView.step.campaign_assault_on_enter) {
                 const assault = machineView.step.campaign_assault_on_enter;
                 send("activate_campaign_assault", {
@@ -2620,6 +2634,21 @@ interface TutorialRuntime {
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
+        }
+        // An upgrade order is running: the card did its job, so the lesson sends the player back to the map.
+        const waitKind =
+            machineView.step.trigger?.type === "structure_level" ? machineView.step.trigger.kind : null;
+        const waitCard = hud.map_menu;
+        if (
+            waitKind &&
+            facts.busy?.[waitKind] &&
+            waitCard?.open &&
+            waitCard.view === "building_details" &&
+            waitCard.building?.kind === waitKind &&
+            runtime.panelClosedStepId !== machineView.step.id
+        ) {
+            runtime.panelClosedStepId = machineView.step.id;
+            send("close_map_context_menu");
         }
         const offer = machineView.step.campaign_offer_alliance_on_enter;
         // The request card can expire or be dismissed; the faction asks again.

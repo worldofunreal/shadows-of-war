@@ -591,7 +591,7 @@ export function validate(
                 if (
                     speaker.avatar != null &&
                     (!/^[a-z][a-z0-9_]*$/.test(speaker.avatar) ||
-                        (speaker.avatar !== "null" &&
+                        (!["null", "player"].includes(speaker.avatar) &&
                             options.hasAvatar &&
                             !options.hasAvatar(speaker.avatar)))
                 )

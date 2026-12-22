@@ -1986,7 +1986,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           const mapMenu = hudState.hud.map_menu;
           if (mapMenu && mapMenu.open && mapMenu.view === "building_details")
             renderMapMenu(mapMenu);
-          renderPlacementPanel(hudState.hud.building_placement);
+          if (
+            renderPlacementPanel(hudState.hud.building_placement) &&
+            typeof window.SOW_tutorial_mover_update === "function"
+          ) {
+            window.SOW_tutorial_mover_update();
+          }
         }
         renderNotifications([], false, hudScreen);
         if (
