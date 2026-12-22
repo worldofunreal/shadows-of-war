@@ -70,7 +70,7 @@ El hongo sube y se asienta con la misma curva en Rust y en el shader: altura del
 | 40 | Collar de condensación (solo Hidrógeno) | Aire |
 | 41 | Luz de calor sobre el suelo, aditiva | Suelo |
 
-Ocupados hoy: 0–43 y 45–51; el 44 queda reservado para la ruina de `docs/city-wipe-vfx.md`. Esta ficha usa 34–41, `docs/city-wipe-vfx.md` 42–44 y `docs/sam-vfx.md` 45–51. El siguiente libre queda en 52.
+Ocupados hoy: 0–51. Esta ficha usa 34–41, `docs/city-wipe-vfx.md` 42–44 y `docs/sam-vfx.md` 45–51. El siguiente libre queda en 52.
 
 ## Capas y tiempos
 
@@ -128,7 +128,7 @@ Ninguna letra sobre la explosión mientras se desarrolla:
 - **Construido.** La ovación de racha nuclear ("NUCLEAR STRIKE!", etc.) se retiene 2.4 s en la Atómica y 3.2 s en la Hidrógeno, y sale **encima del hongo**, no en el epicentro. El dueño es `blasts::nuke_callout_anchor`: pone el ancla en la cima del sombrero a esa hora (`nuke::cap_top`). La ojiva MIRV no tiene hongo propio y sigue sobre el humo de `shade_nuke_air` (`y − 1.7·inner`).
 - Una ovación que aún no se mostró se reprograma con cada detonación nueva de la misma racha (`stage_cascade_callout`): toma el tiempo y el sitio de la última, así una salva MIRV produce una sola ovación al final.
 - La notificación de HUD `hud.nuke_struck` ("{attacker} → {victim}") no cambia: va en la banda de avisos, fuera del mapa.
-- Los textos de eliminación y botín de las ciudades destruidas siguen la misma regla de espera (`docs/city-wipe-vfx.md`).
+- **Construido.** Las placas de eliminación y botín por nuke esperan lo mismo que la ovación (`BlastScene::nuke_text_hold`, `docs/city-wipe-vfx.md` § Texto).
 
 ## Sonido
 

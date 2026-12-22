@@ -786,6 +786,11 @@ impl SowApp {
             &nuclear_detonations,
             now_instant,
         );
+        // Nuked players' plates wait for their city to fall and the cloud to settle, whatever
+        // order this tick's events came in (docs/city-wipe-vfx.md § Texto).
+        if let Some(hold) = self.ui.blast_scene.nuke_text_hold(now_instant) {
+            self.ui.hold_nuke_deaths(now_instant, hold);
+        }
         stage_activity_streak(
             &mut self.ui,
             StreakCategory::BuildingUpgrade,

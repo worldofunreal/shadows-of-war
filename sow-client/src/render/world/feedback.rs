@@ -1050,7 +1050,8 @@ fn render_death_nameplate(
     avatars: &AvatarSlots,
     now: Instant,
 ) {
-    if !layout.has_badge_room() {
+    // Held while a city falls under the nuke (`hold_nuke_deaths`).
+    if !layout.has_badge_room() || animation.start_time > now {
         return;
     }
     let sf = layout.sf;

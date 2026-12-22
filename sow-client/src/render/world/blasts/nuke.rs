@@ -7,9 +7,9 @@ use super::{BlastInstanceGpu, BlastPackParams, Instant, NukeBomb, SAM_AIRBURST_M
 use crate::ui::settings::GraphicsQuality;
 use sow_render::{
     BLAST_KIND_ATTACK_EMBER, BLAST_KIND_ATTACK_FLAME, BLAST_KIND_ATTACK_SMOKE,
-    BLAST_KIND_CITY_CHUNK, BLAST_KIND_CITY_DUST, BLAST_KIND_NUKE_ASH, BLAST_KIND_NUKE_CAP,
-    BLAST_KIND_NUKE_COLLAR, BLAST_KIND_NUKE_COLUMN, BLAST_KIND_NUKE_DEBRIS, BLAST_KIND_NUKE_DUST,
-    BLAST_KIND_NUKE_FIREBALL, BLAST_KIND_NUKE_HEAT, BLAST_KIND_SAM_BACKBLAST,
+    BLAST_KIND_CITY_CHUNK, BLAST_KIND_CITY_DUST, BLAST_KIND_CITY_RUIN, BLAST_KIND_NUKE_ASH,
+    BLAST_KIND_NUKE_CAP, BLAST_KIND_NUKE_COLLAR, BLAST_KIND_NUKE_COLUMN, BLAST_KIND_NUKE_DEBRIS,
+    BLAST_KIND_NUKE_DUST, BLAST_KIND_NUKE_FIREBALL, BLAST_KIND_NUKE_HEAT, BLAST_KIND_SAM_BACKBLAST,
     BLAST_KIND_SAM_DEBRIS, BLAST_KIND_SAM_FIREBALL, BLAST_KIND_SAM_NOZZLE, BLAST_KIND_SAM_SMOKE,
     BLAST_KIND_SAM_SPARK, BLAST_KIND_SAM_VAPOR,
 };
@@ -368,12 +368,21 @@ const FIRE_SCALE: f32 = 0.6;
 const SMOKE_SCALE: f32 = 0.45;
 /// Heat that turns the attack ember (19) into a cold cyan spark: Future ruins don't burn.
 const COLD_SPARK_HEAT: f32 = 9.0;
+/// The rubble patch left on the ground (kind 44), in its own small pool so the long-lived
+/// ruins never evict the falling particles. It lands as the dust settles, lasts `RUIN_LIFE`
+/// and spills a little past the footprint.
+const RUBBLE_POOL: [usize; 3] = [16, 32, 64];
+const RUIN_DELAY: f32 = 0.4;
+const RUIN_LIFE: [f32; 2] = [6.0, 2.0];
+const RUIN_SPILL: f32 = 1.35;
 
 /// A building the wave (or a demolition) just brought down.
 pub(in crate::render::world) struct Collapse {
     pub world: [f32; 2],
     /// Demolition radius in tiles (`building_demolition_tier_and_radius`).
     pub radius: f32,
+    /// Half the drawn footprint in tiles: where fire foci sit and how big the ruin is.
+    pub footprint: f32,
     /// 0 Ancient … 7 Future, from the building's level.
     pub era: u8,
     /// 0 small, 1 mid, 2 City or Silo.
@@ -423,6 +432,7 @@ pub(super) struct NukeFx {
     ruin: VecDeque<Particle>,
     /// When each recent building caught fire (`FIRE_BUILDINGS`).
     fires: VecDeque<Instant>,
+    rubble: VecDeque<Particle>,
     blast: VecDeque<Particle>,
     sam: VecDeque<Particle>,
     recent_mirv: VecDeque<Instant>,
@@ -456,6 +466,7 @@ impl NukeFx {
         !self.sam.is_empty()
             || !self.blast.is_empty()
             || !self.ruin.is_empty()
+            || !self.rubble.is_empty()
             || !self.kicks.is_empty()
             || !self.salvos.is_empty()
     }
@@ -571,10 +582,32 @@ impl NukeFx {
                 self.push_ruin(particle, q);
             }
         }
-        // Fire foci and smoke on the ruin: nuke falls only, and only the first to fall.
+        // The ruin, fire foci and smoke: nuke falls only (a demolished building still stands).
         if fall.blast_dir.is_none() {
             return;
         }
+        let footprint = fall.footprint.max(0.5);
+        let rubble = Particle {
+            kind: BLAST_KIND_CITY_RUIN,
+            world: fall.world,
+            height: None,
+            radius: footprint * RUIN_SPILL,
+            min_px: 0.0,
+            owner: fall.owner,
+            tile: fall.tile,
+            born: now,
+            delay: RUIN_DELAY,
+            life: RUIN_LIFE[0] + RUIN_LIFE[1] * self.rand(),
+            angle: dir,
+            speed: 0.0,
+            code,
+            seed: self.rand(),
+        };
+        if self.rubble.len() >= RUBBLE_POOL[q] {
+            self.rubble.pop_front();
+        }
+        self.rubble.push_back(rubble);
+        // Only the first buildings of a wave burn.
         self.fires.retain(|&t| secs(now, t) < FIRE_WINDOW_SECS);
         if self.fires.len() >= FIRE_BUILDINGS[q] {
             return;
@@ -587,7 +620,7 @@ impl NukeFx {
         for _ in 0..count(FOCI[q]) {
             let (a, b) = (
                 self.rand() * std::f32::consts::TAU,
-                self.rand().sqrt() * 0.4 * radius,
+                self.rand().sqrt() * 0.8 * footprint,
             );
             let spot = [fall.world[0] + a.cos() * b, fall.world[1] + a.sin() * b];
             spots.push(spot);
@@ -653,6 +686,52 @@ impl NukeFx {
                 seed: self.rand(),
             };
             self.push_ruin(particle, q);
+        }
+    }
+
+    /// Rubble patches on the ground, after the craters so they lie on the scorch. Shown with
+    /// reduced motion too: they don't move.
+    pub(super) fn pack_ruins(
+        &mut self,
+        params: &BlastPackParams<'_>,
+        push: &mut impl FnMut(bool, BlastInstanceGpu),
+    ) {
+        let now = params.now;
+        self.rubble.retain(|p| secs(now, p.born) < p.delay + p.life);
+        for p in &self.rubble {
+            let age = secs(now, p.born) - p.delay;
+            if age < 0.0
+                || (params.fog_of_war
+                    && p.owner != 0
+                    && p.owner != params.my_player_id
+                    && !params.fog_visible.contains(p.tile))
+            {
+                continue;
+            }
+            let [sx, sy] = params.world_to_screen(p.world);
+            let reach = p.radius * params.camera_zoom.max(0.01);
+            if sx + reach < 0.0
+                || sx - reach > params.screen_w
+                || sy + reach < 0.0
+                || sy - reach > params.screen_h
+            {
+                continue;
+            }
+            push(
+                false,
+                BlastInstanceGpu {
+                    world_pos: p.world,
+                    bound_radius: p.radius,
+                    inner_radius: p.angle,
+                    outer_radius: p.code,
+                    age_secs: age,
+                    expand_dur: p.life,
+                    lifetime_secs: 0.0,
+                    kind: BLAST_KIND_CITY_RUIN,
+                    seed: p.seed,
+                    lift: 0.0,
+                },
+            );
         }
     }
 

@@ -17,6 +17,9 @@ use std::collections::{HashSet, VecDeque};
 use web_time::{Duration, Instant};
 
 const GROUND_SCORCH_LIFETIME_SECS: f32 = 5.5;
+/// How long a nuke's flash bleaches the buildings it is about to bring down
+/// (docs/city-wipe-vfx.md § Quemadura).
+const FLASH_BURN_SECS: f32 = 0.15;
 const NUKE_AIR_LIFETIME_SECS: f32 = 2.35;
 const SAM_AIRBURST_LIFETIME_SECS: f32 = 0.9;
 /// Full-size airburst radius never drops below this many screen pixels, so a zoomed-out
@@ -143,6 +146,13 @@ fn building_demolition_tier_and_radius(kind: BuildingKind, level: u8) -> (f32, f
             (0.0, (4.6 + lvl * 0.50).min(6.8))
         }
     }
+}
+
+/// Half the drawn footprint of a building in tiles, grown with its level like its sprite.
+fn ruin_footprint(kind: BuildingKind, level: u8) -> f32 {
+    let (w, h) = kind.footprint_dimensions();
+    let grow = [1.0, 1.15, 1.3, 1.5][usize::from(level.clamp(1, 4) - 1)];
+    0.5 * w.max(h) as f32 * 0.9 * grow
 }
 
 #[inline]
@@ -403,6 +413,9 @@ pub struct DyingBuildingRender<'a> {
     pub blast_dir: [f32; 2],
     pub seed: f32,
     pub phase: DyingBuildingPhase,
+    /// 1 → 0 over `FLASH_BURN_SECS` after the detonation: the flash bleaches the sprite white.
+    /// Always 0 for a demolition without a nuke.
+    pub burn: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -450,6 +463,9 @@ pub struct BlastScene {
     dying_ships: VecDeque<DyingShip>,
     pending_nuked_fleets: Vec<u64>,
     recent_detonations: Vec<RecentNukeDetonation>,
+    /// Death plates of nuked players wait until this: the latest mushroom cap has stopped
+    /// climbing, which is after its buildings finished falling (docs/city-wipe-vfx.md § Texto).
+    nuke_text_hold: Option<Instant>,
     shake: CameraShakeState,
     next_seed: u32,
 }
@@ -466,6 +482,7 @@ impl BlastScene {
         self.nuke = Default::default();
         self.ground_blasts.clear();
         self.air_blasts.clear();
+        self.nuke_text_hold = None;
         self.dying_buildings.clear();
         self.dying_ships.clear();
         self.pending_nuked_fleets.clear();
@@ -538,6 +555,9 @@ impl BlastScene {
         let inner_f = inner_radius.max(1) as f32;
         let outer_f = outer_radius.max(inner_radius.saturating_add(4)) as f32;
         let seed = self.alloc_seed();
+        let (_, settle) = nuke_callout_anchor([world_x, world_y], inner_radius, outer_radius);
+        let settle = now + Duration::from_secs_f32(settle);
+        self.nuke_text_hold = Some(self.nuke_text_hold.map_or(settle, |hold| hold.max(settle)));
         self.nuke.detonate(
             NukeBomb::from_radii(inner_radius, outer_radius),
             [world_x, world_y],
@@ -709,6 +729,7 @@ impl BlastScene {
             nuke::Collapse {
                 world: [world_x, world_y],
                 radius: outer_radius,
+                footprint: ruin_footprint(building.kind, level),
                 era: level.clamp(1, 8) - 1,
                 tier,
                 blast_dir: None,
@@ -941,9 +962,20 @@ impl BlastScene {
                     blast_dir: db.blast_dir,
                     seed: db.seed,
                     phase,
+                    burn: if db.trigger_at > db.spawn_time {
+                        let t = now.saturating_duration_since(db.spawn_time).as_secs_f32();
+                        (1.0 - t / FLASH_BURN_SECS).max(0.0)
+                    } else {
+                        0.0
+                    },
                 }
             })
         })
+    }
+
+    /// When a nuke's death plates may show, if a mushroom is still rising.
+    pub fn nuke_text_hold(&self, now: Instant) -> Option<Instant> {
+        self.nuke_text_hold.filter(|&hold| hold > now)
     }
 
     /// Render-only camera shake offset in physical pixels (never mutates persistent camera state).
@@ -1017,6 +1049,7 @@ impl BlastScene {
         });
 
         if self.ground_blasts.is_empty() && self.air_blasts.is_empty() {
+            self.nuke.pack_ruins(params, &mut push);
             return;
         }
 
@@ -1082,6 +1115,8 @@ impl BlastScene {
                 push(false, inst);
             }
         }
+        // Rubble lies on the scorch.
+        self.nuke.pack_ruins(params, &mut push);
 
         // 2. Air pass: separate primary nuke blasts from secondary building/SAM pops and entity
         //    deaths so building pops never starve or overwrite NukeAir fireballs, and draw
@@ -1242,6 +1277,7 @@ impl BlastScene {
                 nuke::Collapse {
                     world: [world_x, world_y],
                     radius: outer_radius,
+                    footprint: ruin_footprint(kind, level),
                     era: level.clamp(1, 8) - 1,
                     tier,
                     blast_dir: Some(blast_dir),

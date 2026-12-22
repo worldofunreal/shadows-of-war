@@ -347,6 +347,9 @@ impl SowApp {
             let mut local_demolished_count: u32 = 0;
             let mut demolished_wx_sum: f32 = 0.0;
             let mut demolished_wy_sum: f32 = 0.0;
+            // Highest level among them (its Era picks the material) and whether a City fell.
+            let mut demolished_level: u8 = 1;
+            let mut demolished_city = false;
             let map_w = self.sim.map_w.max(1);
             let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
             let allow_demolition_vfx = vfx_blasts
@@ -409,6 +412,7 @@ impl SowApp {
                     && b_new.active_level() < b_old.active_level()
                 {
                     local_demolished_count += 1;
+                    demolished_level = demolished_level.max(b_old.active_level());
                     demolished_wx_sum += (b_new.tile_idx % map_w) as f32 + 0.5;
                     demolished_wy_sum += (b_new.tile_idx / map_w) as f32 + 0.5;
                 }
@@ -452,6 +456,8 @@ impl SowApp {
                 for building in &vanished {
                     if building.owner_id == my_id {
                         local_demolished_count += 1;
+                        demolished_level = demolished_level.max(building.active_level());
+                        demolished_city |= building.kind == sow_core::game::BuildingKind::City;
                         demolished_wx_sum += (building.tile_idx % map_w) as f32 + 0.5;
                         demolished_wy_sum += (building.tile_idx / map_w) as f32 + 0.5;
                     }
@@ -464,6 +470,8 @@ impl SowApp {
                 self.sfx.play_building_demolished(
                     now,
                     local_demolished_count,
+                    demolished_level.clamp(1, 8) - 1,
+                    demolished_city,
                     self.spatial_sound_params(avg_wx, avg_wy),
                 );
             }

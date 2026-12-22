@@ -86,7 +86,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         // Particles carry speed in `lifetime_secs`, not opacity.
         if (inst.kind > 16.5 && inst.kind < 20.5) || (inst.kind > 22.5 && inst.kind < 25.5)
             || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5
-            || (inst.kind > 33.5 && inst.kind < 43.5) || (inst.kind > 44.5 && inst.kind < 51.5) {
+            || (inst.kind > 33.5 && inst.kind < 44.5) || (inst.kind > 44.5 && inst.kind < 51.5) {
             opacity = 1.0;
         }
     } else if inst.kind > 11.5 {
@@ -121,7 +121,8 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
     }
     // Upright in screen space, except the ground glow under the fire head.
     let stretch = select(globals.board_y_scale, 1.0,
-        inst.kind > 13.5 && (inst.kind < 20.5 || inst.kind > 21.5) && abs(inst.kind - 33.0) > 0.5);
+        inst.kind > 13.5 && (inst.kind < 20.5 || inst.kind > 21.5) && abs(inst.kind - 33.0) > 0.5
+            && abs(inst.kind - 44.0) > 0.5);
     let world = inst.world_pos + offset * inst.bound_radius * vec2<f32>(1.0, stretch);
 
     var out: VertexOutput;
@@ -2237,6 +2238,10 @@ fn city_dust(e: i32) -> vec3<f32> {
 }
 
 fn city_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind > 43.5 {
+        // Ruin: flat on the ground, the quad is the patch.
+        return local;
+    }
     let age = max(inst.age_secs, 0.0);
     let life = max(inst.expand_dur, 0.001);
     let u = clamp(age / life, 0.0, 1.0);
@@ -2264,6 +2269,35 @@ fn city_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
     return start + d * inst.lifetime_secs * age - vec2<f32>(0.0, 0.08 * u) + local * r * vec2<f32>(1.3, 0.7);
 }
 
+// The ruin on the ground (44): a scorched patch with mounds of the Era's material heaped on
+// the side the wave pushed them (`dir`), embers that die out in 2 s (none on Low; cyan in
+// Future), then it fades with the crater.
+fn city_ruin(p: vec2<f32>, age: f32, u: f32, seed: f32, e: i32, dir_angle: f32) -> BlastColor {
+    let d = attack_dir(dir_angle);
+    let q = p - d * 0.18;
+    let n = fbm3(q * 3.2 + vec2<f32>(seed * 37.0, seed * 11.0));
+    let edge = length(q * vec2<f32>(1.0, 1.15)) + (n - 0.5) * 0.45;
+    let stain = 1.0 - smoothstep(0.62, 0.95, edge);
+    // Mounds: noise lumps, heaped downwind, lit from the top left.
+    let lump = vnoise2(q * 7.0 + vec2<f32>(seed * 19.0, 3.0));
+    let heap = smoothstep(0.42, 0.62, lump + 0.25 * dot(p, d)) * (1.0 - smoothstep(0.45, 0.85, edge));
+    let lit = clamp(0.6 - dot(p, vec2<f32>(0.5, 0.6)) * 0.6 + (lump - 0.5), 0.3, 1.2);
+    let soot = vec3<f32>(0.07, 0.06, 0.055);
+    var rgb = mix(soot, city_material(e, lump > 0.55) * 0.55 * lit, heap);
+    var add = 0.0;
+    var a = max(stain * 0.72, heap * 0.95);
+    if globals.detail > 0.5 {
+        let glow = smoothstep(0.72, 0.86, fbm3(q * 6.0 + vec2<f32>(seed * 7.0, age * 0.3)))
+            * (1.0 - smoothstep(0.3, 2.0, age)) * (1.0 - smoothstep(0.4, 0.8, edge));
+        let hot = select(fire_ramp(0.45 + 0.4 * glow), vec3<f32>(0.2, 0.75, 1.0), e == 7);
+        rgb = mix(rgb, hot, glow);
+        add = glow * 0.9;
+        a = max(a, glow);
+    }
+    let fade = smoothstep(0.0, 0.25, age) * (1.0 - smoothstep(0.7, 1.0, u));
+    return BlastColor(rgb, a * fade, add);
+}
+
 fn shade_city(in: VertexOutput) -> BlastColor {
     let kind = in.params.z;
     let p = in.local_pos;
@@ -2273,6 +2307,9 @@ fn shade_city(in: VertexOutput) -> BlastColor {
     let e = def_era(in.radii_age.z);
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
     let fade = smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.85, 1.0, u));
+    if kind > 43.5 {
+        return city_ruin(p, age, u, seed, e, in.radii_age.y);
+    }
     if kind > 42.5 {
         var dust = forage_dust(p, age, u, seed);
         let lum = dot(dust.rgb, vec3<f32>(0.33, 0.34, 0.33));

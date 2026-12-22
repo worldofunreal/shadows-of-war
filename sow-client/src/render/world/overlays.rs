@@ -1238,6 +1238,8 @@ fn render_buildings(
             let base_center = [center[0] * sf, center[1] * sf];
             let extent_px = base_size[0].max(base_size[1]).max(12.0 * sf);
             let phase_ang = dying.seed * std::f32::consts::TAU;
+            // The nuke's flash bleaches it white for an instant. Reduced motion: no flash.
+            let burn = if reduced_motion { 0.0 } else { dying.burn };
 
             match dying.phase {
                 crate::render::world::blasts::DyingBuildingPhase::PreWave(pre_t) => {
@@ -1264,7 +1266,7 @@ fn render_buildings(
                         )
                     };
                     let pre_center = [base_center[0] + jitter[0], base_center[1] + jitter[1]];
-                    text.push_building_sprite(pre_center, base_size, uv_rect, tint);
+                    text.push_building_sprite_burn(pre_center, base_size, uv_rect, tint, burn);
                     if building.kind == BuildingKind::MissileSilo
                         || (building.kind == BuildingKind::MilitaryCamp
                             && building.level >= BuildingKind::STRATEGIC_LEVEL)
@@ -1311,11 +1313,12 @@ fn render_buildings(
                             base_center[0] + dir[0] * kick,
                             base_center[1] + dir[1] * kick + lift,
                         ];
-                        text.push_building_sprite(
+                        text.push_building_sprite_burn(
                             pos,
                             [base_size[0] * sx, base_size[1] * sy],
                             uv_rect,
                             [1.45, 1.24 - 0.22 * u, 0.92 - 0.45 * u, 1.0],
+                            burn,
                         );
                     } else {
                         let p = ((ct - 0.18) / 0.82).clamp(0.0, 1.0);

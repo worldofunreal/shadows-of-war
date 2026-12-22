@@ -53,9 +53,10 @@ pub const BLAST_KIND_NUKE_ASH: f32 = 39.0;
 pub const BLAST_KIND_NUKE_COLLAR: f32 = 40.0;
 pub const BLAST_KIND_NUKE_HEAT: f32 = 41.0;
 
-// Falling buildings (docs/city-wipe-vfx.md). 44 is reserved for the ruin on the ground.
+// Falling buildings (docs/city-wipe-vfx.md): chunks and dust in the air, the ruin on the ground.
 pub const BLAST_KIND_CITY_CHUNK: f32 = 42.0;
 pub const BLAST_KIND_CITY_DUST: f32 = 43.0;
+pub const BLAST_KIND_CITY_RUIN: f32 = 44.0;
 
 // SAM launch and intercept particles (docs/sam-vfx.md).
 pub const BLAST_KIND_SAM_NOZZLE: f32 = 45.0;

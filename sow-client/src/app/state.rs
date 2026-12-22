@@ -2073,6 +2073,19 @@ impl UiState {
         self.push_world_feedback(WorldFeedback::Death(death), now) && new_receipt
     }
 
+    /// Delay this tick's radiation death plates (nuke eliminations) until `hold`.
+    pub(crate) fn hold_nuke_deaths(&mut self, now: Instant, hold: Instant) {
+        for notice in &mut self.world_feedback {
+            if let WorldFeedback::Death(death) = notice
+                && death.icon == NameplateStatusSprite::Radiation
+                && death.start_time >= now
+                && death.start_time < hold
+            {
+                death.start_time = hold;
+            }
+        }
+    }
+
     pub(crate) fn push_attack_stalled(&mut self, world: [f32; 2], now: Instant) -> bool {
         if self.world_feedback.iter().any(|notice| {
             matches!(notice,

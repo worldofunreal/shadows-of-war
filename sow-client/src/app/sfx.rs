@@ -822,10 +822,14 @@ impl SfxDirector {
     }
 
     /// Emits a single batched demolition cue scaled cleanly from 1 building to 100+ nuke collapses.
+    /// Subtype: size tier (bits 0–1), material of the Era `era` (bits 2–3: wood, stone, metal,
+    /// glass) and a heavy collapse when a City fell (bit 4) (docs/city-wipe-vfx.md § Sonido).
     pub(crate) fn play_building_demolished(
         &mut self,
         now: Instant,
         count: u32,
+        era: u8,
+        city: bool,
         spatial: SpatialSoundParams,
     ) {
         if !self.playing_allowed() || count == 0 {
@@ -850,6 +854,8 @@ impl SfxDirector {
         } else {
             (0u8, 0.74)
         };
+        let material = [0u8, 1, 1, 1, 2, 2, 3, 2][usize::from(era.min(7))];
+        let subtype = subtype | material << 2 | u8::from(city) << 4;
         self.push_spatial(
             AudioCue::BuildingDemolished,
             subtype,

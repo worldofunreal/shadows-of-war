@@ -1471,6 +1471,32 @@ impl TextRenderer {
         });
     }
 
+    /// A building sprite blended toward a white silhouette by `burn` (0–1): a nuke's flash
+    /// (docs/city-wipe-vfx.md § Quemadura).
+    pub fn push_building_sprite_burn(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        uv_rect: [f32; 4],
+        tint: [f32; 4],
+        burn: f32,
+    ) {
+        let size = [size[0].max(0.0), size[1].max(0.0)];
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
+            size,
+            uv_rect,
+            content_rect: [0.0, 0.0, 1.0, 1.0],
+            color: tint,
+            outline_color: [0.0; 4],
+            face_dilate: burn.clamp(0.0, 1.0),
+            outline_thickness: 0.0,
+            underlay_offset_y: 0.0,
+            underlay_softness: 0.0,
+            kind: KIND_BUILDING_SPRITE,
+        });
+    }
+
     /// Push a procedural SDF building LOD marker (OpenFront-style geometric shape with optional
     /// silhouette glyph, density stack halo, highlight band, and smooth sprite cross-fade).
     pub fn push_building_marker(&mut self, marker: BuildingMarkerInstance) {

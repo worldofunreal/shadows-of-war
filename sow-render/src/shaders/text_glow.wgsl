@@ -212,7 +212,9 @@ fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
     let opacity = in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x;
     let tint = in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb;
     let tex = textureSampleLevel(building_atlas, building_sampler, clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw), 0.0);
-    return vec4<f32>(tex.rgb * tint, tex.a * opacity);
+    // `face_dilate` = nuke flash burn: the sprite turns into a white silhouette.
+    let rgb = mix(tex.rgb * tint, vec3<f32>(1.0, 0.98, 0.94), clamp(in.face_dilate, 0.0, 1.0));
+    return vec4<f32>(rgb, tex.a * opacity);
 }
 
 fn building_alpha_at(local: vec2<f32>, uv_rect: vec4<f32>) -> f32 {
