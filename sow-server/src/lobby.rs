@@ -10,8 +10,13 @@ use tokio::sync::mpsc;
 pub const LOBBY_COUNTDOWN_SECS: f32 = 15.0;
 const CUSTOM_START_COUNTDOWN_SECS: f32 = 3.0;
 pub const TICK_SECS: f32 = 0.1;
-const ROTATING_LOBBY_COUNT: usize = 18;
-const ROTATING_MAP_THEMES: [&str; 16] = [
+// The open rotating rooms wander between these bounds, so the list never holds a steady number.
+const ROTATING_LOBBY_MIN: usize = 8;
+const ROTATING_LOBBY_MAX: usize = 18;
+// 0 = not rolled yet. Re-rolled at random moments (~1 per minute, no rhythm).
+static ROTATING_LOBBY_TARGET: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+const ROTATING_MAP_THEMES: [&str; 12] = [
     "world",
     "pangaea",
     "northamerica",
@@ -19,11 +24,7 @@ const ROTATING_MAP_THEMES: [&str; 16] = [
     "africa",
     "europe",
     "asia",
-    "eastasia",
-    "southeastasia",
-    "indiansubcontinent",
     "middleeast",
-    "mena",
     "pacific_northwest",
     "bajacalifornia",
     "iberia",
@@ -35,10 +36,13 @@ const ROTATING_DUEL_MAPS: [&str; 4] = [
     "peten_bahlam_jol",
     "baja",
 ];
-const ROTATING_PRESET_COUNT: usize = ROTATING_MAP_THEMES.len() * 8;
-// Visit the 128 presets in a full-cycle permutation so the initial 18 rooms
+// Six scenarios per map theme, then the duels (4 maps x 4 styles).
+const ROTATING_SCENARIOS: usize = 6;
+const ROTATING_PRESET_COUNT: usize =
+    ROTATING_MAP_THEMES.len() * ROTATING_SCENARIOS + ROTATING_DUEL_MAPS.len() * 4;
+// Visit the presets in a full-cycle permutation so the initial 18 rooms
 // spread across maps and scenario types instead of clustering on two maps.
-const ROTATING_PRESET_STRIDE: usize = 73;
+const ROTATING_PRESET_STRIDE: usize = 73; // prime, so coprime with the preset count
 static ROTATING_PRESET_CURSOR: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
@@ -182,8 +186,9 @@ fn rotating_preset(index: usize) -> Option<RotatingPreset> {
     if index >= ROTATING_PRESET_COUNT {
         return None;
     }
-    let theme_index = index / 8;
-    let scenario_index = index % 8;
+    let themed = ROTATING_MAP_THEMES.len() * ROTATING_SCENARIOS;
+    let theme_index = index / ROTATING_SCENARIOS;
+    let scenario_index = index % ROTATING_SCENARIOS;
     let (
         map_key,
         title,
@@ -196,7 +201,7 @@ fn rotating_preset(index: usize) -> Option<RotatingPreset> {
         fill_internal_bots,
         min_real_players,
         random_spawn,
-    ) = if scenario_index < 7 {
+    ) = if index < themed {
         let map_key = ROTATING_MAP_THEMES[theme_index];
         let map = crate::map_catalog::lookup(map_key)?;
         let tribes = map.num_land_tiles.div_ceil(1_500).max(24);
@@ -261,25 +266,13 @@ fn rotating_preset(index: usize) -> Option<RotatingPreset> {
                 1,
                 true,
             ),
-            5 => (
+            _ => (
                 "Tribal Defense",
                 "Coop",
                 12,
                 tribes,
                 12,
                 sow_core::game_config::BotDifficulty::Vanilla,
-                2,
-                true,
-                1,
-                true,
-            ),
-            _ => (
-                "No Way Out — Impossible Co-op",
-                "Coop",
-                4,
-                GameConfig::max_tribe_bots(),
-                GameConfig::max_nation_bots(),
-                sow_core::game_config::BotDifficulty::Terminator,
                 2,
                 true,
                 1,
@@ -300,10 +293,10 @@ fn rotating_preset(index: usize) -> Option<RotatingPreset> {
             scenario.9,
         )
     } else {
-        let duel_map_index = theme_index % ROTATING_DUEL_MAPS.len();
-        let map_key = ROTATING_DUEL_MAPS[duel_map_index];
+        let duel = index - themed;
+        let map_key = ROTATING_DUEL_MAPS[duel % ROTATING_DUEL_MAPS.len()];
         let map = crate::map_catalog::lookup(map_key)?;
-        let style = theme_index / ROTATING_DUEL_MAPS.len();
+        let style = duel / ROTATING_DUEL_MAPS.len();
         let (title, game_mode, random_spawn) = match style {
             0 => ("Twin Crowns", "FFA", true),
             1 => ("Last Province", "FFA", false),
@@ -667,16 +660,41 @@ fn spawn_waiting_lobby(
 }
 
 fn ensure_rotating_lobby_depth(games: &mut Vec<ServerLobby>, next_id: &mut u64) {
-    let mut open = games
-        .iter()
-        .filter(|lobby| lobby.rotation_preset_index.is_some() && lobby.joinable())
-        .count();
-    if open >= ROTATING_LOBBY_COUNT {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let mut target = ROTATING_LOBBY_TARGET.load(Ordering::Relaxed);
+    if target == 0 || rng.gen_bool(1.0 / 600.0) {
+        target = rng.gen_range(ROTATING_LOBBY_MIN..=ROTATING_LOBBY_MAX);
+        ROTATING_LOBBY_TARGET.store(target, Ordering::Relaxed);
+    }
+    let is_open = |lobby: &ServerLobby| lobby.rotation_preset_index.is_some() && lobby.joinable();
+    let mut open = games.iter().filter(|lobby| is_open(lobby)).count();
+    // Above the target a room with no human in it quietly closes, one now and then.
+    if open > target.max(ROTATING_LOBBY_MIN) && rng.gen_bool(1.0 / 40.0) {
+        let empty: Vec<usize> = (0..games.len())
+            .filter(|&i| {
+                is_open(&games[i]) && games[i].players.iter().all(|player| player.is_internal_bot)
+            })
+            .collect();
+        if !empty.is_empty() {
+            games.remove(empty[rng.gen_range(0..empty.len())]);
+            open -= 1;
+        }
+    }
+    if open >= target {
         return;
     }
+    // Under the floor it refills at once; above it rooms open one at a time, at random moments.
+    let wanted = if open < ROTATING_LOBBY_MIN {
+        ROTATING_LOBBY_MIN
+    } else if rng.gen_bool(1.0 / 20.0) {
+        open + 1
+    } else {
+        return;
+    };
 
     let mut attempts = 0;
-    while open < ROTATING_LOBBY_COUNT && attempts < ROTATING_PRESET_COUNT {
+    while open < wanted && attempts < ROTATING_PRESET_COUNT {
         let sequence = ROTATING_PRESET_CURSOR.fetch_add(1, Ordering::SeqCst);
         let index = (sequence % ROTATING_PRESET_COUNT * ROTATING_PRESET_STRIDE)
             % ROTATING_PRESET_COUNT;
