@@ -115,10 +115,10 @@
         "buildings": {
           "City": 1,
           "Tower": 1,
-          "Farm": 1,
-          "Factory": 1,
-          "TradingPost": 1,
-          "Port": 1,
+          "Farm": 8,
+          "Factory": 8,
+          "TradingPost": 8,
+          "Port": 8,
           "MilitaryCamp": 1
         },
         "actions": [

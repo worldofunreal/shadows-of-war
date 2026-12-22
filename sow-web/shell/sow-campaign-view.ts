@@ -2362,14 +2362,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const placementControl = Boolean(
             anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
         );
-        const showFocus = Boolean(guideVisible && anchor.width && !context.deferFocus);
+        const showFocus = Boolean(guideVisible && anchor?.width && !context.deferFocus);
         const focusDim = Boolean(
             step.dim_outside !== false &&
-                anchor.dimOutside !== false &&
-                Boolean(anchor.dimOutside || stepDimsOutside(step)),
+                anchor?.dimOutside !== false &&
+                Boolean(anchor?.dimOutside || stepDimsOutside(step)),
         );
-        const focusRadius = anchor.round ? undefined : 8;
-        const focusRound = anchor.round === true;
+        const focusRadius = anchor?.round ? undefined : 8;
+        const focusRound = anchor?.round === true;
         if (showFocus) {
             focusCompletedStepId = "";
             const spotlightX = Number.isFinite(anchor.spotlightX) ? anchor.spotlightX : anchor.x;
