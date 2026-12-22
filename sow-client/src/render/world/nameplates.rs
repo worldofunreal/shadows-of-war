@@ -3263,6 +3263,41 @@ pub(crate) fn prepare_death_avatar(
     center: [f32; 2],
     radius: f32,
 ) -> AvatarPlan {
+    prepare_feedback_avatar(
+        text,
+        avatars,
+        identity,
+        center,
+        radius,
+        death_avatar_expression(identity),
+    )
+}
+
+pub(crate) fn prepare_calm_avatar(
+    text: &TextRenderer,
+    avatars: &AvatarSlots,
+    identity: &sow_core::player::AvatarIdentity,
+    center: [f32; 2],
+    radius: f32,
+) -> AvatarPlan {
+    prepare_feedback_avatar(
+        text,
+        avatars,
+        identity,
+        center,
+        radius,
+        AvatarExpression::Calm,
+    )
+}
+
+fn prepare_feedback_avatar(
+    text: &TextRenderer,
+    avatars: &AvatarSlots,
+    identity: &sow_core::player::AvatarIdentity,
+    center: [f32; 2],
+    radius: f32,
+    expression: AvatarExpression,
+) -> AvatarPlan {
     let identity_ref = match identity {
         sow_core::player::AvatarIdentity::Portrait { slug, leader } => {
             sow_core::player::AvatarIdentityRef::Portrait {
@@ -3275,12 +3310,7 @@ pub(crate) fn prepare_death_avatar(
             sow_core::player::AvatarIdentityRef::Fallback
         }
     };
-    let content = resolve_avatar_content(
-        text,
-        avatars,
-        identity_ref,
-        death_avatar_expression(identity),
-    );
+    let content = resolve_avatar_content(text, avatars, identity_ref, expression);
     avatar_plan(center, radius, content)
 }
 

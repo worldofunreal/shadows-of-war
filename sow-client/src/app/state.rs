@@ -656,6 +656,15 @@ pub(crate) struct TradeGoldPopup {
     pub prepared_amount: Option<(u32, PreparedText)>,
 }
 
+pub(crate) struct TroopReturnPopup {
+    pub amount: f64,
+    pub penalized: bool,
+    pub avatar: sow_core::player::AvatarIdentity,
+    pub world: [f32; 2],
+    pub start_time: Instant,
+    pub prepared_amount: Option<(u32, PreparedText)>,
+}
+
 #[derive(Clone, Debug)]
 pub struct TransportTargetMarker {
     pub tile_idx: u32,
@@ -1205,6 +1214,7 @@ pub(crate) enum WorldFeedback {
     Death(DeathNameplateAnimation),
     Callout(CascadeCallout),
     Trade(TradeGoldPopup),
+    TroopReturn(TroopReturnPopup),
     Impact(WorldImpact),
 }
 
@@ -1215,6 +1225,7 @@ impl WorldFeedback {
             Self::Callout(c) if c.kind.is_streak() => 8,
             Self::Death(d) if d.reward.is_some() => 7,
             Self::Death(d) if d.involves_local_player => 6,
+            Self::TroopReturn(_) => 6,
             Self::Callout(c) if c.kind == CascadeCalloutKind::AttackStalled => 5,
             Self::Death(_) => 4,
             Self::Callout(c) => match c.kind {
@@ -1235,6 +1246,7 @@ impl WorldFeedback {
                 c.kind.duration(),
             ),
             Self::Trade(t) => (t.start_time, TRADE_POPUP_DURATION),
+            Self::TroopReturn(r) => (r.start_time, TRADE_POPUP_DURATION),
             Self::Impact(i) => (i.start_time, WORLD_IMPACT_DURATION),
         };
         now.saturating_duration_since(start).as_secs_f32() >= duration
@@ -1960,6 +1972,69 @@ impl UiState {
             self.push_world_feedback(
                 WorldFeedback::Trade(TradeGoldPopup {
                     amount: gold,
+                    world,
+                    start_time: now,
+                    prepared_amount: None,
+                }),
+                now,
+            );
+        }
+    }
+
+    pub(crate) fn push_troop_return(
+        &mut self,
+        amount: f64,
+        penalized: bool,
+        avatar: sow_core::player::AvatarIdentity,
+        world: [f32; 2],
+        now: Instant,
+    ) {
+        if !amount.is_finite() || amount < 1.0 {
+            return;
+        }
+        // Coalesce nearby returns sharing the same penalty color so rapid neutral taps sum cleanly.
+        let mut return_count = 0;
+        let mut fresh_nearby = None;
+        let mut nearest = None;
+        let mut nearest_dist = f32::INFINITY;
+        for (index, notice) in self.world_feedback.iter().enumerate() {
+            let WorldFeedback::TroopReturn(popup) = notice else {
+                continue;
+            };
+            if popup.penalized != penalized {
+                continue;
+            }
+            return_count += 1;
+            let dx = popup.world[0] - world[0];
+            let dy = popup.world[1] - world[1];
+            let dist = dx * dx + dy * dy;
+            if dist < nearest_dist {
+                nearest_dist = dist;
+                nearest = Some(index);
+            }
+            if fresh_nearby.is_none()
+                && dist <= TRADE_COALESCE_RADIUS_SQ
+                && now.saturating_duration_since(popup.start_time) < GOLD_COALESCE_WINDOW
+            {
+                fresh_nearby = Some(index);
+            }
+        }
+        let target = fresh_nearby.or(if return_count >= MAX_TRADE_POPUPS {
+            nearest
+        } else {
+            None
+        });
+        if let Some(index) = target
+            && let WorldFeedback::TroopReturn(popup) = &mut self.world_feedback[index]
+        {
+            popup.amount += amount;
+            popup.prepared_amount = None;
+        } else {
+            self.push_world_feedback(
+                WorldFeedback::TroopReturn(TroopReturnPopup {
+                    amount,
+                    penalized,
+                    avatar,
                     world,
                     start_time: now,
                     prepared_amount: None,

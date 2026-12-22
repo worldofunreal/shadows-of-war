@@ -265,22 +265,43 @@ impl SowEngine {
             if fleet.retreating {
                 if owner_here == fleet.owner_id {
                     let deaths = fleet.troops * crate::warp_fleet::FLEET_RETREAT_SHORE_MALUS;
-                    if let Some(p) = self.state.player_mut(fleet.owner_id) {
+                    let result = self.state.player_mut(fleet.owner_id).map(|p| {
                         let loss_multiplier =
                             p.leader.attacker_loss_multiplier(LossWhen::SeaRetreat);
+                        let lost = (deaths * loss_multiplier).max(0.0);
+                        let before = p.troops;
                         let ordinary_return =
                             (p.troops + (fleet.troops - deaths)).min(p.max_troops);
-                        p.credit_troops_capped(
-                            fleet.troops - deaths * loss_multiplier,
-                            p.max_troops,
-                        );
-                        if loss_multiplier < 1.0 && p.troops > ordinary_return {
+                        p.credit_troops_capped(fleet.troops - lost, p.max_troops);
+                        let returned = p.troops - before;
+                        let announce = loss_multiplier < 1.0 && p.troops > ordinary_return;
+                        (returned, lost, loss_multiplier < 1.0, announce)
+                    });
+                    if let Some((returned, lost, mitigated, announce)) = result {
+                        if announce {
                             self.state
                                 .announce_leader_ability(fleet.owner_id, Some((lx, ly)));
                         }
+                        crate::execution::push_troops_returned(
+                            &mut self.state,
+                            fleet.owner_id,
+                            (lx, ly),
+                            returned,
+                            lost,
+                            mitigated,
+                        );
                     }
                 } else {
-                    refund_fleet_troops_to_player(&mut self.state, fleet.owner_id, fleet.troops);
+                    let returned =
+                        refund_fleet_troops_to_player(&mut self.state, fleet.owner_id, fleet.troops);
+                    crate::execution::push_troops_returned(
+                        &mut self.state,
+                        fleet.owner_id,
+                        (lx, ly),
+                        returned,
+                        0.0,
+                        false,
+                    );
                 }
                 to_remove.push(i);
                 continue;

@@ -485,6 +485,29 @@ impl SowApp {
                         );
                     }
                 }
+                sow_core::game::GameEvent::TroopsReturned {
+                    owner_id,
+                    tile_x,
+                    tile_y,
+                    returned,
+                    lost,
+                    mitigated,
+                } => {
+                    if my_id != 0 && owner_id == my_id && returned.is_finite() && returned >= 1.0 {
+                        let penalized = lost > 0.0 && !mitigated;
+                        let avatar = sow_core::player::avatar_identity_for_player_id(
+                            &snap.players,
+                            owner_id,
+                        );
+                        self.ui.push_troop_return(
+                            returned,
+                            penalized,
+                            avatar,
+                            [tile_x as f32 + 0.5, tile_y as f32 + 0.5],
+                            now_instant,
+                        );
+                    }
+                }
                 sow_core::game::GameEvent::AbilityTriggered {
                     owner_id,
                     tile,

@@ -569,6 +569,17 @@ pub enum GameEvent {
         target_tile: u32,
         status: AirdropStatus,
     },
+    TroopsReturned {
+        owner_id: u16,
+        tile_x: u32,
+        tile_y: u32,
+        /// Troops actually credited to `owner_id` (capped by `max_troops`).
+        returned: f64,
+        /// Troops lost to retreat penalty (`0.0` when unpenalized).
+        lost: f64,
+        /// `true` when an era perk or hero ability reduced or waived the penalty.
+        mitigated: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

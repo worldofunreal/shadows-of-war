@@ -1125,9 +1125,29 @@ impl SowEngine {
                         .state
                         .player(attack.owner_id)
                         .is_some_and(|player| player.alive)
-                    && let Some(player) = self.state.player_mut(attack.owner_id)
                 {
-                    player.credit_troops_capped(attack.troops, player.max_troops);
+                    let tile = attack
+                        .to_conquer
+                        .peek()
+                        .map(|t| (t.x, t.y))
+                        .or_else(|| self.state.player(attack.target_owner).and_then(|p| p.home))
+                        .or_else(|| self.state.player(attack.owner_id).and_then(|p| p.home))
+                        .unwrap_or((0, 0));
+                    let returned = self.state.player_mut(attack.owner_id).map(|player| {
+                        let before = player.troops;
+                        player.credit_troops_capped(attack.troops, player.max_troops);
+                        player.troops - before
+                    });
+                    if let Some(returned) = returned {
+                        crate::execution::push_troops_returned(
+                            &mut self.state,
+                            attack.owner_id,
+                            tile,
+                            returned,
+                            0.0,
+                            false,
+                        );
+                    }
                 }
                 attack_removals.push(index);
             }
@@ -1154,9 +1174,23 @@ impl SowEngine {
                         .state
                         .player(fleet.owner_id)
                         .is_some_and(|player| player.alive)
-                    && let Some(player) = self.state.player_mut(fleet.owner_id)
                 {
-                    player.credit_troops_capped(fleet.troops, player.max_troops);
+                    let w = self.state.map.width.max(1);
+                    let tile = (fleet.current_tile % w, fleet.current_tile / w);
+                    if let Some(returned) = self.state.player_mut(fleet.owner_id).map(|player| {
+                        let before = player.troops;
+                        player.credit_troops_capped(fleet.troops, player.max_troops);
+                        player.troops - before
+                    }) {
+                        crate::execution::push_troops_returned(
+                            &mut self.state,
+                            fleet.owner_id,
+                            tile,
+                            returned,
+                            0.0,
+                            false,
+                        );
+                    }
                 }
                 fleet_removals.push(index);
             }
@@ -1753,8 +1787,8 @@ impl SowEngine {
                         execution.owner_id,
                         execution.target_owner,
                     );
-                    let factor = if execution.target_owner == 0 {
-                        1.0
+                    let (factor, mitigated) = if execution.target_owner == 0 {
+                        (1.0, false)
                     } else if let Some((hero, percent)) = armistice {
                         let retreat_penalty_multiplier = self
                             .state
@@ -1766,9 +1800,12 @@ impl SowEngine {
                             &[execution.owner_id, execution.target_owner],
                             tile,
                         );
-                        1.0 - RETREAT_PENALTY_VS_PLAYER
-                            * (1.0 - f64::from(percent) / 100.0)
-                            * retreat_penalty_multiplier
+                        (
+                            1.0 - RETREAT_PENALTY_VS_PLAYER
+                                * (1.0 - f64::from(percent) / 100.0)
+                                * retreat_penalty_multiplier,
+                            true,
+                        )
                     } else {
                         // The defender's leader can make retreating from its land costlier;
                         // the retreating leader's `Retreat` ability softens that loss.
@@ -1791,18 +1828,38 @@ impl SowEngine {
                                 None,
                             );
                         }
-                        1.0 - RETREAT_PENALTY_VS_PLAYER * penalty * softening
+                        (
+                            1.0 - RETREAT_PENALTY_VS_PLAYER * penalty * softening,
+                            softening < 1.0,
+                        )
                     };
+                    let return_tile = execution
+                        .to_conquer
+                        .peek()
+                        .map(|next| (next.x, next.y))
+                        .or_else(|| self.state.player(execution.target_owner).and_then(|p| p.home))
+                        .or_else(|| self.state.player(execution.owner_id).and_then(|p| p.home))
+                        .unwrap_or((0, 0));
                     let mut back = refund * factor;
+                    let lost = (refund - back).max(0.0);
                     if let Some((ally, percent)) = beneficiary
                         && back > 0.0
-                        && let Some(recipient) = self.state.player_mut(ally)
                     {
-                        let diverted = crate::execution::hero_effects::retreat_handover_amount(
-                            recipient, back, percent,
-                        );
-                        if diverted > 0.0 {
-                            recipient.credit_troops_capped(diverted, recipient.max_troops);
+                        let ally_returned =
+                            self.state.player_mut(ally).and_then(|recipient| {
+                                let diverted =
+                                    crate::execution::hero_effects::retreat_handover_amount(
+                                        recipient, back, percent,
+                                    );
+                                if diverted > 0.0 {
+                                    let ally_before = recipient.troops;
+                                    recipient.credit_troops_capped(diverted, recipient.max_troops);
+                                    Some((diverted, recipient.troops - ally_before))
+                                } else {
+                                    None
+                                }
+                            });
+                        if let Some((diverted, ally_returned)) = ally_returned {
                             back -= diverted;
                             let tile = execution
                                 .to_conquer
@@ -1813,6 +1870,14 @@ impl SowEngine {
                                         .player(execution.target_owner)
                                         .and_then(|p| p.home)
                                 });
+                            crate::execution::push_troops_returned(
+                                &mut self.state,
+                                ally,
+                                tile.unwrap_or(return_tile),
+                                ally_returned,
+                                0.0,
+                                true,
+                            );
                             self.state.announce_leader_ability_to(
                                 execution.target_owner,
                                 &[ally, execution.owner_id],
@@ -1820,10 +1885,11 @@ impl SowEngine {
                             );
                         }
                     }
-                    if let Some(player) = self.state.player_mut(execution.owner_id) {
+                    let retreat_result = self.state.player_mut(execution.owner_id).map(|player| {
                         let before = player.troops;
                         player.credit_troops_capped(back, player.max_troops);
                         let returned = player.troops - before;
+                        let mut total_returned = returned;
                         if execution.target_owner != 0
                             && matches!(player.leader.ability(), Ability::ReturnCampaign { .. })
                             && tick_now.saturating_sub(execution.created_tick) >= return_min_ticks
@@ -1831,20 +1897,36 @@ impl SowEngine {
                             player.return_campaign =
                                 Some((execution.target_owner, tick_now + return_window_ticks));
                         }
+                        let mut aid_used = None;
                         if let Some((city, limit)) = tigranes_aid {
                             let aid = returned
                                 .min(f64::from(limit))
                                 .min(player.max_troops - player.troops);
                             if aid > 0.0 {
                                 player.credit_troops(aid);
-                                self.hero_claims.insert((execution.owner_id, 0, 0));
-                                self.state.announce_leader_ability_to(
-                                    execution.owner_id,
-                                    &[city.owner_id],
-                                    Some((city.tile_idx % map_w, city.tile_idx / map_w)),
-                                );
+                                total_returned += aid;
+                                aid_used = Some(city);
                             }
                         }
+                        (total_returned, aid_used)
+                    });
+                    if let Some((total_returned, aid_used)) = retreat_result {
+                        if let Some(city) = aid_used {
+                            self.hero_claims.insert((execution.owner_id, 0, 0));
+                            self.state.announce_leader_ability_to(
+                                execution.owner_id,
+                                &[city.owner_id],
+                                Some((city.tile_idx % map_w, city.tile_idx / map_w)),
+                            );
+                        }
+                        crate::execution::push_troops_returned(
+                            &mut self.state,
+                            execution.owner_id,
+                            return_tile,
+                            total_returned,
+                            lost,
+                            mitigated,
+                        );
                     }
                 }
                 to_remove.push(i);
@@ -1998,10 +2080,28 @@ impl SowEngine {
                         .is_some_and(|target| target.tile_count <= 1)
                 {
                     let refund = execution.troops.max(0.0);
-                    if refund.is_finite()
-                        && let Some(player) = self.state.player_mut(execution.owner_id)
-                    {
-                        player.credit_troops_capped(refund, player.max_troops);
+                    if refund.is_finite() {
+                        let tile = execution
+                            .to_conquer
+                            .peek()
+                            .map(|t| (t.x, t.y))
+                            .or_else(|| self.state.player(execution.target_owner).and_then(|p| p.home))
+                            .or_else(|| self.state.player(execution.owner_id).and_then(|p| p.home))
+                            .unwrap_or((0, 0));
+                        if let Some(returned) = self.state.player_mut(execution.owner_id).map(|player| {
+                            let before = player.troops;
+                            player.credit_troops_capped(refund, player.max_troops);
+                            player.troops - before
+                        }) {
+                            crate::execution::push_troops_returned(
+                                &mut self.state,
+                                execution.owner_id,
+                                tile,
+                                returned,
+                                0.0,
+                                false,
+                            );
+                        }
                     }
                     to_remove.push(i);
                     break;
@@ -2643,11 +2743,27 @@ impl SowEngine {
                         break;
                     }
                     let refund = execution.troops.max(0.0);
-                    if refund > 0.0
-                        && refund.is_finite()
-                        && let Some(player) = self.state.player_mut(execution.owner_id)
-                    {
-                        player.credit_troops_capped(refund, player.max_troops);
+                    if refund > 0.0 && refund.is_finite() {
+                        let tile = self
+                            .state
+                            .player(execution.target_owner)
+                            .and_then(|p| p.home)
+                            .or_else(|| self.state.player(execution.owner_id).and_then(|p| p.home))
+                            .unwrap_or((0, 0));
+                        if let Some(returned) = self.state.player_mut(execution.owner_id).map(|player| {
+                            let before = player.troops;
+                            player.credit_troops_capped(refund, player.max_troops);
+                            player.troops - before
+                        }) {
+                            crate::execution::push_troops_returned(
+                                &mut self.state,
+                                execution.owner_id,
+                                tile,
+                                returned,
+                                0.0,
+                                false,
+                            );
+                        }
                     }
                     to_remove.push(i);
                     break;

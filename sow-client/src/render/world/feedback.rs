@@ -267,6 +267,7 @@ fn render_world_feedback(
             WorldFeedback::Death(animation) => animation.world,
             WorldFeedback::Callout(callout) => callout.world,
             WorldFeedback::Trade(popup) => popup.world,
+            WorldFeedback::TroopReturn(popup) => popup.world,
             WorldFeedback::Impact(impact) => {
                 [impact.tile_x as f32 + 0.5, impact.tile_y as f32 + 0.5]
             }
@@ -313,6 +314,9 @@ fn render_world_feedback(
                     0.82 * motion.scale,
                     true,
                 );
+            }
+            WorldFeedback::TroopReturn(popup) => {
+                render_troop_return_popup(text, popup, anchor, layout, dev, avatars, now);
             }
             WorldFeedback::Impact(impact) => render_world_impact(text, impact, anchor, layout, now),
         }
@@ -936,6 +940,105 @@ fn render_world_impact(
         (4.0 * (1.0 - t) * layout.sf).max(0.5),
         [1.0, 0.94, 0.80, 0.85 * (1.0 - t).powi(2)],
     );
+}
+
+fn render_troop_return_popup(
+    text: &mut TextRenderer,
+    popup: &mut crate::app::TroopReturnPopup,
+    anchor: [f32; 2],
+    layout: &mut FeedbackLayout,
+    dev: &DevConfig,
+    avatars: &AvatarSlots,
+    now: Instant,
+) {
+    if !layout.has_badge_room() {
+        return;
+    }
+    let elapsed = now
+        .saturating_duration_since(popup.start_time)
+        .as_secs_f32();
+    let Some(motion) = trade_popup_motion(elapsed, TRADE_POPUP_DURATION, layout.reduced_motion)
+    else {
+        return;
+    };
+    if motion.alpha <= 0.02 {
+        return;
+    }
+    let sf = layout.sf;
+    let fb_scale = dev.feedback_text_scale.clamp(0.25, 3.0);
+    let show_cards = dev.vfx_feedback_cards;
+    let spacing = dev.font_char_spacing.max(0.1);
+    let key = spacing.to_bits();
+    let prepared = match &mut popup.prepared_amount {
+        Some((cached, prepared)) if *cached == key => prepared,
+        slot => {
+            let mut label = String::with_capacity(16);
+            label.push('+');
+            crate::utils::format_number_into(&mut label, popup.amount);
+            &slot
+                .insert((key, text.prepare_string(&label, spacing, 0.0)))
+                .1
+        }
+    };
+    let (color, gradient) = if popup.penalized {
+        (GOLD_COLOR, TextGradient::Gold)
+    } else {
+        ([0.14, 0.92, 0.42, 1.0], TextGradient::AutoFromColor)
+    };
+    let scale = 0.88 * motion.scale;
+    let font_size = 15.0 * dev.font_size_scale.max(0.1) * scale * fb_scale * sf;
+    let icon_size = 15.0 * scale * fb_scale * sf;
+    let avatar_size = 22.0 * scale * fb_scale * sf;
+    let gap = 4.0 * fb_scale * sf;
+    let pad_x = if show_cards { 12.0 } else { 4.0 } * sf;
+    let pad_y = if show_cards { 6.0 } else { 2.0 } * sf;
+    let measure = prepared.measure_at(font_size);
+    let width = measure.width + gap + icon_size + gap + avatar_size;
+    let size = [
+        width + pad_x,
+        avatar_size.max(measure.height).max(icon_size) + pad_y,
+    ];
+    let required = prepared
+        .instance_count()
+        .saturating_add(2 + usize::from(show_cards));
+    if text.remaining_instance_capacity() < required {
+        return;
+    }
+    let Some(center) = layout.place([anchor[0], anchor[1] - (22.0 + motion.rise_px) * sf], size)
+    else {
+        return;
+    };
+    if show_cards {
+        draw_feedback_card(text, center, size, color, motion.alpha, sf);
+    }
+    let left = center[0] - width * 0.5;
+    let mut text_color = color;
+    text_color[3] = motion.alpha;
+    let _ = text.push_prepared_text_gradient(
+        prepared,
+        [left, feedback_baseline(prepared, font_size, center[1])],
+        font_size,
+        text_color,
+        dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
+        gradient,
+    );
+    let icon_x = left + measure.width + gap + icon_size * 0.5;
+    text.push_icon(
+        NameplateStatusSprite::Troops,
+        [icon_x, center[1]],
+        icon_size * 0.5,
+        [1.0, 1.0, 1.0, motion.alpha],
+        dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
+    );
+    let avatar_x = icon_x + icon_size * 0.5 + gap + avatar_size * 0.5;
+    let avatar = crate::render::world::nameplates::prepare_calm_avatar(
+        text,
+        avatars,
+        &popup.avatar,
+        [avatar_x, center[1]],
+        avatar_size * 0.5,
+    );
+    crate::render::world::nameplates::paint_prepared_avatar(text, avatar, motion.alpha);
 }
 
 fn render_death_nameplate(

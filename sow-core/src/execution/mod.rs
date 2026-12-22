@@ -234,10 +234,37 @@ pub fn fractional_extra_tiles_milli(max_tiles_f64: f64, roll_milli: u32) -> u32 
 
 impl SowEngine {}
 
-pub fn refund_fleet_troops_to_player(game: &mut GameState, owner_id: u16, troops: f64) {
+pub fn refund_fleet_troops_to_player(game: &mut GameState, owner_id: u16, troops: f64) -> f64 {
     if let Some(p) = game.player_mut(owner_id) {
+        let before = p.troops;
         p.credit_troops_capped(troops, p.max_troops);
+        (p.troops - before).max(0.0)
+    } else {
+        0.0
     }
+}
+
+pub(crate) fn push_troops_returned(
+    game: &mut GameState,
+    owner_id: u16,
+    tile: (u32, u32),
+    returned: f64,
+    lost: f64,
+    mitigated: bool,
+) {
+    let returned = if returned.is_finite() { returned.max(0.0) } else { 0.0 };
+    let lost = if lost.is_finite() { lost.max(0.0) } else { 0.0 };
+    if returned < 1.0 && lost < 1.0 {
+        return;
+    }
+    game.events.push(crate::game::GameEvent::TroopsReturned {
+        owner_id,
+        tile_x: tile.0,
+        tile_y: tile.1,
+        returned,
+        lost,
+        mitigated,
+    });
 }
 
 #[cfg(test)]
