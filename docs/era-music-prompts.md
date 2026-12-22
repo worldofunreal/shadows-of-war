@@ -1,8 +1,10 @@
 # Música por era — prompts de generación y prototipo de rotación
 
-Fecha: 2026-12-02 (rev. 2: multicultural, 4 por era). Objetivo: varias canciones
-por era, loopeadas, con shuffle al cambiar de era (y variación si el jugador
-permanece mucho tiempo en la misma era).
+Fecha: 2026-12-20 (rev. 3: propuesta de música adaptativa por capas). Objetivo:
+varias identidades musicales por era y una mezcla reactiva que evolucione según
+el ritmo de la partida, sin perder continuidad ni repetir la misma canción en
+cada partida. El diseño adaptativo de abajo es un borrador, todavía no está
+implementado.
 
 **Cobertura cultural**: cada era tiene 4 prompts de culturas distintas de esa
 época — no solo euro-mediterráneo. Hay nórdico, estepario, mesopotámico, andino,
@@ -19,7 +21,14 @@ Europa aparece como una variante más, no como el default.
 - El reproductor vive en `sow-web/shell/main_menu.shell.ts`: dos decks con
   crossfade (`MenuMusicCrossfade`), assets en streaming desde
   `assets/gameplay/music/` (`shadows-of-war.webm` menú, `circle-of-watchers.webm`
-  gameplay). El theme del menú NO se toca.
+  gameplay). Ahora solo selecciona entre menú y partida; no adapta la música al
+  reloj, el ranking o el combate. El theme del menú NO se toca.
+- El HUD ya recibe `match_clock_seconds`, supervivencia local, `players` con
+  rango, tropas y porcentaje de territorio, además de la era y el estado de
+  partida (`sow-web/shell/main_menu.state.ts`). Son señales candidatas para un
+  director musical; hay que confirmar sus frecuencias y valores en partida
+  antes de implementar reglas. Los eventos puntuales de combate ya pasan por
+  el audio procedural, pero no controlan la música.
 - Tracks fuente existentes en `/home/bizkit/Music/new hawt shit/` (Circle of
   Watchers, Dune March, Kore Gida, Poetic Vengeance, Steppe's Primal Song,
   Taiko Heartbeat, Takt av Jord, The bird that listens). Pueden auditarse como
@@ -44,17 +53,144 @@ final) y **no loopean solos**. El arreglo es en dos pasos:
    `loopStart`/`loopEnd` en segundos; `<audio loop>` con MP3 deja hueco.
 4. **Click en la costura**: mover el corte unos ms o aplicar crossfade de 5–10 ms.
 
-Rotación = **horizontal re-sequencing** (cambiar de pieza con crossfade), que es
-exactamente lo que ya hacen los dos decks del shell. El shuffle recomendado es
-un **shuffle bag** por era: barajar el pool, consumir sin repetir hasta agotarlo,
-rebarajar evitando que la última track suene de inmediato otra vez.
+La rotación entre canciones completas es **horizontal re-sequencing**: cambiar
+de pieza con crossfade. Los dos decks del shell ya cubren ese caso. El shuffle
+bag por era sigue sirviendo como protección contra repeticiones; el nuevo diseño
+lo complementa con capas y reglas de intensidad, no lo reemplaza como mecanismo
+de selección de canciones.
+
+## Diseño adaptativo por capas (borrador de brainstorm)
+
+La idea es que la partida se sienta como una sesión mezclada: el sistema mantiene
+una base musical continua y cambia densidad, pulso y color de forma legible. La
+aleatoriedad vive dentro de un conjunto preparado de combinaciones compatibles;
+no se eligen audios sin restricciones en cada actualización.
+
+### Escala temporal de la partida
+
+Los minutos son ventanas de lectura, no órdenes de cambiar de canción en un
+segundo exacto. El juego puede ir más rápido o lento y el estado real de la
+partida debe pesar junto con el reloj.
+
+| Ventana inicial | Lectura musical | Unidad de frase propuesta |
+| --- | --- | --- |
+| 0–3 min | Vulnerabilidad: espacio, poca percusión, tensión contenida. Que la música no anuncie una victoria o derrota demasiado pronto. | Motivos de 4 compases (~14 s a 70 BPM) y capas de 8 compases (~27 s). |
+| 3–5 min | Aparece el primer panorama: introducir un pulso o motivo más definido, manteniendo opciones de remontada. | Rotar detalle cada 4–8 compases; conservar la armonía base. |
+| 5–10 min | Mid game: el ranking ya dibuja fuerzas, pero puede cambiar. El pulso puede ser más estable y las frases más reconocibles. | Frases de 16 compases (~55 s a 70 BPM); variar cada 1–2 frases. |
+| 10+ min | Late game: sostener una narrativa larga con cambios graduales y espacio para giros. | Arcos de 32–64 compases (~1:50–3:39 a 70 BPM), con microcapas de 4–8 compases. |
+
+La duración exacta sale del tempo y el número de compases: `segundos = compases ×
+4 × 60 / BPM` en 4/4. Por eso conviene preparar ciclos de 4, 8 y 16 compases,
+no exigir que todas las piezas duren exactamente 15, 30 o 60 segundos. A 70 BPM
+resultan ~13.7, ~27.4 y ~54.9 segundos; a 64 BPM, ~15, ~30 y ~60 segundos.
+
+### Capas musicales y reglas de compatibilidad
+
+Una combinación inicial puede usar estas funciones; no tienen que sonar todas a
+la vez:
+
+| Capa | Función | Uso sugerido |
+| --- | --- | --- |
+| Base armónica | Dron, bajo sostenido o textura que fija tono y color. | Casi continua; cambia con el pool de era o con un arco musical. |
+| Pulso | Ostinato acústico, bajo pulsado o secuencia suave. | Entra cuando empieza a tomar forma el mapa; no hace falta que sea batería. |
+| Firma cultural | Motivo breve de un instrumento o gesto melódico concreto. | Variantes por era/cultura, con cooldown para no convertirlo en un loop molesto. |
+| Actividad bélica | Percusión, golpes o tensión rítmica. | Sube con conflictos cercanos o actividad intensa, no solo por llegar a cierto minuto. |
+| Acento | Stinger corto o golpe procedural. | Para eventos excepcionales; no debe reiniciar ni tapar la música sostenida. |
+
+Los loops que se superponen necesitan compartir BPM, métrica, centro tonal o una
+escala común y puntos de inicio alineados al compás. Dos canciones completas
+generadas por separado no garantizan eso: sumarlas directamente puede producir
+desfase, choques armónicos y una mezcla turbia. Las piezas largas de ACE sirven
+para encontrar identidad y material temático; después hay que extraer frases
+compatibles o crear stems que compartan una guía de tempo, tonalidad y forma.
+Cada cultura debe nombrarse de forma específica en el prompt; evitar un “tribal”
+genérico como sustituto de identidad histórica.
+
+### Cómo puede reaccionar el director musical
+
+Separar tres ejes evita que “más minutos” signifique siempre “más fuerte”:
+
+- **Fase**: early / mid / late, estimada desde `match_clock_seconds` y revisada
+  contra la duración real típica de cada modo.
+- **Presión**: señales de amenaza o combate, como estar vivo, diferencia de
+  rango/territorio y eventos recientes. El rango no debe causar por sí solo un
+  crescendo de derrota o una fanfarria de líder.
+- **Movimiento**: cambios recientes en territorio, tropas, eliminaciones,
+  ataques u otros eventos relevantes. Usar tendencias cortas y no una foto
+  aislada para que el arreglo no oscile con cada actualización del HUD.
+
+Reglas iniciales para probar:
+
+1. Evaluar cambios musicales una vez por frase (4 u 8 compases), no por frame.
+2. Aplicar histéresis y cooldown: después de subir o bajar una capa, mantenerla
+   al menos 20–40 s salvo un evento excepcional. Los estados de combate pueden
+   entrar pronto y salir gradualmente.
+3. Cuantizar entradas y salidas al siguiente compás; para capas sostenidas,
+   probar crossfades de 1–2 compases. Evitar colas de reverb largas: la mezcla
+   buscada es cercana y clara.
+4. Barajar combinaciones compatibles con semilla por partida, cooldown por
+   motivo y una bolsa que evita repetir la misma variante inmediatamente.
+5. Reservar cabeza para SFX y voz. Como primer balance de mezcla, probar base a
+   0 dB relativo, pulso entre −6 y −3 dB, motivo entre −4 y 0 dB, y percusión
+   entre −9 y −3 dB; ajustar por material real y duckear solo lo necesario.
+
+### Patrones de arreglo para escuchar
+
+Estos son comportamientos posibles del arreglo, no presets cerrados. Ayudan a
+que “procedural” signifique variación con intención y no una mezcla que cambia
+sin motivo.
+
+| Patrón | Capas | Disparo y duración | Sensación buscada |
+| --- | --- | --- | --- |
+| Mapa abierto | Base + un motivo escaso | Desde inicio; el motivo rota cada 2–4 frases. | Exposición y lectura; deja aire a SFX y decisiones. |
+| Horizonte emergente | Base + pulso discreto | Tendencia creciente de actividad/territorio; entra en el siguiente bloque de 8 compases y queda al menos una frase. | El mapa empieza a moverse, sin declarar un ganador. |
+| Frente activo | Base + pulso + percusión corta | Evento de combate/ataque, con permanencia máxima inicial de 1–2 frases antes de reevaluar. | Urgencia táctica que puede bajar sin cortar toda la pieza. |
+| Cambio de balance | Mantener base; cambiar motivo o acento | Cambio sostenido de posición o una eliminación importante; transición de 1 frase. | Hace legible que la situación se movió sin fanfarria automática de líder. |
+| Pulso tardío | Arco de 32–64 compases + microcapas variables | Late game; el arco cambia despacio y los overlays pueden entrar/salir cada 4–8 compases. | Escala y continuidad, con espacio para una remontada. |
+
+Una manera simple de calcular la intensidad objetivo es mezclar una **base por
+fase**, una **tendencia de partida** y una **actividad reciente**. El reloj
+controla la escala y la densidad máxima; los cambios en territorio/tropas y los
+eventos de combate mueven la mezcla dentro de ese rango. La posición local puede
+inclinar qué motivos se seleccionan, pero nunca fuerza por sí sola un crescendo
+de derrota ni una fanfarria de victoria. Como primera ventana de tendencia,
+comparar dos lecturas separadas por ~20–30 s y aplicar el resultado solo al
+siguiente compás/frase permitido.
+
+### Reproductor y plan de prototipo
+
+El shell actual usa dos `HTMLAudioElement` para cruzar canciones completas. No
+ofrece por sí mismo arranque sample-accurate de varios stems. Para capas
+sincronizadas, el prototipo debería programar los stems sobre un único
+`AudioContext`/reloj de compás y controlar cada stem con su propio `GainNode`.
+El crossfade de dos decks sigue siendo apropiado al cambiar de arreglo, era o
+centro tonal. Mantener los ajustes globales de música, mute y pausa existentes.
+
+1. **Prueba de identidad**: escuchar los cuatro temas largos de culturas/eras
+   distintas y marcar motivos, timbres y frases utilizables; no publicar esos
+   renders como loops finales todavía.
+2. **Prueba de frase**: sacar para cada identidad versiones de 4, 8 y 16
+   compases; comparar 15/30/60 s y confirmar costuras, tempo y tono.
+3. **Prueba de mezcla**: empezar con 2 capas (base + pulso), sumar un motivo y
+   después actividad bélica. Primero validar sincronía y legibilidad, luego
+   añadir variación aleatoria.
+4. **Prueba de director**: reproducir transiciones con señales grabadas de una
+   partida corta y larga. Revisar que la música no salte al cambiar ranking, que
+   el regreso de calma no sea brusco y que un loop no fatigue.
+
+Los valores de tiempos, cooldowns y ganancia son puntos de partida para
+brainstorming, no balance final. La primera decisión de diseño que conviene
+tomar con escucha es si las piezas cortas deben sostener la identidad por sí
+solas o si la identidad debe venir de un motivo recurrente repartido por capas.
 
 ## Prompts (4 por era, 32 en total)
 
 Todos siguen el template base: misma estructura de cláusulas, ADN minimalista /
 tenso / contenido / mezcla seca e íntima / loop-friendly. Lo que cambia por
 prompt es la cultura, la instrumentación y la atmósfera. Pensados para el campo
-**Style** de Suno v6 con **Instrumental** activado y lyrics vacío.
+**Style** de Suno v6 con **Instrumental** activado y lyrics vacío. Son material
+de partida histórico: para ACE Music conviene reescribirlos con el formato y
+controles de Contrapunto, no asumir que el prompt se interpreta igual.
 
 ### Ancient
 
@@ -200,7 +336,11 @@ prompt es la cultura, la instrumentación y la atmósfera. Pensados para el camp
 
 > Minimalist steppe-futurist strategy-game soundtrack; instrumental, with a deep granular throat-drone texture; slow hypnotic pulse, tense and restrained; raw close-miked metal and hide, dry intimate mix; processed horsehair fiddle leads a stark low melody over deep soft machine pulses with restrained irregular accents and tense sustained glassy overtone tones, subtle shifting layers, orbital steppe cold-war atmosphere, seamless loop-friendly ending with no dramatic climax, exactly 72 BPM, steady, no tempo changes, no fade out
 
-## Prototipo de rotación (loop + shuffle)
+## Rotación de canciones completas (baseline)
+
+Este es el baseline de resecuenciación entre canciones completas. La propuesta
+adaptativa de arriba lo amplía con stems sincronizados; no hace falta desechar
+este mecanismo para los cambios de era o los cruces entre arreglos.
 
 - **Assets**: `assets/gameplay/music/era/<era-key>-<n>.webm`, con `<era-key>`
   igual a `Era::key()` (`ancient`, `classical`, … `future`) y `<n>` 1–4. Opus,
@@ -216,9 +356,15 @@ prompt es la cultura, la instrumentación y la atmósfera. Pensados para el camp
 - **Menú intacto**: el theme `shadows-of-war.webm` no se toca; esto es solo
   gameplay, igual que Circle of Watchers.
 
-## Siguiente paso
+## Siguientes pasos de diseño
 
-1. Generar 4 tracks por era con los prompts (Suno v6, Style + Instrumental).
-2. Cortar a compases enteros con ffmpeg y exportar `.webm` (Opus).
-3. Auditar los 8 tracks fuente existentes como candidatos extra para los pools.
-4. Cablear el shuffle bag + crossfade por era en el shell.
+1. Elegir con escucha 2–3 identidades que aguanten repetición; ajustar el set
+   de prompts y el tempo al carácter de cada una.
+2. Para cada identidad, probar frases de 4, 8 y 16 compases, confirmar BPM,
+   centro tonal y costuras; después decidir si hace falta escribir o generar
+   stems compatibles.
+3. Prototipar una mezcla de base + pulso antes de sumar más capas y reglas.
+4. Confirmar la frecuencia y semántica de las señales del HUD en partidas
+   reales antes de fijar thresholds de presión, ranking o actividad.
+5. Auditar los 8 tracks fuente existentes como posibles canciones completas
+   para pools, sin mezclarlos como stems hasta validar su compatibilidad.

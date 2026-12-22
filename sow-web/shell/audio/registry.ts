@@ -144,15 +144,15 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: true,
         cooldownMs: 140,
-        gain: 0.78,
+        gain: 0.7,
     },
     [AudioCue.AttackOrder]: {
         synth: synthAttackOrder,
         category: "combat",
         priority: "normal",
         spatial: true,
-        cooldownMs: 110,
-        gain: 0.71,
+        cooldownMs: 185,
+        gain: 0.46,
     },
     [AudioCue.AttackStalled]: {
         synth: synthAttackStalled,
@@ -214,11 +214,11 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.KillStreak]: {
         synth: synthKillStreak,
         category: "combat",
-        priority: "critical",
+        priority: "foreground",
         spatial: true,
-        cooldownMs: 520,
-        gain: 0.92,
-        voiceWeight: 3,
+        cooldownMs: 750,
+        gain: 0.68,
+        voiceWeight: 2,
     },
     [AudioCue.PlayerEliminated]: {
         synth: synthPlayerEliminated,
@@ -226,7 +226,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "critical",
         spatial: true,
         cooldownMs: 420,
-        gain: 0.92,
+        gain: 0.54,
         voiceWeight: 3,
     },
 
@@ -407,7 +407,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 600,
-        gain: 0.8,
+        gain: 0.54,
     },
     [AudioCue.AllianceFormed]: {
         synth: synthAllianceFormed,
@@ -415,7 +415,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 500,
-        gain: 0.86,
+        gain: 0.56,
     },
     [AudioCue.AllianceEnded]: {
         synth: synthAllianceEnded,
@@ -423,7 +423,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 450,
-        gain: 0.75,
+        gain: 0.5,
     },
     [AudioCue.Betrayal]: {
         synth: synthBetrayal,
@@ -431,7 +431,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "critical",
         spatial: false,
         cooldownMs: 800,
-        gain: 0.9,
+        gain: 0.64,
     },
     [AudioCue.ResourceTransfer]: {
         synth: synthResourceTransfer,
@@ -482,7 +482,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "critical",
         spatial: false,
         cooldownMs: 1500,
-        gain: 0.96,
+        gain: 0.5,
         voiceWeight: 3,
     },
     [AudioCue.Defeat]: {
@@ -491,7 +491,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "critical",
         spatial: false,
         cooldownMs: 1500,
-        gain: 0.92,
+        gain: 0.48,
         voiceWeight: 3,
     },
 
@@ -621,8 +621,8 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         category: "building",
         priority: "background",
         spatial: true,
-        cooldownMs: 850,
-        gain: 0.48,
+        cooldownMs: 1500,
+        gain: 0.01,
     },
     [AudioCue.BuildingModeEnter]: {
         synth: synthBuildingModeEnter,
@@ -693,11 +693,11 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
     [AudioCue.UiEraAdvance]: {
         synth: synthUiEraAdvance,
         category: "match",
-        priority: "critical",
+        priority: "foreground",
         spatial: false,
         cooldownMs: 900,
-        gain: 0.86,
-        voiceWeight: 3,
+        gain: 0.56,
+        voiceWeight: 2,
     },
     [AudioCue.GoldFlow]: {
         synth: synthGoldFlow,
@@ -741,7 +741,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 70,
-        gain: 0.84,
-        voiceWeight: 2,
+        gain: 0.48,
+        voiceWeight: 1,
     },
 };

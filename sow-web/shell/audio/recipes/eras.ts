@@ -1,49 +1,31 @@
 import { type VoiceRenderCtx } from "../dsp.ts";
-import { ERA_PERK_KEYS, type CueTrigger, type EraPerkKey } from "../types.ts";
-import { getEraAdvanceBuffer, getEraPerkBuffer, playStereoBuffer } from "../umbral.ts";
+import { addFoleyTap, createPcmPlayer, createStereo, finalizePcm } from "../modal_kit.ts";
+import { ERA_PERK_KEYS, type CueTrigger } from "../types.ts";
+import { getEraAdvanceBuffer, playStereoBuffer } from "../umbral.ts";
 
 /**
- * Pure-code modal synthesis for all 8 eras, anchored on Umbral (Classical = 1:1).
- * Replaces Micelio textures in era transitions and policy selections.
+ * Era transitions anchored on Umbral with smooth 45 ms fade-in and gentle headroom.
+ * Policies use a calm dry stone/wood seal tap (zero loud ringing tones).
  */
 export function synthUiEraAdvance(v: VoiceRenderCtx, t: CueTrigger): void {
     const buffer = getEraAdvanceBuffer(v.ctx, Math.round(t.subtype));
-    playStereoBuffer(v, buffer, 0.92);
+    playStereoBuffer(v, buffer, 0.46);
 }
 
-// Keep every policy tied to its historical era (0..7) and give it a unique slot inside that era.
-const policies: Record<EraPerkKey, readonly [number, number]> = {
-    terra_nullius: [0, 0],
-    good_fences: [0, 1],
-    squatters_rights: [0, 2],
-    civilizing_mission: [1, 0],
-    spoils_of_war: [1, 1],
-    bread_and_circuses: [1, 2],
-    divine_right: [2, 0],
-    feudal_obligations: [2, 1],
-    royal_treasury: [2, 2],
-    tactical_withdrawal: [3, 0],
-    hold_the_line: [3, 1],
-    maritime_economy: [3, 2],
-    proudly_landlocked: [3, 3],
-    mass_mobilization: [4, 0],
-    perimeter_doctrine: [4, 1],
-    coal_and_steel: [4, 2],
-    peaceful_atom: [5, 0],
-    mechanized_advance: [5, 1],
-    impenetrable_terrain: [5, 2],
-    shock_and_awe: [6, 0],
-    military_industrial_complex: [6, 1],
-    mission_accomplished: [6, 2],
-    trade_corridors: [7, 0],
-    end_of_history: [7, 1],
-    overpressure: [7, 2],
-};
+const playPerkSeal = createPcmPlayer((k) => {
+    const [slot, imp] = k.split(":").map(Number);
+    const impact = imp === 1;
+    const { left, right, length } = createStereo(impact ? 0.16 : 0.1);
+    const hz = 165 + (slot % 5) * 14;
+    addFoleyTap(left, right, length, hz, impact ? 0.4 : 0.28, impact ? 0.36 : 0.28, 0, 0, 8801 + slot);
+    if (impact) {
+        addFoleyTap(left, right, length, hz * 1.32, 0.48, 0.22, 0.06, 0.048, 8831 + slot);
+    }
+    return finalizePcm(left, right, impact ? 0.28 : 0.2, 0.03);
+});
 
 export function synthUiEraPerk(v: VoiceRenderCtx, t: CueTrigger): void {
-    const key = ERA_PERK_KEYS[Math.round(t.subtype)] ?? ERA_PERK_KEYS[0];
-    const [era, slot] = policies[key];
+    const slot = Math.max(0, Math.min(ERA_PERK_KEYS.length - 1, Math.round(t.subtype)));
     const impact = t.intensity >= 0.75;
-    const buffer = getEraPerkBuffer(v.ctx, era, slot, impact);
-    playStereoBuffer(v, buffer, impact ? 0.85 : 0.7);
+    playPerkSeal(v, `${slot}:${impact ? 1 : 0}`, impact ? 0.65 : 0.56);
 }

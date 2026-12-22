@@ -1,5 +1,6 @@
-import { clamp, play, type VoiceRenderCtx } from "../dsp.ts";
+import { clamp, type VoiceRenderCtx } from "../dsp.ts";
 import { playDeployOrchestra } from "../deploy_orchestra.ts";
+import { playWildernessAttack } from "../wilderness_fx.ts";
 import {
     playAttackCancelled,
     playAttackOrder,
@@ -7,14 +8,14 @@ import {
     playCascadeStep,
     playCounterAttack,
     playDefense,
+    playKillStreak,
     playLandCombat,
     playLandExpand,
     playPlayerEliminated,
     playStreakStinger,
     playUnderAttack,
 } from "../combat_fx.ts";
-import { trill } from "../instruments.ts";
-import { EliminationAudioSubtype, LandExpandSubtype, type CueTrigger } from "../types.ts";
+import { CombatAudioSubtype, EliminationAudioSubtype, LandExpandSubtype, type CueTrigger } from "../types.ts";
 
 export function synthDeployTroops(v: VoiceRenderCtx): void {
     playDeployOrchestra(v, 0.88);
@@ -31,6 +32,10 @@ export function synthAttackOrder(v: VoiceRenderCtx, t: CueTrigger): void {
     const packed = Math.round(t.subtype);
     const kind = packed & 3;
     const target = (packed >> 2) & 7;
+    if (kind === CombatAudioSubtype.Wilderness) {
+        playWildernessAttack(v, clamp(t.intensity, 0.2, 1), 0.9);
+        return;
+    }
     playAttackOrder(v, kind, target, step, clamp(t.intensity, 0.2, 1), 0.9);
 }
 
@@ -62,16 +67,8 @@ export function synthCascadeStep(v: VoiceRenderCtx, t: CueTrigger): void {
     playCascadeStep(v, Math.round(t.subtype));
 }
 
-// Preserved as-is per user preference ("me gusta el de killstreak").
 export function synthKillStreak(v: VoiceRenderCtx, t: CueTrigger): void {
-    const tier = clamp(Math.round(t.subtype), 1, 8);
-    const rate = 0.85 + tier * 0.067;
-    play(v, "thump", 0.53, { rate });
-    play(v, "call", 0.44, { rate, pan: -0.21 });
-    play(v, "bloom", 0.24 + tier * 0.025, { at: 0.087, rate });
-    if (tier >= 3) play(v, "chirp", 0.32, { at: 0.182, pan: 0.21, rate });
-    if (tier >= 5) play(v, "canopy", 0.21, { at: 0.12, rate: 1.48, length: 0.67 });
-    if (tier >= 7) trill(v, 1810, 0.24, 0.321, 0.4);
+    playKillStreak(v, Math.round(t.subtype));
 }
 
 export function synthPlayerEliminated(v: VoiceRenderCtx, t: CueTrigger): void {

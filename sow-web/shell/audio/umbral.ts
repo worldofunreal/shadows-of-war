@@ -521,6 +521,7 @@ function mixAndNormalize(
     const slope = Math.exp(-profile.damping / SR);
     let peak = 0;
 
+    const attackSamples = Math.round(0.045 * SR); // smooth 45 ms fade-in — no jump-scare transient
     for (let ch = 0; ch < 2; ch++) {
         const a = layers[0][ch];
         const b = layers[1][ch];
@@ -528,7 +529,7 @@ function mixAndNormalize(
         const d = layers[3][ch];
         let decay = 1;
         for (let i = 0; i < length; i++) {
-            const attack = Math.min(1, i / 30);
+            const attack = Math.min(1, i / attackSamples);
             const release = Math.min(1, (length - 1 - i) / releaseSamples);
             const time = i / SR;
             const sustain = Math.max(0, 1 - Math.abs(time - 0.845) / 0.38);
@@ -542,24 +543,24 @@ function mixAndNormalize(
     }
 
     if (!profile.exactReference) {
-        addEraAccent(left, right, length, profile);
+        // Gentle non-startling physical accents (halved from 0.36–0.44)
+        addEraAccent(left, right, length, { ...profile, accentGain: profile.accentGain * 0.48 });
         for (let i = 0; i < length; i++) {
             peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
         }
-        // Subtle RMS normalization target so all 8 eras sit at balanced loudness against Classical.
         let sumSq = 0;
         for (let i = 0; i < length; i++) {
             sumSq += left[i] * left[i] + right[i] * right[i];
         }
         const rms = Math.sqrt(sumSq / (length * 2));
-        const targetRms = 0.095;
-        const scale = rms > 1e-5 ? Math.min(targetRms / rms, 0.92 / Math.max(peak, 1e-5)) : 1;
+        const targetRms = 0.068;
+        const scale = rms > 1e-5 ? Math.min(targetRms / rms, 0.52 / Math.max(peak, 1e-5)) : 1;
         for (let i = 0; i < length; i++) {
             left[i] *= scale;
             right[i] *= scale;
         }
-    } else if (peak > 0.96) {
-        const scale = 0.96 / peak;
+    } else if (peak > 0.56) {
+        const scale = 0.56 / peak;
         for (let i = 0; i < length; i++) {
             left[i] *= scale;
             right[i] *= scale;
@@ -655,7 +656,7 @@ export function renderEraPerkPcm(eraIndex: number, policySlot: number, impact: b
         right[i] *= tail;
         peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
     }
-    const targetPeak = impact ? 0.72 : 0.5;
+    const targetPeak = impact ? 0.34 : 0.24;
     if (peak > 1e-5) {
         const scale = targetPeak / peak;
         for (let i = 0; i < length; i++) {

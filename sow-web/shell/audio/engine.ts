@@ -236,13 +236,13 @@ export class AudioEngine implements SowAudioPublicApi {
 
         const bank = new AudioResourceBank(ctx);
 
-        // Master protective glue compressor (kept open and transparent so transients breathe)
+        // Master protective glue compressor (fast enough to catch stacked spikes transparently)
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -5;
-        compressor.knee.value = 18;
-        compressor.ratio.value = 1.6;
-        compressor.attack.value = 0.015;
-        compressor.release.value = 0.18;
+        compressor.threshold.value = -8;
+        compressor.knee.value = 12;
+        compressor.ratio.value = 2.5;
+        compressor.attack.value = 0.004;
+        compressor.release.value = 0.16;
 
         // Protective warm soft-ceiling limiter (prevents harsh digital clip on stacked climaxes)
         const softLimiter = ctx.createWaveShaper();
@@ -252,16 +252,29 @@ export class AudioEngine implements SowAudioPublicApi {
         const masterGain = ctx.createGain();
         masterGain.gain.value = this.effectiveMasterGain();
 
-        // Bus 1: Gameplay SFX -> clean transparent EQ -> Compressor
+        // Dedicated SFX bus leveler: tames sudden hot spikes (deploy, eliminations, debris) without pumping music.
+        const sfxLeveler = ctx.createDynamicsCompressor();
+        sfxLeveler.threshold.value = -14;
+        sfxLeveler.knee.value = 12;
+        sfxLeveler.ratio.value = 4.5;
+        sfxLeveler.attack.value = 0.0025;
+        sfxLeveler.release.value = 0.14;
+        sfxLeveler.connect(compressor);
+
+        // Bus 1: Gameplay SFX -> gentle 3.6 kHz ear-fatigue dip -> SFX leveler -> Master compressor
         const sfxBus = ctx.createGain();
         sfxBus.gain.value = this.sfxVolume;
         const sfxEqStages = this.isMobile
-            ? [{ type: "highpass" as const, freq: 34, q: 0.7 }]
+            ? [
+                  { type: "highpass" as const, freq: 38, q: 0.7 },
+                  { type: "peaking" as const, freq: 3600, q: 0.8, gain: -2.2 },
+              ]
             : [
-                  { type: "highpass" as const, freq: 32, q: 0.7 },
-                  { type: "highshelf" as const, freq: 10000, gain: 0.5 },
+                  { type: "highpass" as const, freq: 36, q: 0.7 },
+                  { type: "peaking" as const, freq: 3600, q: 0.8, gain: -2.5 },
+                  { type: "highshelf" as const, freq: 10000, gain: -0.6 },
               ];
-        const sfxEqIn = this.buildEqStrip(ctx, sfxEqStages, compressor);
+        const sfxEqIn = this.buildEqStrip(ctx, sfxEqStages, sfxLeveler);
         sfxBus.connect(sfxEqIn);
         const criticalBus = ctx.createGain();
         criticalBus.gain.value = this.sfxVolume;

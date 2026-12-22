@@ -246,6 +246,7 @@ export function finalizePcm(left: Float32Array, right: Float32Array, targetPeak:
 export function createPcmPlayer(render: (key: string) => StereoPcm) {
     const cache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
     return (v: VoiceRenderCtx, key: string, gain: number): void => {
+        if (gain <= 0.001) return;
         let map = cache.get(v.ctx);
         if (!map) {
             map = new Map();
@@ -261,4 +262,54 @@ export function createPcmPlayer(render: (key: string) => StereoPcm) {
         }
         playStereoBuffer(v, buf, gain);
     };
+}
+
+/**
+ * Unpitched physical foley primitive — soft felt/wood/stone/paper tap.
+ * Rapidly damped (< 60 ms) so the ear feels material texture instead of a musical note.
+ */
+export function addFoleyTap(
+    left: Float32Array,
+    right: Float32Array,
+    length: number,
+    centerHz: number,
+    hardness: number, // 0 = soft felt/clay, 1 = crisp stone/wood
+    amp: number,
+    pan: number,
+    delaySec = 0,
+    seed = 1013,
+): void {
+    const start = Math.round(delaySec * MODAL_SR);
+    const durSec = 0.022 + (1 - hardness) * 0.036; // 22..58 ms
+    const span = Math.min(length - start, Math.round(durSec * MODAL_SR));
+    if (span <= 8) return;
+    const gL = amp * Math.cos(((clamp(pan, -1, 1) + 1) * Math.PI) / 4);
+    const gR = amp * Math.sin(((clamp(pan, -1, 1) + 1) * Math.PI) / 4);
+    const att = Math.max(1, Math.round((0.0012 + (1 - hardness) * 0.004) * MODAL_SR));
+    const decay = 95 + hardness * 95;
+    let phase = 0;
+    for (let i = 0; i < span; i++) {
+        const t = i / MODAL_SR;
+        // Brief unpitched body impulse (dies before a musical pitch forms).
+        const f = centerHz * (0.58 + 0.62 * Math.exp(-t * 140));
+        phase += (TAU * f) / MODAL_SR;
+        const env = (i < att ? i / att : 1) * Math.exp(-t * decay);
+        const s = Math.sin(phase) * env;
+        left[start + i] += s * gL;
+        right[start + i] += s * gR;
+    }
+    // Tiny matched material-grain contact (short low-Q burst, no hiss sweep).
+    addFilteredNoiseBurst(
+        left,
+        right,
+        length,
+        clamp(centerHz * (1.8 + hardness * 1.4), 180, 2600),
+        160 + hardness * 260,
+        130 + hardness * 80,
+        amp * (0.14 + hardness * 0.16),
+        pan,
+        seed,
+        delaySec,
+        0.0015,
+    );
 }

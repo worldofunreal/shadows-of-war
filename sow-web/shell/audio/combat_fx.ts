@@ -1,6 +1,6 @@
-import { clamp, PENTATONIC_D, type VoiceRenderCtx } from "./dsp.ts";
+import { clamp, type VoiceRenderCtx } from "./dsp.ts";
 import {
-    addCobre,
+    addFoleyTap,
     addNoise,
     addNoiseSweep,
     addPartial,
@@ -10,38 +10,13 @@ import {
     finalizePcm,
     type StereoPcm,
 } from "./modal_kit.ts";
-import { CombatAudioSubtype, EliminationAudioSubtype, LandExpandSubtype, StreakStingerSubtype } from "./types.ts";
-
-const COMBO_RATIOS: readonly number[] = [1.0, 1.122, 1.26, 1.498, 1.682, 2.0];
-const COBRE_REF_HZ = 391.11; // G4 base pitch of extracted 01-Cobre-721.flac modes
+import { CombatAudioSubtype, EliminationAudioSubtype } from "./types.ts";
+import { playWildernessExpand } from "./wilderness_fx.ts";
 
 /**
- * Pure warm harmonic pulse in the `Umbral` / `Defeat` / `Victory` family.
- * Zero marimba (`addCobre`), zero snare (`pitch-drop`), zero hiss (`addNoise`).
- */
-function addVelvetPulse(
-    left: Float32Array,
-    right: Float32Array,
-    length: number,
-    rootHz: number,
-    decay: number,
-    amp: number,
-    pan: number,
-    richness: number,
-    delaySec = 0,
-    attackSec = 0.011,
-): void {
-    // Subtle detuned pair creates natural acoustic warmth/weight without any marimba strike or noise.
-    addPartial(left, right, length, rootHz, decay, amp * 0.56, pan * 0.6, delaySec, attackSec);
-    addPartial(left, right, length, rootHz * 1.004, decay * 1.08, amp * 0.34, -pan * 0.6, delaySec + 0.002, attackSec);
-    addPartial(left, right, length, rootHz * 1.498, decay * 1.25, amp * 0.2 * richness, -pan * 0.5, delaySec + 0.004, attackSec * 1.1);
-    addPartial(left, right, length, rootHz * 2.0, decay * 1.45, amp * 0.16 * richness, pan * 0.5, delaySec + 0.003, attackSec * 1.2);
-}
-
-/**
- * Redesigned `AttackOrder` (#1) — ZERO marimba, ZERO tarola/snare, ZERO noise hiss, except
- * Wilderness, whose forest foley (brush, footfall, twig) the owner approved with filtered noise.
- * Rivals keep warm, deep, resonant mini-`Umbral` harmonic pulses differentiated by register and weight.
+ * `AttackOrder` (#1) — Civilization-style quiet, unpitched board-piece foley.
+ * Zero musical notes, zero chords, zero marimba, zero snare, zero rising tunes.
+ * Rapid repeated taps feel like softly moving wood/stone/clay tokens on a felt war map.
  */
 export function renderAttackOrderPcm(
     kindRaw: number,
@@ -51,222 +26,94 @@ export function renderAttackOrderPcm(
 ): StereoPcm {
     const kind = clamp(Math.round(kindRaw), 0, 3);
     const slot = clamp(Math.round(targetSlot), 0, 7);
-    const step = Math.max(0, Math.round(comboStep));
     const intensity = clamp(intensityRaw, 0.2, 1.0);
+    const { left, right, length } = createStereo(0.085);
 
-    const accent = step === 2 || (step > 2 && step % 3 === 2);
-    const { left, right, length } = createStereo(accent ? 0.34 : 0.24);
-    const ratio = COMBO_RATIOS[Math.min(step, COMBO_RATIOS.length - 1)];
-    const lift = 1 + (ratio - 1) * 0.25;
-    const slotShift = 1 + (slot - 3.5) * 0.022;
-    const pan = step % 2 === 0 ? -0.14 : 0.14;
-    const weight = 0.74 + 0.3 * intensity;
+    const baseByKind = [210, 172, 148, 128]; // Wilderness light clay -> Human dense stone
+    const hardByKind = [0.22, 0.34, 0.48, 0.58];
+    const slotJitter = 0.92 + (slot / 7) * 0.16;
+    const hz = baseByKind[kind] * slotJitter;
+    const pan = comboStep % 2 === 0 ? -0.1 : 0.1;
+    const amp = 0.42 + 0.18 * intensity;
 
-    if (kind === CombatAudioSubtype.Wilderness) {
-        // Forest foley, the Forage school (docs/attack-themes.md): filtered noise is approved here.
-        // Brush rustle grains, a footfall on dirt and a twig snap, over a faint D3 so combos still climb.
-        const seed = (slot * 7919 + step * 104729 + 1) | 1;
-        const jitter = (n: number) => {
-            let h = Math.imul(seed ^ Math.imul(n + 1, 0x9e3779b9), 0x85ebca6b);
-            h ^= h >>> 13;
-            h = Math.imul(h, 0xc2b2ae35);
-            return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-        };
-        const grains = accent ? 3 : 2;
-        for (let g = 0; g < grains; g++) {
-            const from = (2400 + 1800 * jitter(g)) * lift;
-            const side = g % 2 === 0 ? pan : -pan;
-            addNoiseSweep(left, right, length, from, from * (1.5 + 0.6 * jitter(g + 7)), 1.1, 0.06 + 0.06 * jitter(g + 3),
-                0.5 * weight, side * 2, -side * 1.5, seed + g * 977, 0.035 * g + 0.02 * jitter(g + 5), 0.3);
-        }
-        addNoise(left, right, length, 170 * slotShift, 140, 38, 0.55 * weight, 0, seed ^ 0x5bd1, 0, 0.004);
-        addPartial(left, right, length, 88 * slotShift, 30, 0.3 * weight, 0, 0, 0.003);
-        const snap = 0.05 + 0.08 * jitter(11);
-        addNoise(left, right, length, (2600 + 1400 * jitter(13)) * lift, 1600, 320, 0.4 * weight, -pan * 3, seed ^ 0x2c9f, snap, 0.0005);
-        addPartial(left, right, length, (1500 + 700 * jitter(17)) * lift, 140, 0.12 * weight, -pan * 3, snap, 0.0005);
-        addVelvetPulse(left, right, length, 146.83 * slotShift * lift, 9.8, 0.18 * weight, pan, 0.4, 0, 0.012);
-    } else if (kind === CombatAudioSubtype.Tribe) {
-        // Deeper earthy A2 pulse with warm body.
-        const root = 110.0 * slotShift * lift; // A2
-        addVelvetPulse(left, right, length, root, 8.8, 0.84 * weight, pan, 0.82, 0, 0.01);
-        addPartial(left, right, length, root * 0.5, 7.2, 0.22 * weight, 0, 0, 0.012);
-        if (accent) addVelvetPulse(left, right, length, root * 1.26, 7.2, 0.36 * weight, -pan, 0.62, 0.04, 0.014);
-    } else if (kind === CombatAudioSubtype.Nation) {
-        // Imperial G2 + D3 bronze-pad warmth.
-        const root = 98.0 * slotShift * lift; // G2
-        addVelvetPulse(left, right, length, root, 7.8, 0.82 * weight, pan, 0.95, 0, 0.011);
-        addPartial(left, right, length, root * 1.498, 8.2, 0.28 * weight, -pan * 0.7, 0.008, 0.014);
-        if (accent) addVelvetPulse(left, right, length, root * 2.0, 6.8, 0.38 * weight, -pan, 0.72, 0.036, 0.015);
-    } else {
-        // Human: deep mini-Umbral chordal command (D2 + A2 + D3 + subtle F#3).
-        const root = 73.42 * slotShift * lift; // D2
-        addVelvetPulse(left, right, length, root * 2.0, 7.2, 0.76 * weight, pan, 1.0, 0, 0.01);
-        addPartial(left, right, length, root, 6.0, 0.42 * weight, 0, 0, 0.012);
-        addPartial(left, right, length, root * 1.498, 6.8, 0.3 * weight, -pan * 0.6, 0.006, 0.012);
-        if (accent) addPartial(left, right, length, root * 2.52, 6.4, 0.22 * weight, -pan, 0.038, 0.016);
+    addFoleyTap(left, right, length, hz, hardByKind[kind], amp, pan, 0, 1500 + kind * 97 + slot * 13);
+    if (kind >= CombatAudioSubtype.Nation && intensity > 0.65) {
+        // Barely perceptible second low weight settle for heavy committed orders.
+        addFoleyTap(left, right, length, hz * 0.72, 0.14, amp * 0.32, -pan * 0.5, 0.018, 1700 + slot * 19);
     }
-
-    return finalizePcm(left, right, accent ? 0.7 : 0.62, 0.065);
+    return finalizePcm(left, right, 0.36 + 0.1 * intensity, 0.025);
 }
 
-/** Normalized `PlayerEliminated` (#10) in the same warm bronze/steel modal language. */
+/** `PlayerEliminated` (#10) — grounded monumental impact (kept rare and dramatic). */
 export function renderPlayerEliminatedPcm(kindRaw: number, bounty: boolean): StereoPcm {
     const kind = clamp(Math.round(kindRaw), 0, 2);
-    const { left, right, length } = createStereo([0.66, 0.92, 1.2][kind]);
-
+    const { left, right, length } = createStereo([0.52, 0.82, 1.08][kind]);
     if (kind === EliminationAudioSubtype.Tribe) {
-        addSubDrop(left, right, length, 140, 68, 18, 9.5, 0.44, 1.5, 0.12);
-        addCobre(left, right, length, 0.562, 1.55, 0.72, -0.18, 0.0, 0.25, 0.45);
-        addCobre(left, right, length, 0.75, 1.45, 0.78, 0.18, 0.068, 0.22, 0.55);
+        addSubDrop(left, right, length, 118, 52, 16, 7.5, 0.52, 1.5, 0.1);
+        addFoleyTap(left, right, length, 210, 0.45, 0.36, 0, 0.0, 2101);
     } else if (kind === EliminationAudioSubtype.Nation) {
-        addSubDrop(left, right, length, 118, 56, 15, 7.2, 0.5, 1.5, 0.12);
-        addCobre(left, right, length, 0.375, 1.35, 0.74, -0.2, 0.0, 0.25, 0.62);
-        addCobre(left, right, length, 0.562, 1.35, 0.68, 0.2, 0.055, 0.2, 0.65);
-        addCobre(left, right, length, 0.75, 1.3, 0.72, -0.1, 0.125, 0.2, 0.7);
+        addSubDrop(left, right, length, 102, 46, 14, 5.8, 0.58, 1.5, 0.12);
+        addFoleyTap(left, right, length, 165, 0.5, 0.34, -0.12, 0.0, 2203);
+        addPartial(left, right, length, 146.83, 3.8, 0.22, 0, 0.02, 0.012);
     } else {
-        addSubDrop(left, right, length, 102, 48, 14, 5.8, 0.56, 1.5, 0.12);
-        addPartial(left, right, length, 73.42, 2.8, 0.3, 0, 0.0, 0.006);
-        addCobre(left, right, length, 0.375, 1.2, 0.74, -0.22, 0.0, 0.25, 0.65);
-        addCobre(left, right, length, 0.562, 1.25, 0.66, 0.22, 0.065, 0.2, 0.68);
-        addSubDrop(left, right, length, 146.83, 73.42, 18, 8.2, 0.34, 1.5, 0.1, 0.155, 0.08);
-        addCobre(left, right, length, 0.75, 1.15, 0.78, -0.14, 0.155, 0.25, 0.78);
-        addCobre(left, right, length, 0.945, 1.25, 0.58, 0.18, 0.175, 0.15, 0.72);
-        addCobre(left, right, length, 1.125, 1.35, 0.44, 0.0, 0.22, 0.12, 0.65);
+        addSubDrop(left, right, length, 94, 40, 12, 4.4, 0.66, 1.5, 0.12);
+        addPartial(left, right, length, 73.42, 2.4, 0.34, 0, 0.01, 0.014);
+        addPartial(left, right, length, 146.83, 3.0, 0.2, -0.14, 0.02, 0.016);
+        addFoleyTap(left, right, length, 150, 0.52, 0.34, 0.1, 0.0, 2309);
+        addFoleyTap(left, right, length, 240, 0.48, 0.2, -0.18, 0.085, 2333);
     }
-
     if (bounty) {
-        addPartial(left, right, length, 587.33, 6.8, 0.2, -0.16, 0.19, 0.003);
-        addPartial(left, right, length, 880.0, 8.5, 0.13, 0.2, 0.255, 0.003);
+        addFoleyTap(left, right, length, 640, 0.78, 0.22, 0.18, 0.15, 2399);
     }
-
-    return finalizePcm(left, right, kind === EliminationAudioSubtype.Human ? 0.8 : 0.74, 0.07);
+    return finalizePcm(left, right, kind === EliminationAudioSubtype.Human ? 0.7 : 0.56, 0.075);
 }
 
-function renderDeployTroops(): StereoPcm {
-    const { left, right, length } = createStereo(0.36);
-    addPartial(left, right, length, 146.83, 7.5, 0.26, -0.12, 0, 0.005);
-    addCobre(left, right, length, 0.5, 1.7, 0.68, -0.16, 0.0, 0.2, 0.5);
-    addCobre(left, right, length, 0.625, 1.65, 0.56, 0.16, 0.055, 0.18, 0.55);
-    addNoise(left, right, length, 520, 260, 22, 0.12, 0, 6101, 0.0, 0.004);
-    return finalizePcm(left, right, 0.66);
-}
-
-function renderAttackStalled(intensity: number): StereoPcm {
-    const { left, right, length } = createStereo(0.42);
-    const w = 0.7 + 0.3 * clamp(intensity, 0.2, 1);
-    addCobre(left, right, length, 0.562, 1.8, 0.64 * w, -0.12, 0.0, 0.18, 0.38);
-    addCobre(left, right, length, 0.422, 1.6, 0.6 * w, 0.12, 0.085, 0.15, 0.32);
-    addNoise(left, right, length, 420, 210, 18, 0.14 * w, 0, 6203, 0.04, 0.008);
-    return finalizePcm(left, right, 0.62);
+function renderAttackStalled(): StereoPcm {
+    const { left, right, length } = createStereo(0.11);
+    addFoleyTap(left, right, length, 138, 0.16, 0.4, 0, 0, 2401);
+    return finalizePcm(left, right, 0.3, 0.03);
 }
 
 function renderUnderAttack(severity: number): StereoPcm {
-    // Urgent yet dignified double bronze warning pulse (no siren, no cicada, no croak).
+    // Muted low double-thud warning — felt, urgent, zero siren/tune.
     const sev = clamp(severity, 0.25, 1.0);
-    const { left, right, length } = createStereo(0.58);
-    addSubDrop(left, right, length, 110, 58, 12, 6.4, 0.4 + 0.22 * sev, 1.5, 0.14, 0.0, -0.12);
-    addCobre(left, right, length, 0.375, 1.4, 0.68 + 0.16 * sev, -0.22, 0.0, 0.3, 0.65);
-    addPartial(left, right, length, 155.56, 5.2, 0.24 * sev, 0.22, 0.012, 0.004); // Eb3 subtle tension
-    addSubDrop(left, right, length, 98, 52, 12, 5.4, 0.44 + 0.24 * sev, 1.5, 0.14, 0.175, 0.12);
-    addCobre(left, right, length, 0.354, 1.3, 0.72 + 0.18 * sev, 0.22, 0.175, 0.28, 0.68);
-    addPartial(left, right, length, 220.0, 4.6, 0.18 * sev, -0.18, 0.18, 0.004);
-    return finalizePcm(left, right, 0.72 + 0.14 * sev, 0.06);
+    const { left, right, length } = createStereo(0.38);
+    addSubDrop(left, right, length, 98, 52, 13, 7.6, 0.44 + 0.18 * sev, 1.5, 0.08, 0.0, -0.1);
+    addFoleyTap(left, right, length, 175, 0.34, 0.32, -0.12, 0.0, 2503);
+    addSubDrop(left, right, length, 90, 48, 13, 6.8, 0.48 + 0.2 * sev, 1.5, 0.08, 0.155, 0.1);
+    addFoleyTap(left, right, length, 160, 0.36, 0.34, 0.12, 0.155, 2521);
+    return finalizePcm(left, right, 0.58 + 0.1 * sev, 0.055);
 }
 
 function renderLandExpand(beach: boolean, intensity: number): StereoPcm {
-    const { left, right, length } = createStereo(beach ? 0.36 : 0.28);
-    const w = 0.5 + 0.5 * clamp(intensity, 0.1, 1);
+    const { left, right, length } = createStereo(beach ? 0.28 : 0.2);
+    const w = 0.4 + 0.4 * clamp(intensity, 0.1, 1);
     if (beach) {
-        addNoiseSweep(left, right, length, 380, 1250, 1.3, 0.32, 0.36 * w, -0.25, 0.25, 6311, 0, 0.32);
-        addNoiseSweep(left, right, length, 1100, 420, 1.6, 0.26, 0.22 * w, 0.15, -0.15, 6317, 0.06, 0.24);
+        addNoiseSweep(left, right, length, 340, 920, 1.2, 0.24, 0.18 * w, -0.2, 0.2, 6311, 0, 0.35);
     } else {
-        addNoiseSweep(left, right, length, 720, 1480, 1.9, 0.22, 0.24 * w, -0.2, 0.2, 6329, 0, 0.22);
-        addNoise(left, right, length, 1850, 760, 26, 0.14 * w, 0.1, 6337, 0.02, 0.008);
+        addNoise(left, right, length, 920, 420, 32, 0.12 * w, 0, 6329, 0, 0.008);
     }
-    return finalizePcm(left, right, 0.36 * w + 0.1);
+    return finalizePcm(left, right, 0.2, 0.05);
 }
 
 function renderLandCombat(kind: number, intensity: number): StereoPcm {
-    const w = 0.6 + 0.4 * clamp(intensity, 0.1, 1);
-    const { left, right, length } = createStereo(0.24);
-    const rates = [0.68, 0.58, 0.5, 0.45, 0.62];
-    const rate = rates[clamp(Math.round(kind), 0, rates.length - 1)];
-    addCobre(left, right, length, rate, 2.2, 0.72 * w, (kind % 2 ? 1 : -1) * 0.2, 0, 0.34, 0.55);
-    addNoise(left, right, length, 640 + kind * 120, 310, 32, 0.18 * w, 0, 6401 + kind * 17, 0, 0.003);
-    return finalizePcm(left, right, 0.54);
+    const { left, right, length } = createStereo(0.09);
+    const w = 0.5 + 0.4 * clamp(intensity, 0.1, 1);
+    addFoleyTap(left, right, length, 155 + (kind & 3) * 18, 0.28, 0.3 * w, 0, 0, 6401 + kind * 17);
+    return finalizePcm(left, right, 0.24, 0.025);
 }
 
 function renderCounterAttack(): StereoPcm {
-    // Decisive upward bronze response — energizing without snare slap.
-    const { left, right, length } = createStereo(0.4);
-    addCobre(left, right, length, 0.5, 1.75, 0.72, -0.2, 0.0, 0.25, 0.62);
-    addCobre(left, right, length, 0.75, 1.5, 0.8, 0.2, 0.062, 0.26, 0.72);
-    addPartial(left, right, length, 587.33, 6.2, 0.18, 0.0, 0.115, 0.005);
-    return finalizePcm(left, right, 0.7);
+    const { left, right, length } = createStereo(0.18);
+    addFoleyTap(left, right, length, 168, 0.42, 0.46, -0.1, 0, 6451);
+    addFoleyTap(left, right, length, 232, 0.52, 0.38, 0.1, 0.052, 6469);
+    return finalizePcm(left, right, 0.42, 0.035);
 }
 
 function renderAttackCancelled(): StereoPcm {
-    // Clean, quiet descending settle — zero noise sweep ("FFFFF"), zero marimba.
-    const { left, right, length } = createStereo(0.18);
-    addPartial(left, right, length, 220.0, 22, 0.34, 0.08, 0.0, 0.005); // A3
-    addPartial(left, right, length, 164.81, 18, 0.3, -0.08, 0.042, 0.006); // E3
-    return finalizePcm(left, right, 0.36, 0.04);
-}
-
-function renderCascadeStep(stepRaw: number): StereoPcm {
-    const step = clamp(Math.round(stepRaw), 1, 8);
-    const { left, right, length } = createStereo(0.32);
-    const hz = PENTATONIC_D[step - 1];
-    const pan = step % 2 ? -0.2 : 0.2;
-    addCobre(left, right, length, hz / COBRE_REF_HZ, 1.55, 0.84, pan, 0, 0.18, 0.62 + step * 0.03);
-    if (step >= 5) {
-        addPartial(left, right, length, hz * 1.5, 5.6, 0.18, -pan, 0.032, 0.004);
-    }
-    return finalizePcm(left, right, 0.64 + step * 0.018);
-}
-
-function renderStreakStinger(kindRaw: number, tierRaw: number): StereoPcm {
-    // Discreet background accompaniment across all streak types — zero marimba, zero noise sweep.
-    const kind = kindRaw & 15;
-    const tier = clamp(tierRaw, 1, 8);
-    const lift = 0.92 + tier * 0.04;
-    const { left, right, length } = createStereo(0.52);
-    switch (kind) {
-        case StreakStingerSubtype.Naval:
-            addPartial(left, right, length, 146.83 * lift, 4.4, 0.28, -0.18, 0.0, 0.022);
-            addPartial(left, right, length, 220.0 * lift, 4.8, 0.22, 0.18, 0.065, 0.024);
-            return finalizePcm(left, right, 0.36, 0.08);
-        case StreakStingerSubtype.Nuclear:
-            addSubDrop(left, right, length, 88, 42, 10, 4.8, 0.42, 1.5, 0.1);
-            addPartial(left, right, length, 146.83 * lift * 0.85, 4.2, 0.22, 0, 0.02, 0.02);
-            return finalizePcm(left, right, 0.42, 0.08);
-        case StreakStingerSubtype.Upgrade:
-            addPartial(left, right, length, 196.0 * lift, 5.2, 0.26, -0.14, 0.0, 0.018);
-            addPartial(left, right, length, 293.66 * lift, 5.4, 0.22, 0.14, 0.065, 0.02);
-            return finalizePcm(left, right, 0.34, 0.08);
-        case StreakStingerSubtype.Capture:
-            addSubDrop(left, right, length, 118, 56, 15, 7.2, 0.38, 1.5, 0.08);
-            addPartial(left, right, length, 146.83 * lift, 4.6, 0.26, -0.12, 0.0, 0.016);
-            addPartial(left, right, length, 220.0 * lift, 4.8, 0.2, 0.12, 0.06, 0.018);
-            return finalizePcm(left, right, 0.4, 0.08);
-        case StreakStingerSubtype.Landing:
-            addPartial(left, right, length, 164.81 * lift, 4.8, 0.26, -0.16, 0.0, 0.02);
-            addPartial(left, right, length, 246.94 * lift, 5.2, 0.2, 0.16, 0.06, 0.022);
-            return finalizePcm(left, right, 0.36, 0.08);
-        case StreakStingerSubtype.ComboDefense:
-            addPartial(left, right, length, 196.0 * lift * 0.9, 4.8, 0.26, -0.14, 0.0, 0.02);
-            addPartial(left, right, length, 146.83 * lift * 0.9, 4.4, 0.26, 0.14, 0.065, 0.022);
-            return finalizePcm(left, right, 0.36, 0.08);
-        case StreakStingerSubtype.TerritoryAdvance:
-            addPartial(left, right, length, 146.83 * lift * 0.85, 5.0, 0.24, -0.16, 0.0, 0.026);
-            addPartial(left, right, length, 220.0 * lift * 0.85, 5.6, 0.18, 0.16, 0.06, 0.028);
-            return finalizePcm(left, right, 0.3, 0.09);
-        default:
-            // ComboOffense
-            addPartial(left, right, length, 196.0 * lift, 5.0, 0.26, -0.14, 0.0, 0.018);
-            addPartial(left, right, length, 293.66 * lift, 4.8, 0.22, 0.14, 0.065, 0.02);
-            return finalizePcm(left, right, 0.36, 0.08);
-    }
+    const { left, right, length } = createStereo(0.09);
+    addFoleyTap(left, right, length, 148, 0.14, 0.34, 0, 0, 6509);
+    return finalizePcm(left, right, 0.24, 0.025);
 }
 
 const playAtk = createPcmPlayer((k) => {
@@ -277,8 +124,7 @@ const playElim = createPcmPlayer((k) => {
     const [a, b] = k.split(":").map(Number);
     return renderPlayerEliminatedPcm(a, b === 1);
 });
-const playDeploy = createPcmPlayer(() => renderDeployTroops());
-const playStalled = createPcmPlayer((k) => renderAttackStalled(Number(k)));
+const playStalled = createPcmPlayer(() => renderAttackStalled());
 const playUnder = createPcmPlayer((k) => renderUnderAttack(Number(k)));
 const playExpand = createPcmPlayer((k) => {
     const [b, i] = k.split(":").map(Number);
@@ -290,11 +136,6 @@ const playLand = createPcmPlayer((k) => {
 });
 const playCounter = createPcmPlayer(() => renderCounterAttack());
 const playCancel = createPcmPlayer(() => renderAttackCancelled());
-const playCascade = createPcmPlayer((k) => renderCascadeStep(Number(k)));
-const playStreak = createPcmPlayer((k) => {
-    const [a, b] = k.split(":").map(Number);
-    return renderStreakStinger(a, b);
-});
 
 export function playAttackOrder(
     v: VoiceRenderCtx,
@@ -302,137 +143,82 @@ export function playAttackOrder(
     targetSlot: number,
     comboStep: number,
     intensity: number,
-    gain = 0.88,
+    gain = 0.72,
 ): void {
-    const qInt = Math.round(clamp(intensity, 0.2, 1.0) * 4) / 4;
-    playAtk(v, `${kind & 3}:${targetSlot & 7}:${Math.min(comboStep, 5)}:${qInt}`, gain);
+    const qInt = Math.round(clamp(intensity, 0.2, 1.0) * 2) / 2;
+    playAtk(v, `${kind & 3}:${targetSlot & 7}:${comboStep & 1}:${qInt}`, gain);
 }
 
-export function playPlayerEliminated(v: VoiceRenderCtx, kind: number, bounty: boolean, gain = 0.9): void {
+export function playPlayerEliminated(v: VoiceRenderCtx, kind: number, bounty: boolean, gain = 0.88): void {
     playElim(v, `${clamp(Math.round(kind), 0, 2)}:${bounty ? 1 : 0}`, gain);
 }
 
-export function playDeployTroops(v: VoiceRenderCtx): void {
-    playDeploy(v, "0", 0.84);
-}
-export function playAttackStalled(v: VoiceRenderCtx, intensity: number): void {
-    playStalled(v, String(Math.round(clamp(intensity, 0.2, 1) * 2) / 2), 0.78);
-}
-export function playUnderAttack(v: VoiceRenderCtx, severity: number): void {
-    playUnder(v, String(Math.round(clamp(severity, 0.25, 1) * 3) / 3), 0.9);
-}
-export function playLandExpand(v: VoiceRenderCtx, beach: boolean, intensity: number): void {
-    playExpand(v, `${beach ? 1 : 0}:${Math.round(clamp(intensity, 0.1, 1) * 2) / 2}`, 0.56);
-}
-export function playLandCombat(v: VoiceRenderCtx, kind: number, intensity: number): void {
-    playLand(v, `${kind & 7}:${Math.round(clamp(intensity, 0.1, 1) * 2) / 2}`, 0.66);
-}
-export function playCounterAttack(v: VoiceRenderCtx): void {
-    playCounter(v, "0", 0.86);
-}
-export function playAttackCancelled(v: VoiceRenderCtx): void {
-    playCancel(v, "0", 0.72);
-}
-export function playCascadeStep(v: VoiceRenderCtx, step: number): void {
-    playCascade(v, String(clamp(Math.round(step), 1, 8)), 0.78);
-}
-export function playStreakStinger(v: VoiceRenderCtx, kind: number, tier: number): void {
-    const masked = kind & 15;
-    const gain = masked === StreakStingerSubtype.TerritoryAdvance ? 0.5 : 0.62;
-    playStreak(v, `${masked}:${clamp(Math.round(tier), 1, 8)}`, gain);
-}
+export const playDeployTroops = (_v: VoiceRenderCtx): void => {};
+export const playAttackStalled = (v: VoiceRenderCtx, _intensity: number): void => playStalled(v, "0", 0.56);
+export const playUnderAttack = (v: VoiceRenderCtx, severity: number): void =>
+    playUnder(v, String(Math.round(clamp(severity, 0.25, 1) * 2) / 2), 0.78);
+export const playLandExpand = (v: VoiceRenderCtx, beach: boolean, intensity: number): void => {
+    if (!beach) {
+        playWildernessExpand(v, intensity, 0.48);
+        return;
+    }
+    playExpand(v, `1:${Math.round(clamp(intensity, 0.1, 1) * 2) / 2}`, 0.36);
+};
+export const playLandCombat = (v: VoiceRenderCtx, kind: number, intensity: number): void =>
+    playLand(v, `${kind & 3}:${Math.round(clamp(intensity, 0.1, 1) * 2) / 2}`, 0.42);
+export const playCounterAttack = (v: VoiceRenderCtx): void => playCounter(v, "0", 0.64);
+export const playAttackCancelled = (v: VoiceRenderCtx): void => playCancel(v, "0", 0.48);
+
+// Intentionally silent per Civilization restraint pass — removes nagging continuous tunes.
+export const playCascadeStep = (v: VoiceRenderCtx, _step: number): void => v.registerDuration(0.02);
+export const playStreakStinger = (v: VoiceRenderCtx, _kind: number, _tier: number): void => v.registerDuration(0.02);
 
 /**
- * `Defense` (#70): a post in the sound school of its Era (docs/defense-vfx.md).
- * `moment` 0 raise, 1 volley, 2 breach; `variant` 0–3 reseeds the grains.
+ * `KillStreak` / `MultiKill` / `RAMPAGE!` (#9) — last Micelio cue replaced!
+ * Restrained, deep, dignified bronze/stone strike scaled subtly by tier (zero call/bloom/chirp/trill shriek).
  */
-export function renderDefensePcm(eraRaw: number, momentRaw: number, variantRaw: number): StereoPcm {
-    const era = clamp(Math.round(eraRaw), 0, 7);
-    const moment = clamp(Math.round(momentRaw), 0, 2);
-    const variant = clamp(Math.round(variantRaw), 0, 3);
-    const { left, right, length } = createStereo(moment === 1 ? 0.42 : 0.6);
-    const seed = (era * 7919 + moment * 104729 + variant * 15485863 + 1) | 1;
-    const j = (n: number) => {
-        let h = Math.imul(seed ^ Math.imul(n + 1, 0x9e3779b9), 0x85ebca6b);
-        h ^= h >>> 13;
-        h = Math.imul(h, 0xc2b2ae35);
-        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-    };
-    const pan = (j(0) - 0.5) * 0.4;
-    const heavy = moment === 2 ? 1.35 : 1;
-
-    switch (era) {
-        case 0: // Wood: sling whirr, then knocks of stone on stakes.
-            addNoiseSweep(left, right, length, 380, 1300, 1.4, 0.14, 0.32, -pan, pan, seed, 0, 0.5);
-            for (let k = 0; k < 2; k++) {
-                const at = 0.12 + 0.06 * k + 0.02 * j(k + 1);
-                addPartial(left, right, length, (170 + 60 * j(k + 3)) * heavy, 38, 0.5, pan, at, 0.002);
-                addNoise(left, right, length, 900, 700, 120, 0.3, pan, seed + k, at, 0.001);
-            }
-            break;
-        case 1: // Bronze: bowstrings and a shield ring.
-            for (let k = 0; k < 3; k++) {
-                addNoiseSweep(left, right, length, 2600, 1500, 3, 0.07, 0.18, pan, -pan, seed + k * 31, 0.025 * k, 0.15);
-            }
-            addCobre(left, right, length, 0.75 + 0.1 * j(4), 1.2 * heavy, 0.55, pan, 0.16, 0.25, 0.7);
-            break;
-        case 2: // Stone: crossbow twang and a dry stone thud.
-            addPartial(left, right, length, 196 * (1 + 0.04 * j(5)), 22, 0.32, pan, 0, 0.001);
-            addPartial(left, right, length, 392 * (1 + 0.04 * j(5)), 30, 0.14, pan, 0, 0.001);
-            addSubDrop(left, right, length, 120 * heavy, 60, 14, 11, 0.4, 1.5, 0.12, 0.1, pan);
-            addNoise(left, right, length, 600, 500, 60, 0.28, pan, seed, 0.1, 0.002);
-            break;
-        case 3: // Powder: a cannon report and its rolling tail.
-            addSubDrop(left, right, length, 110 * heavy, 42, 16, 6, 0.7, 1.5, 0.18, 0, pan);
-            addNoise(left, right, length, 320, 380, 18, 0.45, pan, seed, 0, 0.003);
-            addNoise(left, right, length, 1400, 1200, 70, 0.18, pan, seed + 9, 0.004, 0.001);
-            break;
-        case 4: // Machine gun: a burst of five rattles over trench mud.
-            for (let k = 0; k < 5; k++) {
-                const at = 0.045 * k + 0.008 * j(k + 2);
-                addNoise(left, right, length, 1300 + 400 * j(k + 6), 900, 150, 0.36, pan, seed + k * 17, at, 0.0008);
-                addPartial(left, right, length, 140, 60, 0.18, pan, at, 0.001);
-            }
-            break;
-        case 5: // Flak: two airy thumps under a low siren.
-            addPartial(left, right, length, 233 + 12 * j(7), 3.2, 0.12, -pan, 0, 0.06);
-            for (let k = 0; k < 2; k++) {
-                addSubDrop(left, right, length, 150 * heavy, 70, 20, 10, 0.42, 1.5, 0.12, 0.06 + 0.13 * k, pan);
-                addNoise(left, right, length, 700, 600, 45, 0.24, pan, seed + k, 0.06 + 0.13 * k, 0.002);
-            }
-            break;
-        case 6: // Modern: radar chirps, then a tight interceptor burst.
-            addPartial(left, right, length, 1760, 40, 0.16, pan, 0, 0.002);
-            addPartial(left, right, length, 2350, 40, 0.13, pan, 0.06, 0.002);
-            for (let k = 0; k < 3; k++) {
-                addNoise(left, right, length, 2200, 1400, 220, 0.26, pan, seed + k * 5, 0.12 + 0.03 * k, 0.0006);
-            }
-            addSubDrop(left, right, length, 130 * heavy, 80, 22, 14, 0.3, 1.5, 0.1, 0.13, pan);
-            break;
-        default: // Energy: a rising charge and a shimmering hit on the field.
-            addNoiseSweep(left, right, length, 300, 3400, 6, 0.18, 0.26, -pan, pan, seed, 0, 0.7);
-            addPartial(left, right, length, 880 * heavy, 7, 0.22, pan, 0.14, 0.004);
-            addPartial(left, right, length, 880 * 1.498, 9, 0.12, -pan, 0.15, 0.004);
-            addPartial(left, right, length, 880 * 2.01, 12, 0.08, pan, 0.16, 0.004);
-            break;
+function renderKillStreak(tierRaw: number): StereoPcm {
+    const tier = clamp(Math.round(tierRaw), 1, 8);
+    const high = tier >= 5;
+    const { left, right, length } = createStereo(high ? 0.68 : 0.44);
+    const rootHz = 98 - Math.min(tier, 6) * 4; // stays grounded (94..74 Hz), never jumps up into shrill highs
+    addSubDrop(left, right, length, rootHz * 1.15, rootHz * 0.48, 12, high ? 4.2 : 6.0, 0.56, 1.5, 0.1);
+    addFoleyTap(left, right, length, 165, 0.46, 0.36, -0.06, 0.0, 8101 + tier * 17);
+    if (tier >= 3) {
+        addPartial(left, right, length, 146.83, 3.6, 0.22, 0.08, 0.02, 0.016); // warm D3 anchor
     }
+    if (high) {
+        // Dignified second low hit for RAMPAGE / high streaks (no loud jumping chime).
+        addFoleyTap(left, right, length, 148, 0.5, 0.3, 0.08, 0.135, 8209 + tier * 13);
+        addPartial(left, right, length, 73.42, 2.5, 0.32, 0, 0.02, 0.02);
+        addPartial(left, right, length, 220.0, 4.0, 0.16, -0.1, 0.14, 0.02);
+    }
+    return finalizePcm(left, right, high ? 0.6 : 0.48, 0.075);
+}
+const playKs = createPcmPlayer((k) => renderKillStreak(Number(k)));
+export const playKillStreak = (v: VoiceRenderCtx, tier: number): void =>
+    playKs(v, String(clamp(Math.round(tier), 1, 8)), 0.78);
+
+function renderDefense(era: number, moment: number, variant: number): StereoPcm {
+    const hard = clamp(0.28 + era * 0.06 + (variant & 3) * 0.03, 0.25, 0.85);
+    const { left, right, length } = createStereo(moment === 2 ? 0.34 : 0.18);
     if (moment === 0) {
-        // Raise: the school's gesture lands on a calm rising fifth so a new wall reads as good news.
-        addVelvetPulse(left, right, length, 146.83, 6.5, 0.5, pan, 0.9, 0.05, 0.02);
-        addVelvetPulse(left, right, length, 220.0, 6.0, 0.4, -pan, 0.9, 0.14, 0.02);
-    } else if (moment === 2) {
-        // Breach: debris and a falling body under the school's hit.
-        addNoise(left, right, length, 500, 650, 22, 0.3, pan, seed ^ 0x77, 0.02, 0.003);
-        addSubDrop(left, right, length, 95, 45, 12, 5.5, 0.45, 1.5, 0.1, 0.02, pan);
+        // Shield raise — solid low-mid wooden/iron thump.
+        addFoleyTap(left, right, length, 148 + era * 8, hard, 0.38, -0.05, 0, 7701 + era * 13 + variant);
+    } else if (moment === 1) {
+        // Volley — crisp short double contact.
+        addFoleyTap(left, right, length, 210 + era * 10, hard, 0.34, -0.1, 0, 7801 + era * 13 + variant);
+        addFoleyTap(left, right, length, 240 + era * 10, hard, 0.28, 0.1, 0.042, 7823 + variant);
+    } else {
+        // Breach — heavy low thud.
+        addSubDrop(left, right, length, 102, 42, 13, 6.2, 0.56, 1.5, 0.12);
+        addFoleyTap(left, right, length, 140, hard, 0.38, 0, 0.01, 7907 + variant);
     }
-    return finalizePcm(left, right, moment === 1 ? 0.56 : 0.68, 0.06);
+    return finalizePcm(left, right, moment === 2 ? 0.54 : 0.36, 0.04);
 }
-
-const playDefenseVoice = createPcmPlayer((k) => {
-    const [a, b, c] = k.split(":").map(Number);
-    return renderDefensePcm(a, b, c);
+const playDef = createPcmPlayer((k) => {
+    const [e, m, v] = k.split(":").map(Number);
+    return renderDefense(e, m, v);
 });
-
-export function playDefense(v: VoiceRenderCtx, era: number, moment: number, variant: number): void {
-    playDefenseVoice(v, `${era & 7}:${moment & 3}:${variant & 3}`, moment === 1 ? 0.7 : 0.86);
-}
+export const playDefense = (v: VoiceRenderCtx, era: number, moment: number, variant: number): void =>
+    playDef(v, `${era & 7}:${moment & 3}:${variant & 3}`, 0.72);

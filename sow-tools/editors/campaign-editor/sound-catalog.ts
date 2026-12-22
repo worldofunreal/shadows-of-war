@@ -7,7 +7,6 @@
  * catalog entry so it can be auditioned immediately.
  */
 
-import type { Sound } from "../../../sow-web/shell/audio/dsp.ts";
 import {
   AbilityAudioFamily,
   ArsenalActionSubtype,
@@ -121,18 +120,19 @@ const NUKE_LEVEL_VARIANTS: readonly CueVariantSpec[] = [
 const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
   // ── Combat & Land (0–10) ─────────────────────────────────────────────
   [AudioCue.DeployTroops]: {
-    description: "Partitura sincronizada 1:1 con docs/deploy-vfx.md (48 kHz, sin marimba ni FFFFF): marca → caída acelerada → impacto grave con sacudida → 8 piedritas en estéreo → asentamiento grave de polvo. Interrumpir antes del contacto cancela y acorta la caída.",
+    description:
+      "Resíntesis estéreo Warp #3 en código puro (4 capas pre-renderizadas con oscilación procedural min/max: warp 26–48%, sub 100–150%, rocas 64–96%, escombros 32–62%).",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.85,
-    burstIntervalMs: 1450,
+    burstIntervalMs: 1100,
     burstCount: 3,
   },
   [AudioCue.AttackOrder]: {
     description:
-      "Pulsos cálidos estilo mini-Umbral/Defeat (48 kHz, sin marimba, sin tarola y sin hiss): diferencia peso/registro por objetivo + combo armónico.",
+      "Wilderness usa Estaca + banderín en código puro (madera en tierra + tela de lino con oscilación min/max, LPF 3.2 kHz). Tribe/Nation/Human: foley seco sin afinación.",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.65,
-    burstIntervalMs: 170,
+    burstIntervalMs: 210,
     variants: [
       { label: "Wilderness · A", subtype: (0 << 2) | CombatAudioSubtype.Wilderness, intensity: 0.55 },
       { label: "Wilderness · B", subtype: (3 << 2) | CombatAudioSubtype.Wilderness, intensity: 0.7 },
@@ -155,7 +155,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.85,
   },
   [AudioCue.LandExpand]: {
-    description: "Hojarasca y cigarras tierra adentro, espuma y gotas en la costa.",
+    description: "Naturaleza usa Pisada en musgo y tierra en código puro con oscilación min/max; playa usa ruido de costa.",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.72,
     burstIntervalMs: 180,
@@ -178,14 +178,15 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.8,
   },
   [AudioCue.AttackCancelled]: {
-    description: "Retirada limpia y discreta (A3 → E3 secos, sin barrido FFFFF ni marimba).",
+    description: "Retirada corta y seca (foley apagado, 90 ms, sin barrido FFFFF).",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.6,
   },
   [AudioCue.CascadeStep]: {
-    description: "Gotas en escala pentatónica de re al capturar edificios o activar Tactical Surge.",
+    description: "Silenciado (pase de sobriedad estilo Civilization).",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.75,
+    disabledInGame: true,
     burstIntervalMs: 155,
     variants: [
       { label: "Paso 1 (D4)", subtype: 1 },
@@ -199,7 +200,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.KillStreak]: {
-    description: "Racha progresiva de eliminaciones o conquistas seguidas.",
+    description: "Impacto grave y sobrio de piedra/bronce (sin Micelio ni chirridos); doble golpe solo en tier ≥ 5.",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.8,
     burstIntervalMs: 360,
@@ -213,7 +214,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.PlayerEliminated]: {
-    description: "Síntesis física/modal pura (48 kHz, misma familia que AttackOrder/Victory/Defeat): impacto seco de eliminación con remate ascendente.",
+    description: "Impacto grave y corto de eliminación de facción (Tribe, Nation, Human, Human + oro). Sin Micelio.",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.85,
     burstIntervalMs: 950,
@@ -352,9 +353,10 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.BuildingUpgradeProgress]: {
-    description: "Un pulso por intervalo de mejora, con el timbre del edificio activo.",
+    description: "Silenciado (evita golpeteo continuo durante mejoras).",
     recipeFile: "recipes/buildings.ts",
     defaultIntensity: 0.7,
+    disabledInGame: true,
     burstIntervalMs: 420,
     variants: BUILDING_VARIANTS,
   },
@@ -519,7 +521,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
 
   // ── GUI / UX-UI & Subtle AAA Micro-Interactions (42–56, 60–65) ───────
   [AudioCue.UiHover]: {
-    description: "Hover sutil al pasar el cursor sobre botones, CTAs y tarjetas (con glide de tono).",
+    description: "Solo susurro de papel en tarjetas (botones estándar silenciados).",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.5,
     burstIntervalMs: 110,
@@ -532,7 +534,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.UiPress]: {
-    description: "Gota grave al presionar el botón, antes de soltarlo.",
+    description: "Toque corto y apagado al presionar botón (foley seco, 55 ms).",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.5,
     burstIntervalMs: 160,
@@ -683,9 +685,10 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.9,
   },
   [AudioCue.UiCelebrationFly]: {
-    description: "Vuelo de monedas/gemas hacia los contadores en celebraciones.",
+    description: "Silenciado (evita spam en celebraciones).",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.7,
+    disabledInGame: true,
     burstIntervalMs: 110,
     burstCount: 5,
   },
@@ -713,7 +716,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.GoldFlow]: {
-    description: "Canal componible de economía/oro (gasto al construir/mejorar vs. cobro/bounty).",
+    description: "Solo un toque breve en Bounty (Spend y Earn silenciados).",
     recipeFile: "recipes/buildings.ts",
     defaultIntensity: 0.75,
     variants: [
@@ -723,9 +726,10 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.StreakStinger]: {
-    description: "Stingers dedicados para todas las rachas y combos del campo de batalla.",
+    description: "Silenciado (evita contaminación de rachas; solo suenan KillStreak y PlayerEliminated).",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.75,
+    disabledInGame: true,
     burstIntervalMs: 380,
     variants: [
       { label: "Naval (FLEET HUNTER / ADMIRAL)", subtype: (3 << 4) | StreakStingerSubtype.Naval },
@@ -750,9 +754,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
   },
 };
 
-const CUE_INSTRUMENTS: Partial<Record<AudioCueId, readonly Sound[]>> = {
-  [AudioCue.KillStreak]: ["bloom", "call", "chirp", "trill", "thump", "canopy"],
-};
+const CUE_INSTRUMENTS: Partial<Record<AudioCueId, readonly string[]>> = {};
 
 function defaultRecipeFileForCategory(category: AudioCategory): string {
   switch (category) {

@@ -1,6 +1,6 @@
 import { clamp, type VoiceRenderCtx } from "./dsp.ts";
 import {
-    addCobre,
+    addFoleyTap,
     addNoise,
     addNoiseSweep,
     addPartial,
@@ -24,29 +24,25 @@ import {
 // ── Diplomacy ─────────────────────────────────────────────────────────────────
 
 function renderAllianceRequest(): StereoPcm {
-    const { left, right, length } = createStereo(0.46);
-    addNoiseSweep(left, right, length, 520, 1280, 1.6, 0.16, 0.14, -0.2, 0.2, 4101, 0, 0.22);
-    addCobre(left, right, length, 0.625, 1.6, 0.56, -0.14, 0.02, 0.14, 0.58);
-    addCobre(left, right, length, 0.75, 1.55, 0.52, 0.18, 0.11, 0.12, 0.62);
-    return finalizePcm(left, right, 0.52, 0.05);
+    const { left, right, length } = createStereo(0.22);
+    addFoleyTap(left, right, length, 185, 0.3, 0.36, -0.06, 0, 4101);
+    addFoleyTap(left, right, length, 246, 0.36, 0.28, 0.08, 0.065, 4111);
+    return finalizePcm(left, right, 0.34, 0.04);
 }
 
 function renderAllianceFormed(): StereoPcm {
-    const { left, right, length } = createStereo(0.84);
-    addPartial(left, right, length, 146.83, 2.5, 0.24, 0, 0.0, 0.015);
-    addCobre(left, right, length, 0.5, 1.3, 0.62, -0.28, 0.0, 0.16, 0.62);
-    addCobre(left, right, length, 0.625, 1.25, 0.56, 0.28, 0.095, 0.14, 0.64);
-    addCobre(left, right, length, 0.75, 1.25, 0.6, 0.0, 0.2, 0.16, 0.68);
-    addPartial(left, right, length, 440.0, 2.8, 0.18, -0.18, 0.22, 0.014);
-    addPartial(left, right, length, 587.33, 3.2, 0.12, 0.18, 0.26, 0.016);
-    return finalizePcm(left, right, 0.62, 0.07);
+    // Clean, calm, non-buzzing seal double-tap (zero sustained 146/220 Hz ear-drone).
+    const { left, right, length } = createStereo(0.24);
+    addFoleyTap(left, right, length, 168, 0.34, 0.36, -0.06, 0, 4127);
+    addFoleyTap(left, right, length, 214, 0.4, 0.28, 0.08, 0.075, 4139);
+    return finalizePcm(left, right, 0.34, 0.045);
 }
 
 function renderAllianceEnded(): StereoPcm {
-    const { left, right, length } = createStereo(0.46);
-    addCobre(left, right, length, 0.625, 1.75, 0.52, -0.18, 0.0, 0.12, 0.42);
-    addCobre(left, right, length, 0.44, 1.5, 0.54, 0.18, 0.09, 0.12, 0.36);
-    return finalizePcm(left, right, 0.48, 0.055);
+    const { left, right, length } = createStereo(0.24);
+    addFoleyTap(left, right, length, 195, 0.28, 0.34, -0.08, 0, 4153);
+    addFoleyTap(left, right, length, 142, 0.22, 0.32, 0.08, 0.075, 4159);
+    return finalizePcm(left, right, 0.34, 0.045);
 }
 
 function renderBetrayal(victim: boolean): StereoPcm {
@@ -66,123 +62,90 @@ function renderBetrayal(victim: boolean): StereoPcm {
 }
 
 function renderResourceTransfer(subtype: number): StereoPcm {
-    const { left, right, length } = createStereo(0.38);
+    const { left, right, length } = createStereo(0.2);
     switch (subtype) {
         case ResourceAudioSubtype.Rejected:
-            addCobre(left, right, length, 0.5, 2.5, 0.5, -0.08, 0, 0.12, 0.32);
-            addCobre(left, right, length, 0.42, 2.4, 0.48, 0.08, 0.065, 0.1, 0.28);
-            return finalizePcm(left, right, 0.4, 0.04);
+            addFoleyTap(left, right, length, 148, 0.2, 0.34, -0.05, 0, 4241);
+            addFoleyTap(left, right, length, 126, 0.18, 0.3, 0.05, 0.055, 4243);
+            return finalizePcm(left, right, 0.28, 0.03);
         case ResourceAudioSubtype.HelpCall:
-            addCobre(left, right, length, 0.66, 1.65, 0.56, -0.18, 0, 0.14, 0.58);
-            addCobre(left, right, length, 0.88, 1.55, 0.54, 0.18, 0.095, 0.14, 0.64);
-            return finalizePcm(left, right, 0.52, 0.045);
-        case ResourceAudioSubtype.Requested:
-            addCobre(left, right, length, 0.75, 1.9, 0.54, 0, 0, 0.14, 0.55);
-            return finalizePcm(left, right, 0.42, 0.04);
+            addFoleyTap(left, right, length, 210, 0.36, 0.34, -0.1, 0, 4253);
+            addFoleyTap(left, right, length, 260, 0.4, 0.3, 0.1, 0.07, 4259);
+            return finalizePcm(left, right, 0.32, 0.035);
         case ResourceAudioSubtype.Received:
-            addPartial(left, right, length, 587.33, 11, 0.28, -0.14, 0.0, 0.003);
-            addPartial(left, right, length, 739.99, 10, 0.24, 0.14, 0.065, 0.003);
-            addPartial(left, right, length, 880.0, 12, 0.18, 0.0, 0.13, 0.003);
-            return finalizePcm(left, right, 0.42, 0.04);
+            addFoleyTap(left, right, length, 280, 0.46, 0.3, -0.06, 0, 4261);
+            addFoleyTap(left, right, length, 360, 0.52, 0.24, 0.08, 0.055, 4271);
+            return finalizePcm(left, right, 0.26, 0.035);
         default:
-            addCobre(left, right, length, 0.72, 1.9, 0.5, -0.12, 0, 0.14, 0.58);
-            addPartial(left, right, length, 587.33, 12, 0.2, 0.14, 0.05, 0.003);
-            return finalizePcm(left, right, 0.4, 0.04);
+            addFoleyTap(left, right, length, 220, 0.32, 0.3, 0, 0, 4273);
+            return finalizePcm(left, right, 0.24, 0.03);
     }
 }
 
 function renderHeroAbility(family: number): StereoPcm {
-    const { left, right, length } = createStereo(0.58);
-    const rootRates = [0.375, 0.5, 0.66, 0.625, 0.44, 0.562, 0.75, 0.42, 0.54];
-    const rate = rootRates[clamp(Math.round(family), 0, rootRates.length - 1)];
-    if (family === AbilityAudioFamily.Strength || family === AbilityAudioFamily.Conquest) {
-        addSubDrop(left, right, length, 116, 56, 15, 6.8, 0.48, 1.5, 0.12);
-    } else if (family === AbilityAudioFamily.Naval) {
-        addNoiseSweep(left, right, length, 320, 1100, 1.4, 0.36, 0.24, -0.22, 0.22, 4307, 0, 0.24);
-    } else {
-        addNoiseSweep(left, right, length, 480, 1240, 1.7, 0.24, 0.14, -0.18, 0.18, 4327 + family, 0, 0.22);
-    }
-    addCobre(left, right, length, rate, 1.4, 0.68, -0.18, 0.0, 0.2, 0.6);
-    addCobre(left, right, length, rate * 1.498, 1.35, 0.58, 0.18, 0.075, 0.18, 0.66);
-    if (family === AbilityAudioFamily.Income) {
-        addPartial(left, right, length, 880.0, 11, 0.16, 0.16, 0.13, 0.003);
-    }
-    return finalizePcm(left, right, 0.64, 0.06);
+    const { left, right, length } = createStereo(0.38);
+    const hz = 112 + (clamp(Math.round(family), 0, 8) * 14);
+    addSubDrop(left, right, length, hz, hz * 0.48, 14, 7.2, 0.48, 1.5, 0.1);
+    addFoleyTap(left, right, length, hz * 1.4, 0.44, 0.38, -0.08, 0, 4307 + family);
+    addFoleyTap(left, right, length, hz * 1.85, 0.48, 0.24, 0.1, 0.055, 4327 + family);
+    return finalizePcm(left, right, 0.48, 0.05);
 }
 
 function renderEmote(kind: number): StereoPcm {
-    const { left, right, length } = createStereo(0.32);
-    switch (kind) {
-        case EmoteAudioKind.Help:
-            addCobre(left, right, length, 0.75, 1.9, 0.54, -0.12, 0, 0.14, 0.62);
-            addCobre(left, right, length, 1.0, 1.8, 0.48, 0.12, 0.08, 0.12, 0.65);
-            break;
-        case EmoteAudioKind.Threat:
-            addCobre(left, right, length, 0.42, 1.65, 0.62, -0.12, 0, 0.18, 0.45);
-            addPartial(left, right, length, 155.56, 6.2, 0.22, 0.14, 0.03, 0.004);
-            break;
-        case EmoteAudioKind.Celebrate:
-            addCobre(left, right, length, 0.75, 1.9, 0.52, -0.16, 0, 0.14, 0.65);
-            addCobre(left, right, length, 0.945, 1.8, 0.5, 0.0, 0.055, 0.12, 0.68);
-            addCobre(left, right, length, 1.125, 1.75, 0.46, 0.16, 0.11, 0.12, 0.7);
-            break;
-        default:
-            addCobre(left, right, length, 0.68, 2.2, 0.48, 0, 0, 0.12, 0.55);
-            break;
+    const { left, right, length } = createStereo(0.18);
+    const base = kind === EmoteAudioKind.Threat ? 132 : kind === EmoteAudioKind.Celebrate ? 260 : 205;
+    addFoleyTap(left, right, length, base, 0.32, 0.32, 0, 0, 4409 + kind);
+    if (kind === EmoteAudioKind.Help || kind === EmoteAudioKind.Celebrate) {
+        addFoleyTap(left, right, length, base * 1.28, 0.38, 0.24, 0.08, 0.06, 4421 + kind);
     }
-    return finalizePcm(left, right, 0.48, 0.04);
+    return finalizePcm(left, right, 0.26, 0.03);
 }
 
 // ── Match ─────────────────────────────────────────────────────────────────────
 
 function renderMatchPhaseStart(kind: number): StereoPcm {
     const playing = kind === MatchPhaseAudioKind.Playing;
-    const { left, right, length } = createStereo(playing ? 0.92 : 0.62);
+    const { left, right, length } = createStereo(playing ? 0.72 : 0.4);
     if (playing) {
-        addSubDrop(left, right, length, 98, 56, 12, 4.2, 0.5, 1.5, 0.12);
-        addCobre(left, right, length, 0.5, 1.25, 0.68, -0.22, 0.0, 0.2, 0.65);
-        addCobre(left, right, length, 0.75, 1.2, 0.66, 0.22, 0.11, 0.18, 0.72);
-        addCobre(left, right, length, 1.0, 1.15, 0.56, 0.0, 0.24, 0.16, 0.74);
-        return finalizePcm(left, right, 0.68, 0.07);
+        addSubDrop(left, right, length, 94, 48, 12, 4.2, 0.54, 1.5, 0.1);
+        addPartial(left, right, length, 73.42, 2.4, 0.32, 0, 0.01, 0.02);
+        addPartial(left, right, length, 146.83, 3.0, 0.22, 0, 0.02, 0.02);
+        addFoleyTap(left, right, length, 160, 0.42, 0.34, 0, 0, 4507);
+        return finalizePcm(left, right, 0.56, 0.07);
     }
-    addCobre(left, right, length, 0.44, 1.4, 0.6, -0.14, 0.0, 0.16, 0.52);
-    addCobre(left, right, length, 0.625, 1.35, 0.56, 0.16, 0.12, 0.14, 0.58);
-    return finalizePcm(left, right, 0.56, 0.06);
+    addFoleyTap(left, right, length, 168, 0.28, 0.34, 0, 0, 4513);
+    addFoleyTap(left, right, length, 210, 0.34, 0.24, 0.06, 0.08, 4517);
+    return finalizePcm(left, right, 0.36, 0.05);
 }
 
 function renderActionError(): StereoPcm {
-    const { left, right, length } = createStereo(0.24);
-    addCobre(left, right, length, 0.44, 2.7, 0.5, -0.08, 0.0, 0.12, 0.34);
-    addCobre(left, right, length, 0.375, 2.6, 0.48, 0.08, 0.065, 0.1, 0.3);
-    return finalizePcm(left, right, 0.42, 0.035);
+    const { left, right, length } = createStereo(0.14);
+    addFoleyTap(left, right, length, 140, 0.2, 0.34, -0.04, 0, 4523);
+    addFoleyTap(left, right, length, 118, 0.18, 0.3, 0.04, 0.055, 4547);
+    return finalizePcm(left, right, 0.28, 0.03);
 }
 
 // ── Naval & Trade ─────────────────────────────────────────────────────────────
 
 function renderTransportLaunch(): StereoPcm {
-    const { left, right, length } = createStereo(0.56);
-    addNoiseSweep(left, right, length, 240, 820, 1.2, 0.44, 0.32, -0.26, 0.26, 5101, 0, 0.28);
-    addPartial(left, right, length, 110.0, 3.8, 0.22, -0.1, 0.02, 0.02);
-    addCobre(left, right, length, 0.5, 1.7, 0.42, 0.14, 0.05, 0.14, 0.42);
-    return finalizePcm(left, right, 0.54, 0.06);
+    const { left, right, length } = createStereo(0.32);
+    addNoiseSweep(left, right, length, 200, 620, 1.2, 0.26, 0.22, -0.2, 0.2, 5101, 0, 0.32);
+    addFoleyTap(left, right, length, 148, 0.28, 0.34, 0, 0.01, 5107);
+    return finalizePcm(left, right, 0.34, 0.055);
 }
 
 function renderTransportLanded(): StereoPcm {
-    const { left, right, length } = createStereo(0.46);
-    addSubDrop(left, right, length, 112, 54, 16, 7.6, 0.48, 1.5, 0.12);
-    addNoiseSweep(left, right, length, 920, 340, 1.5, 0.28, 0.24, -0.18, 0.18, 5209, 0.02, 0.18);
-    addCobre(left, right, length, 0.52, 1.85, 0.48, 0, 0.03, 0.16, 0.45);
-    return finalizePcm(left, right, 0.58, 0.05);
+    const { left, right, length } = createStereo(0.28);
+    addSubDrop(left, right, length, 108, 48, 16, 8.8, 0.46, 1.5, 0.1);
+    addFoleyTap(left, right, length, 160, 0.36, 0.34, 0, 0.01, 5209);
+    return finalizePcm(left, right, 0.42, 0.045);
 }
 
 function renderFleetOrder(patrol: boolean): StereoPcm {
-    const { left, right, length } = createStereo(patrol ? 0.36 : 0.26);
-    addNoiseSweep(left, right, length, 420, 960, 1.5, 0.2, 0.18, -0.16, 0.16, 5303, 0, 0.22);
-    addCobre(left, right, length, patrol ? 0.625 : 0.562, 1.8, 0.58, 0, 0.014, 0.16, 0.52);
-    if (patrol) {
-        addCobre(left, right, length, 0.75, 1.7, 0.48, 0.18, 0.095, 0.12, 0.56);
-    }
-    return finalizePcm(left, right, 0.52, 0.045);
+    const { left, right, length } = createStereo(patrol ? 0.16 : 0.1);
+    addFoleyTap(left, right, length, patrol ? 190 : 165, 0.32, 0.32, 0, 0, 5303);
+    if (patrol) addFoleyTap(left, right, length, 240, 0.36, 0.22, 0.08, 0.06, 5309);
+    return finalizePcm(left, right, 0.26, 0.03);
 }
 
 function renderFleetRecallOrScuttle(scuttle: boolean): StereoPcm {
@@ -201,12 +164,11 @@ function renderFleetRecallOrScuttle(scuttle: boolean): StereoPcm {
 }
 
 function renderWarshipSpawned(): StereoPcm {
-    const { left, right, length } = createStereo(0.76);
-    addSubDrop(left, right, length, 92, 46, 11, 3.8, 0.52, 1.5, 0.12);
-    addNoiseSweep(left, right, length, 240, 780, 1.2, 0.5, 0.28, -0.26, 0.26, 5501, 0.02, 0.3);
-    addCobre(left, right, length, 0.44, 1.4, 0.6, -0.18, 0.06, 0.18, 0.55);
-    addCobre(left, right, length, 0.66, 1.35, 0.54, 0.18, 0.18, 0.16, 0.6);
-    return finalizePcm(left, right, 0.66, 0.07);
+    const { left, right, length } = createStereo(0.48);
+    addSubDrop(left, right, length, 90, 44, 11, 4.6, 0.5, 1.5, 0.12);
+    addNoiseSweep(left, right, length, 220, 620, 1.2, 0.34, 0.2, -0.2, 0.2, 5501, 0.02, 0.3);
+    addFoleyTap(left, right, length, 148, 0.42, 0.34, 0, 0.02, 5507);
+    return finalizePcm(left, right, 0.48, 0.06);
 }
 
 function renderNavalShot(): StereoPcm {
@@ -233,28 +195,18 @@ function renderNavalSink(): StereoPcm {
 }
 
 function renderTradeDelivered(isCart: boolean, intensity: number): StereoPcm {
-    if (isCart) {
-        const { left, right, length } = createStereo(0.24);
-        addPartial(left, right, length, 493.88, 13, 0.28, 0, 0, 0.003);
-        addPartial(left, right, length, 739.99, 15, 0.18, 0.1, 0.035, 0.003);
-        return finalizePcm(left, right, 0.32, 0.035);
-    }
-    const w = 0.6 + 0.4 * clamp(intensity, 0.2, 1);
-    const { left, right, length } = createStereo(0.56);
-    addCobre(left, right, length, 0.75, 1.75, 0.54 * w, -0.18, 0.0, 0.14, 0.62);
-    addCobre(left, right, length, 1.0, 1.65, 0.5 * w, 0.18, 0.095, 0.14, 0.66);
-    if (intensity > 0.5) {
-        addPartial(left, right, length, 739.99, 8.5, 0.2 * w, 0.24, 0.18, 0.004);
-    }
-    return finalizePcm(left, right, 0.48, 0.05);
+    const { left, right, length } = createStereo(isCart ? 0.09 : 0.14);
+    const amp = isCart ? 0.22 : 0.26 + 0.1 * clamp(intensity, 0.2, 1);
+    addFoleyTap(left, right, length, isCart ? 360 : 310, 0.58, amp, 0, 0, 5881);
+    if (!isCart && intensity > 0.55) addFoleyTap(left, right, length, 440, 0.64, amp * 0.65, 0.08, 0.048, 5897);
+    return finalizePcm(left, right, isCart ? 0.16 : 0.22, 0.025);
 }
 
 function renderTradeCaptured(isCart: boolean): StereoPcm {
-    const { left, right, length } = createStereo(0.42);
-    addSubDrop(left, right, length, 128, 62, 18, 9.0, 0.42, 1.5, 0.12);
-    addNoiseSweep(left, right, length, 820, 320, 1.6, 0.24, 0.2, -0.16, 0.16, 5903, 0, 0.18);
-    addCobre(left, right, length, isCart ? 0.52 : 0.46, 1.85, 0.54, 0.12, 0.04, 0.16, 0.45);
-    return finalizePcm(left, right, 0.52, 0.045);
+    const { left, right, length } = createStereo(0.24);
+    addSubDrop(left, right, length, 118, 56, 16, 9.0, 0.4, 1.5, 0.1);
+    addFoleyTap(left, right, length, isCart ? 220 : 185, 0.4, 0.34, 0, 0.01, 5903);
+    return finalizePcm(left, right, 0.34, 0.04);
 }
 
 // ── Nukes & Air Defense (smooth, sub-driven, zero static/sirens) ──────────────
@@ -274,11 +226,11 @@ function nukeRate(level: number): number {
 
 function renderNukeArmed(level: number): StereoPcm {
     const r = nukeRate(level);
-    const { left, right, length } = createStereo(0.54);
-    addPartial(left, right, length, 110 * r, 3.6, 0.3, -0.14, 0.0, 0.012);
-    addPartial(left, right, length, 116.54 * r, 4.0, 0.22, 0.14, 0.06, 0.012); // tense semitone
-    addCobre(left, right, length, 0.38 * r, 1.8, 0.48, 0, 0.08, 0.14, 0.45);
-    return finalizePcm(left, right, 0.54, 0.06);
+    const { left, right, length } = createStereo(0.44);
+    addPartial(left, right, length, 108 * r, 4.0, 0.28, -0.1, 0.0, 0.012);
+    addPartial(left, right, length, 114 * r, 4.4, 0.2, 0.1, 0.05, 0.012);
+    addFoleyTap(left, right, length, 145 * r, 0.58, 0.34, 0, 0.02, 7001 + level);
+    return finalizePcm(left, right, 0.44, 0.06);
 }
 
 function renderNukeLaunch(level: number): StereoPcm {
