@@ -612,6 +612,11 @@ export function create(
             const baselineCounts = reference.nukes_at_rank_target_by_kind || {};
             current =
                 Number(currentCounts[trigger.kind] || 0) - Number(baselineCounts[trigger.kind] || 0);
+        } else if (trigger.type === "nuke" && trigger.nuke_target === "largest_border_neighbor") {
+            const currentCounts = facts.nukes_at_nuke_target_by_kind || {};
+            const baselineCounts = reference.nukes_at_nuke_target_by_kind || {};
+            current =
+                Number(currentCounts[trigger.kind] || 0) - Number(baselineCounts[trigger.kind] || 0);
         } else {
             let field = METRICS[trigger.type];
             if (trigger.type === "territory" && trigger.scope === "total") field = "tiles";

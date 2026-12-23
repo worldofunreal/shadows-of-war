@@ -1748,7 +1748,8 @@ interface TutorialRuntime {
             if (!narrative && live && Number.isFinite(live.worldX) && Number.isFinite(live.worldY))
                 return live;
             if (!narrative && !live && (targetStep.guide?.target === "assault" ||
-                targetStep.trigger?.type === "building_selected" || targetStep.guide?.target === "second_place_city"))
+                targetStep.trigger?.type === "building_selected" ||
+                ["second_place_city", "nuke_target_city"].includes(targetStep.guide?.target)))
                 return null;
             if (!role || (!shot && !awayFromHome(role)) ||
                 (!narrative && !contact && !targetStep.guide)) return null;
@@ -1937,7 +1938,7 @@ interface TutorialRuntime {
             can_expand: !!tutorial.expand,
             placing: !!hud.building_placement,
             landing: !!tutorial.landing,
-            strike_target: !!tutorial.rank_target_city,
+            strike_target: !!(tutorial.rank_target_city || tutorial.nuke_target_city),
             hover_events: runtime.hoverEvents,
             touch_controls: browserZoomInputMode() === "pinch" ? 1 : 0,
             selected_building_kind: selectedBuildingKind,
@@ -3089,7 +3090,8 @@ interface TutorialRuntime {
             point = tutorial.active_boat;
         } else if (guide.target === "warship") {
             point = tutorial.warship;
-        } else if (guide.target === "second_place_city" && step.trigger?.type === "nuke_landed") {
+        } else if (["second_place_city", "nuke_target_city"].includes(guide.target) &&
+            step.trigger?.type === "nuke_landed") {
             point = tutorial.active_nuke;
         } else {
             return;

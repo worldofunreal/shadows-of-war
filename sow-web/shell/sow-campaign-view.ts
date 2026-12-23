@@ -1057,7 +1057,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             const loanActive = Boolean(goldLoanText && Date.now() < goldLoanUntil);
             const calloutText = loanActive
                 ? goldLoanText
-                : context.hintOverride || t(calloutKey, context.hintValues);
+                : context.hostCalloutOverride || context.hintOverride || t(calloutKey, context.hintValues);
             const enterKind = firstAppearance
                 ? hostConfig.enter || "slide_left"
                 : hostConfig.enter || "swap_pop";
@@ -1082,6 +1082,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 delay: bubbleDelay,
             });
             hostCallout.classList.toggle("is-nudged", hostNudgeFired || loanActive);
+            hostCallout.classList.toggle("is-waiting-line", Boolean(context.hostCalloutOverride));
             // A step that talks again (the next tap of a count) gets the same hop as a nudge.
             if (!stepChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
                 if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function")

@@ -1745,7 +1745,22 @@ impl SowApp {
                             self.sim.tutorial_observation.guide_focus = focus.clone();
                             self.sim.tutorial_observation.guide_build_site_kind = None;
                             self.sim.last_synced_hud_key = None;
-                            if focus == "strike" && !tutorial_camera_user_interacting(self)
+                            if focus == "strike_neighbor" {
+                                let my_id = self
+                                    .sim
+                                    .my_player_id
+                                    .unwrap_or(self.ui.app.hud_state.my_player_id);
+                                if let Some(engine) = self.sim.engine.as_ref() {
+                                    self.sim
+                                        .tutorial_observation
+                                        .select_tutorial_nuke_target(engine, my_id);
+                                }
+                            } else {
+                                self.sim.tutorial_observation.nuke_target_player_id = None;
+                            }
+                            // The neighbor guide frames the City and nameplate together in the director.
+                            if focus == "strike"
+                                && !tutorial_camera_user_interacting(self)
                                 && self.input.map_context_menu.is_none() && self.ui.app.hud_state.show_ask_panel.is_none()
                             {
                                 let zoom_floor = self.zoom_floor();
@@ -1757,7 +1772,7 @@ impl SowApp {
                                 if let Some(player_id) =
                                     self.sim.tutorial_observation.rank_target_player_id
                                     && let Some(tile) =
-                                        tutorial_rank_target_city_tile(self, player_id)
+                                        tutorial_strike_tile(self, player_id)
                                     && self.sim.map_w > 0
                                 {
                                     self.input.camera_focus_target = Some((
@@ -4437,13 +4452,14 @@ fn tutorial_project_tile(
     ))
 }
 
-fn tutorial_rank_target_city_tile(app: &SowApp, player_id: u16) -> Option<u32> {
+fn tutorial_strike_tile(app: &SowApp, player_id: u16) -> Option<u32> {
     let engine = app.sim.engine.as_ref()?;
     let map = &engine.state.map;
     if map.width == 0 || map.height == 0 {
         return None;
     }
 
+    let neighbor = app.sim.tutorial_observation.guide_focus == "strike_neighbor";
     // Aim at the center of the densest city group that fits inside an Atom
     // Bomb's full damage radius. This gives the player a useful target even
     // when the rival has built several cities, instead of always picking the
@@ -4458,6 +4474,7 @@ fn tutorial_rank_target_city_tile(app: &SowApp, player_id: u16) -> Option<u32> {
                 || building.kind != sow_core::game::BuildingKind::City
                 || building.active_level() == 0
                 || building.tile_idx >= map.width * map.height
+                || (neighbor && map.owner_id(building.tile_idx % map.width, building.tile_idx / map.width) != player_id)
             {
                 return None;
             }
@@ -4560,7 +4577,17 @@ fn tutorial_rank_target_city_tile(app: &SowApp, player_id: u16) -> Option<u32> {
         }
         let x = (player.sum_x / u64::from(player.tile_count)) as u32;
         let y = (player.sum_y / u64::from(player.tile_count)) as u32;
-        (x < map.width && y < map.height).then(|| map.ref_id(x, y) as u32)
+        if x < map.width && y < map.height && (!neighbor || map.owner_id(x, y) == player_id) {
+            return Some(map.ref_id(x, y) as u32);
+        }
+        // A crescent or island chain can have its centroid in water or another realm.
+        player.border_tiles.ones()
+            .filter(|&tile| {
+                tile / map.width < map.height
+                    && map.owner_id(tile % map.width, tile / map.width) == player_id
+                    && map.terrain[tile as usize].is_land()
+            })
+            .min_by_key(|&tile| (tile % map.width).abs_diff(x) + (tile / map.width).abs_diff(y))
     })
 }
 
@@ -5806,10 +5833,33 @@ fn tutorial_snapshot_payload(
         .tutorial_observation
         .rank_target_player_id
         .filter(|_| !ffa || focus == "strike")
-        .and_then(|player_id| tutorial_rank_target_city_tile(app, player_id))
+        .and_then(|player_id| tutorial_strike_tile(app, player_id))
         .and_then(|tile| Some((tile, project_tile_with_world(Some(tile))?)))
         .map(|(tile, (x, y, offscreen, world_x, world_y))| {
             serde_json::json!({ "owner_id": app.sim.tutorial_observation.rank_target_player_id, "tile_idx": tile, "x": x, "y": y, "offscreen": offscreen, "world_x": world_x, "world_y": world_y })
+        })
+        .unwrap_or(serde_json::Value::Null);
+    let nuke_target_city = app
+        .sim
+        .tutorial_observation
+        .nuke_target_player_id
+        .filter(|_| focus == "strike_neighbor")
+        .and_then(|owner| {
+            let tile = tutorial_strike_tile(app, owner)?;
+            let (x, y, offscreen, world_x, world_y) = project_tile_with_world(Some(tile))?;
+            let [bx, by] = app.input.project_board([world_x, world_y]);
+            let plate = app.ui.nameplates.anchor_for(owner).map(|point| {
+                let [px, py] = app.input.project_board(point);
+                [(px - bx).abs(), (py - by).abs()]
+            });
+            Some(serde_json::json!({
+                "owner_id": owner, "tile_idx": tile, "x": x, "y": y, "offscreen": offscreen,
+                "world_x": world_x, "world_y": world_y, "plate_distance": plate,
+                "edge_distance": [
+                    bx.min(map_w as f32 - bx),
+                    by.min(map_h as f32 * app.input.board_y_scale() - by)
+                ]
+            }))
         })
         .unwrap_or(serde_json::Value::Null);
     let (warship_tile, warship_destination_tile) =
@@ -6315,6 +6365,7 @@ fn tutorial_snapshot_payload(
             let picked = player.id == my_pid
                 || player.id == marker_player_id
                 || Some(player.id) == observation.rank_target_player_id
+                || Some(player.id) == observation.nuke_target_player_id
                 || Some(player.id) == pan_target_player_id;
             if faction_id.is_none() && !picked {
                 return None;
@@ -6420,6 +6471,7 @@ fn tutorial_snapshot_payload(
         "active_nuke": active_nuke_screen,
         "active_boat": active_boat_screen,
         "rank_target_city": rank_target_city,
+        "nuke_target_city": nuke_target_city,
         "warship": warship_screen,
         "warship_destination": warship_destination_screen,
         "warship_spots": warship_spots,
@@ -6707,8 +6759,16 @@ fn tutorial_snapshot_payload(
             serde_json::json!(observation.seen_rank_target_nukes_by_kind),
         );
         facts.insert(
+            "nukes_at_nuke_target_by_kind".to_string(),
+            serde_json::json!(observation.seen_nuke_target_nukes_by_kind),
+        );
+        facts.insert(
             "rank_target_player_id".to_string(),
             serde_json::json!(observation.rank_target_player_id),
+        );
+        facts.insert(
+            "nuke_target_player_id".to_string(),
+            serde_json::json!(observation.nuke_target_player_id),
         );
         facts.insert(
             "pan_target_player_id".to_string(),
@@ -9730,7 +9790,7 @@ fn tutorial_mover_world_positions(
     let focus = app.sim.tutorial_observation.guide_focus.as_str();
     let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
 
-    let active_nuke_world = if !ffa || matches!(focus, "strike" | "incoming_nuke") {
+    let active_nuke_world = if !ffa || matches!(focus, "strike" | "strike_neighbor" | "incoming_nuke") {
         app.sim.engine.as_ref().and_then(|engine| {
             engine
                 .projectiles
@@ -9816,7 +9876,7 @@ pub(crate) fn tutorial_follow_point(app: &SowApp) -> Option<(u64, [f32; 2])> {
     let focus = app.sim.tutorial_observation.guide_focus.as_str();
     if !matches!(
         focus,
-        "navigation" | "strike" | "incoming_nuke" | "fleet" | "fleet_move"
+        "navigation" | "strike" | "strike_neighbor" | "incoming_nuke" | "fleet" | "fleet_move"
     ) || tutorial_camera_user_interacting(app)
         || app.input.camera_shot.is_some()
         || app.input.map_context_menu.is_some()

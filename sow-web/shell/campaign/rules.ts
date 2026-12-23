@@ -111,6 +111,7 @@ export const WORLD_TARGETS = [
     "warship",
     "warship_destination",
     "second_place_city",
+    "nuke_target_city",
     "pan_target",
 ];
 export const STRUCTURE_LEVEL_LIMITS: Record<string, number> = {
@@ -905,6 +906,7 @@ export function guideFocus(step: CampaignStep) {
     if (target === "warship_destination") return "fleet_move";
     if (target === "warship" || type?.startsWith("warship_") || target?.startsWith("fleet_order_")) return "fleet";
     if (type === "incoming_nuke_landed") return "incoming_nuke";
+    if (target === "nuke_target_city") return "strike_neighbor";
     if (target === "second_place_city" || type === "nuke_landed") return "strike";
     if (target === "landing" || step.marker?.target === "boat_target" || step.trigger?.target === "boat_target" ||
         (target === "assault" && step.objective === "navigation")) return "navigation";
@@ -925,7 +927,8 @@ export function guideZoom(step: CampaignStep, anchor?: CampaignRecord | null) {
     if (["build_site", "upgrade_building", "upgrade_structure"].includes(target) ||
         BUILDING_PANEL_TARGETS[target] || ["port_site", "warship_built"].includes(step.trigger?.type)) return "building";
     if (anchor?.guideState === "select_ship" || ["warship", "warship_destination"].includes(target) || step.trigger?.type === "warship_arrived") return "fleet";
-    if (target === "second_place_city" || step.trigger?.type === "incoming_nuke_landed") return "strike";
+    if (target === "second_place_city" || target === "nuke_target_city" ||
+        step.trigger?.type === "incoming_nuke_landed") return "strike";
     if (target === "landing" || anchor?.mover === "boat") return "crossing";
     if (target === "expand") return "frontier";
     if (["assault", "target_action", "nameplate"].includes(target) || step.camera?.to) return "territory";

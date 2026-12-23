@@ -112,6 +112,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_pinned",
             "trigger",
             "hold_after_complete_ms",
+            "wait_hint_keys",
             "show_progress",
             "guide",
             "marker",
@@ -152,6 +153,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "emote_pinned",
             "trigger",
             "hold_after_complete_ms",
+            "wait_hint_keys",
             "show_progress",
             "guide",
             "marker",
@@ -205,6 +207,20 @@ export function validateSteps(context: CampaignValidationContext) {
         if (!TYPES.includes(step.type)) issue(step, "type", "Unknown step type.");
         if (own(step, "show_progress") && typeof step.show_progress !== "boolean")
             issue(step, "show_progress", "Choose whether this objective displays its progress meter.");
+        if (own(step, "wait_hint_keys")) {
+            if (
+                !["objective", "guide"].includes(step.type) ||
+                !Array.isArray(step.wait_hint_keys) ||
+                step.wait_hint_keys.length === 0 ||
+                step.wait_hint_keys.some((key: unknown) => typeof key !== "string" || key.length === 0)
+            ) {
+                issue(step, "wait_hint_keys", "Waiting hints need one or more translation keys on an objective or guide.");
+            } else {
+                step.wait_hint_keys.forEach((key: string, index: number) =>
+                    text(step, `wait_hint_keys.${index}`, key, true),
+                );
+            }
+        }
         if (
             own(step, "attack_ratio_on_enter") &&
             (!Number.isFinite(step.attack_ratio_on_enter) ||
@@ -897,6 +913,7 @@ export function validateSteps(context: CampaignValidationContext) {
                         "faction",
                         "required",
                         "rank_target",
+                        "nuke_target",
                         "live",
                     ],
                     step,
@@ -1046,7 +1063,11 @@ export function validateSteps(context: CampaignValidationContext) {
                         issue(step, "trigger.kind", "Choose AtomBomb, HydrogenBomb or MIRV.");
                     if (trigger.rank_target != null && trigger.rank_target !== "second_place")
                         issue(step, "trigger.rank_target", "Nukes may target the current second-place rival.");
-                    if (trigger.rank_target && !trigger.kind)
+                    if (trigger.nuke_target != null && trigger.nuke_target !== "largest_border_neighbor")
+                        issue(step, "trigger.nuke_target", "Choose the largest living rival on the player's border.");
+                    if (trigger.rank_target && trigger.nuke_target)
+                        issue(step, "trigger", "Choose either a rank target or a tutorial nuke target.");
+                    if ((trigger.rank_target || trigger.nuke_target) && !trigger.kind)
                         issue(step, "trigger.kind", "Choose which nuclear weapon to track.");
                 } else if (trigger.type === "zoom_in_complete" && trigger.target) {
                     if (!Number.isFinite(trigger.distance) || trigger.distance <= 0)
@@ -1211,12 +1232,15 @@ export function validateSteps(context: CampaignValidationContext) {
             step.marker &&
             (!object(step.marker) ||
                 !step.marker.target ||
-                (!["rank_target", "pan_target"].includes(step.marker.target) &&
+                (!["rank_target", "nuke_target", "pan_target"].includes(step.marker.target) &&
                     roster &&
                     !factions.has(step.marker.target) &&
                     !allowMissingFactionReferences) ||
                 (step.marker.target === "rank_target" &&
                     !(step.trigger?.type === "nuke" && step.trigger.rank_target === "second_place")) ||
+                (step.marker.target === "nuke_target" &&
+                    !(step.trigger?.type === "nuke" &&
+                        step.trigger.nuke_target === "largest_border_neighbor")) ||
                 (step.marker.target === "pan_target" &&
                     !(step.trigger?.type === "camera_target" && step.trigger.target === "pan_target")))
         )

@@ -3152,7 +3152,7 @@
         "type": "nuke",
         "scope": "step",
         "kind": "AtomBomb",
-        "rank_target": "second_place",
+        "nuke_target": "largest_border_neighbor",
         "value": 1
       },
       "show_progress": true,
@@ -3165,15 +3165,15 @@
       "pause_game": false,
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "tap"
       },
       "marker": {
-        "target": "rank_target"
+        "target": "nuke_target"
       },
       "next": "deploy_ffa_atom_watch",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 6
@@ -3186,6 +3186,11 @@
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_nuke_watch_title",
       "hint_key": "tutorial.campaign_deploy_ffa_nuke_watch_hint",
+      "wait_hint_keys": [
+        "tutorial.campaign_deploy_ffa_nuke_neighbor_wait_0",
+        "tutorial.campaign_deploy_ffa_nuke_neighbor_wait_1",
+        "tutorial.campaign_deploy_ffa_nuke_neighbor_wait_2"
+      ],
       "trigger": {
         "type": "nuke_landed",
         "scope": "step",
@@ -3193,7 +3198,7 @@
       },
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "hover"
       },
       "host": {
@@ -3205,7 +3210,7 @@
       "pause_game": false,
       "next": "br_incoming_decoy",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "hold_after_complete_ms": 1000
     },
     {

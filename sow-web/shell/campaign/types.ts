@@ -20,6 +20,7 @@ export interface CampaignStep extends CampaignRecord {
     else?: string;
     hold_after_complete_ms?: number;
     show_progress?: boolean;
+    wait_hint_keys?: string[];
 }
 
 export interface CampaignDefinition extends CampaignRecord {

@@ -254,10 +254,100 @@ fn take_resource_transfer_events(events: &mut Vec<GameEvent>) -> Vec<GameEvent> 
     transfer_events
 }
 
+// Scripted roles include tribes and cover only a few of the heroes in an FFA.
+fn tutorial_nuke_rival(me: &sow_core::player::Player, other: &sow_core::player::Player) -> bool {
+    other.id != me.id
+        && other.player_type == sow_core::player::PlayerType::Nation
+        && other.alive
+        && other.tile_count > 0
+        && !me.alliances.contains(&other.id)
+        && !other.alliances.contains(&me.id)
+        && !(me.team.is_some() && me.team == other.team)
+}
+
+fn tutorial_nuke_target_player_id(engine: &SowEngine, my_id: u16) -> Option<u16> {
+    let me = engine.state.player(my_id)?;
+    let map = &engine.state.map;
+    if map.width == 0 || map.height == 0 {
+        return None;
+    }
+
+    let home = me.home.unwrap_or_else(|| {
+        if me.tile_count == 0 {
+            (0, 0)
+        } else {
+            (
+                (me.sum_x / u64::from(me.tile_count)) as u32,
+                (me.sum_y / u64::from(me.tile_count)) as u32,
+            )
+        }
+    });
+    let mut bordering = std::collections::HashSet::new();
+    for tile in me.border_tiles.ones() {
+        if tile >= map.width.saturating_mul(map.height) {
+            continue;
+        }
+        let (x, y) = (tile % map.width, tile / map.width);
+        if map.owner_id(x, y) != my_id || !map.terrain[tile as usize].is_land() {
+            continue;
+        }
+        map.for_each_neighbor(x, y, |nx, ny| {
+            let neighbor_tile = map.ref_id(nx, ny);
+            let owner = map.owner_id(nx, ny);
+            if owner != 0 && owner != my_id && map.terrain[neighbor_tile].is_land() {
+                bordering.insert(owner);
+            }
+        });
+    }
+
+    let centroid_distance = |player: &sow_core::player::Player| {
+        let count = u64::from(player.tile_count.max(1));
+        let x = (player.sum_x / count) as i64;
+        let y = (player.sum_y / count) as i64;
+        let dx = x - i64::from(home.0);
+        let dy = y - i64::from(home.1);
+        (dx * dx + dy * dy) as u64
+    };
+    // Prefer territory on the border, distance from home across water.
+    let priority = |player: &sow_core::player::Player| {
+        let remote = !bordering.contains(&player.id);
+        let distance = centroid_distance(player);
+        let size = u64::from(u32::MAX - player.tile_count);
+        if remote { (true, distance, size) } else { (false, size, distance) }
+    };
+    engine
+        .state
+        .players
+        .iter()
+        .filter(|player| tutorial_nuke_rival(me, player))
+        .min_by(|a, b| {
+            priority(a)
+                .cmp(&priority(b))
+                .then_with(|| b.troops.total_cmp(&a.troops))
+                .then_with(|| a.id.cmp(&b.id))
+        })
+        .map(|player| player.id)
+}
+
 impl TutorialObservation {
+    pub(crate) fn select_tutorial_nuke_target(&mut self, engine: &SowEngine, my_id: u16) {
+        self.nuke_target_player_id = tutorial_nuke_target_player_id(engine, my_id);
+    }
+
     pub(crate) fn observe_sim(&mut self, engine: &SowEngine, my_id: u16) {
         if my_id == 0 {
             return;
+        }
+        if self.guide_focus == "strike_neighbor" {
+            let target_is_live = self.nuke_target_player_id
+                .and_then(|id| engine.state.player(id))
+                .zip(engine.state.player(my_id))
+                .is_some_and(|(target, me)| tutorial_nuke_rival(me, target));
+            if !target_is_live {
+                self.select_tutorial_nuke_target(engine, my_id);
+            }
+        } else {
+            self.nuke_target_player_id = None;
         }
         self.pre_defeat_faction_ids.clear();
         if let Some(faction_id) = engine.campaign_pre_defeat_faction_id() {
@@ -336,6 +426,7 @@ impl TutorialObservation {
             .or_else(|| top[0].filter(|player| player.id != my_id))
             .map(|player| player.id);
         self.rank_target_player_id = rank_target;
+        let nuke_target = self.nuke_target_player_id;
         for projectile in engine.projectiles.iter().filter(|projectile| {
             projectile.owner_id == my_id
                 && projectile.active
@@ -366,6 +457,13 @@ impl TutorialObservation {
                     .entry(kind.to_string())
                     .or_default();
                 *launched_at_rank_target = launched_at_rank_target.saturating_add(1);
+            }
+            if nuke_target.is_some() && targeted_player == nuke_target {
+                let launched_at_nuke_target = self
+                    .seen_nuke_target_nukes_by_kind
+                    .entry(kind.to_string())
+                    .or_default();
+                *launched_at_nuke_target = launched_at_nuke_target.saturating_add(1);
             }
         }
         // One pass over all buildings per tick: the player's own, plus bound factions' levels.

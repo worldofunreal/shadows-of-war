@@ -27,6 +27,7 @@ export type TutorialRenderContext = CampaignRecord & {
     direction: string;
     zoomMode?: string;
     hintOverride?: string;
+    hostCalloutOverride?: string;
     hintValues?: Record<string, string>;
     gestureHint?: string;
     gestureHintAlways?: boolean;
@@ -75,6 +76,7 @@ interface TutorialGuideDependencies {
 // Markers that name whoever the game picks, not a campaign faction.
 const PICKED_PLAYER_FACTS: Record<string, string> = {
     rank_target: "rank_target_player_id",
+    nuke_target: "nuke_target_player_id",
     pan_target: "pan_target_player_id",
     boat_target: "boat_target_player_id",
 };
@@ -1080,6 +1082,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 label: pctText,
             };
         }
+        const waitHintKeys = Array.isArray(step?.wait_hint_keys)
+            ? step.wait_hint_keys.filter((key: unknown) => typeof key === "string" && key.length > 0)
+            : [];
+        if (waitHintKeys.length > 0 && context.anchor) {
+            if (rotatingWaitHint.stepId !== step.id)
+                rotatingWaitHint = { stepId: step.id, since: Date.now() };
+            const waitedMs = Date.now() - rotatingWaitHint.since;
+            const slice = Math.floor(waitedMs / WAIT_HINT_INTERVAL_MS);
+            context.hostCalloutOverride = tr(waitHintKeys[slice % waitHintKeys.length]);
+            scheduleWake?.(step.id, WAIT_HINT_INTERVAL_MS - (waitedMs % WAIT_HINT_INTERVAL_MS) + 16);
+        }
         return context;
     }
 
@@ -1387,13 +1400,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
             return warshipAnchor(tutorial[guide.target]);
-        if (guide.kind === "world" && guide.target === "second_place_city") {
+        if (guide.kind === "world" &&
+            ["second_place_city", "nuke_target_city"].includes(guide.target)) {
             // A flying nuke keeps one label, "Watch the impact", on screen or off, in flight or not.
             const watching = triggerType === "nuke_landed";
             const activeNuke = watching ? mapGuideAnchor(tutorial.active_nuke) : null;
             const anchor =
                 activeNuke ||
-                mapGuideAnchor(tutorial.rank_target_city);
+                mapGuideAnchor(guide.target === "nuke_target_city"
+                    ? tutorial.nuke_target_city
+                    : tutorial.rank_target_city);
             return anchor && watching
                 ? { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true }
                 : anchor;

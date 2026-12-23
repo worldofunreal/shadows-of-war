@@ -45,7 +45,21 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     const floor = Number(facts?.camera_zoom_floor) || .01;
     const ceiling = Math.max(floor, Number(facts?.camera_zoom_ceiling) || Infinity);
     const opening = Math.max(floor, Number(facts?.camera_zoom_start) || 1);
-    const strike = Math.max(floor, Math.min(floor * 2.2, .75));
+    let strike = Math.max(floor, Math.min(floor * 2.2, .75));
+    // At a clamped edge, zooming in moves the City clear of the HUD. Elsewhere
+    // leave room for the rival's nameplate. The tap target takes priority.
+    const city = target === "nuke_target_city" && step.trigger?.type === "nuke"
+        ? hud.tutorial.nuke_target_city : null;
+    if (city?.edge_distance) {
+        const [dx, dy] = city.plate_distance || [0, 0];
+        const [ex, ey] = city.edge_distance;
+        const vertical = Math.min(108, height * .22);
+        const fit = Math.min((width / 2 - margin) / Math.max(1, dx),
+            (height / 2 - vertical) / Math.max(1, dy)) * scale;
+        const clear = Math.max((margin + 8) / Math.max(1, ex),
+            (vertical + 8) / Math.max(1, ey)) * scale;
+        strike = Math.max(floor, clear, Math.min(strike, fit));
+    }
     const [min, max] = building ? [camera.build_zoom || 0, ceiling]
         : ship || expand ? [10, Math.max(10, opening)]
         : zoomMode === "strike" ? [strike, strike]

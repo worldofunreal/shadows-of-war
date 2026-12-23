@@ -157,6 +157,8 @@ pub struct TutorialObservation {
     pub seen_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub seen_rank_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub rank_target_player_id: Option<u16>,
+    pub seen_nuke_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
+    pub nuke_target_player_id: Option<u16>,
     pub warship_move_orders: u64,
     /// The latest move: its ships, target tile and time. Orders since the last settle.
     pub warship_move_last: Option<(Vec<u64>, u32, web_time::Instant)>,
