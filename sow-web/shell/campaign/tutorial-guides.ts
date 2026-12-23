@@ -84,9 +84,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
     const CITY_MOVE_SETTLE_MS = 220;
-    const WAIT_LINES = 4; // `tutorial.campaign_conquer_wait_0..3`
-    const WAIT_LINE_MS = 12000;
-    let waitLines: { stepId?: string; since: number } = { since: 0 };
+    // `tutorial.campaign_conquer_wait_<phase>_<variant>`: three variants, one per wait in turn.
+    const WAIT_VARIANTS = 3;
+    let waitLines: { stepId?: string; count: number } = { count: -1 };
+    const WAIT_HINT_INTERVAL_MS = 12000;
+    let rotatingWaitHint: { stepId?: string; since: number } = { since: 0 };
+    const DEPLOY_SPOT_ROTATION_MS = 2400;
+    let deploySpotRotation: {
+        stepId: string;
+        nextAt: number;
+        nextIndex: number;
+        worldX: number | null;
+        worldY: number | null;
+    } = { stepId: "", nextAt: 0, nextIndex: 0, worldX: null, worldY: null };
     let cityPreviewOriginTile: number | null = null;
     let cityPreviewLastTile: number | null = null;
     let cityPreviewMovedAt = 0;
@@ -293,6 +303,91 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
 
     // The native follow camera (`follow_tutorial_mover`) keeps the warship framed in its lessons,
     // so the guide never sends its own camera moves for the ship or the water next to it.
+    // Hand hopping between equally good map points ("here… or here"): deployment and warship moves.
+    function rotatingSpotAnchor(step: CampaignStep, tutorial: CampaignRecord, list: unknown): TutorialAnchor | null {
+        const spots = Array.isArray(list) ? list : [];
+        const now = Date.now();
+        if (deploySpotRotation.stepId !== step.id) {
+            deploySpotRotation = {
+                stepId: step.id,
+                nextAt: 0,
+                nextIndex: 0,
+                worldX: null,
+                worldY: null,
+            };
+        }
+        const validSpots = spots.filter((spot: CampaignRecord) =>
+            Number.isFinite(Number(spot?.world_x)) &&
+            Number.isFinite(Number(spot?.world_y)),
+        );
+        if (now >= deploySpotRotation.nextAt && validSpots.length > 0) {
+            let index = deploySpotRotation.nextIndex % validSpots.length;
+            const previousWorldX = deploySpotRotation.worldX;
+            const previousWorldY = deploySpotRotation.worldY;
+            if (previousWorldX !== null && previousWorldY !== null && validSpots.length > 1) {
+                const previousTile = `${Math.floor(previousWorldX)}:${Math.floor(previousWorldY)}`;
+                for (let offset = 0; offset < validSpots.length; offset++) {
+                    const candidateIndex = (index + offset) % validSpots.length;
+                    const candidate = validSpots[candidateIndex];
+                    const candidateTile =
+                        `${Math.floor(Number(candidate.world_x))}:` +
+                        `${Math.floor(Number(candidate.world_y))}`;
+                    if (candidateTile !== previousTile) {
+                        index = candidateIndex;
+                        break;
+                    }
+                }
+            }
+            const spot = validSpots[index];
+            deploySpotRotation = {
+                stepId: step.id,
+                nextAt: now + DEPLOY_SPOT_ROTATION_MS,
+                nextIndex: index + 1,
+                worldX: Number(spot.world_x),
+                worldY: Number(spot.world_y),
+            };
+        } else if (now >= deploySpotRotation.nextAt && deploySpotRotation.worldX !== null) {
+            deploySpotRotation.nextAt = now + DEPLOY_SPOT_ROTATION_MS;
+        }
+        const camera = tutorial.camera || {};
+        const scale = Math.max(Number(camera.scale) || 1, 0.01);
+        const zoom = Number(camera.zoom);
+        const boardYScale =
+            Number.isFinite(Number(camera.board_y_scale)) && Number(camera.board_y_scale) > 0
+                ? Number(camera.board_y_scale)
+                : 1;
+        const width = Number(camera.width) / scale;
+        const height = Number(camera.height) / scale;
+        if (
+            deploySpotRotation.worldX !== null &&
+            deploySpotRotation.worldY !== null &&
+            Number.isFinite(zoom) &&
+            zoom > 0 &&
+            Number.isFinite(width) &&
+            width > 0 &&
+            Number.isFinite(height) && height > 0
+        ) {
+            const rawX =
+                (Number(camera.x || 0) + deploySpotRotation.worldX * zoom) / scale;
+            const rawY =
+                (Number(camera.y || 0) +
+                    deploySpotRotation.worldY * boardYScale * zoom) /
+                scale;
+            const margin = Math.max(12, Math.min(width, height, 32));
+            const maxX = Math.max(margin, width - margin);
+            const maxY = Math.max(margin, height - margin);
+            scheduleWake?.(step.id, Math.max(16, deploySpotRotation.nextAt - now + 16));
+            return {
+                x: Math.max(margin, Math.min(maxX, rawX)),
+                y: Math.max(margin, Math.min(maxY, rawY)),
+                offscreen: rawX < 0 || rawX > width || rawY < 0 || rawY > height,
+                worldX: deploySpotRotation.worldX,
+                worldY: deploySpotRotation.worldY,
+            };
+        }
+        return null;
+    }
+
     function warshipAnchor(point: CampaignRecord | null | undefined): TutorialAnchor | null {
         const anchor = mapGuideAnchor(point);
         return anchor && { ...anchor, mover: "warship" };
@@ -962,13 +1057,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 current: curPct,
                 target: targetPct,
             };
-            // One line per WAIT_LINE_MS slice, rotating through the shared pool: it never changes mid-slice.
-            if (waitLines.stepId !== step?.id) waitLines = { stepId: step?.id, since: Date.now() };
-            const waitedMs = Date.now() - waitLines.since;
-            const slice = Math.floor(waitedMs / WAIT_LINE_MS);
-            context.hintOverride = tr(`tutorial.campaign_conquer_wait_${slice % WAIT_LINES}`);
-            // Nothing else redraws during a quiet wait: wake the step at the next slice boundary.
-            scheduleWake?.(step.id, WAIT_LINE_MS - (waitedMs % WAIT_LINE_MS) + 16);
+            // Each wait takes the next variant; the phase follows the real construction progress.
+            if (waitLines.stepId !== step?.id) waitLines = { stepId: step?.id, count: waitLines.count + 1 };
+            const busy = tutorial.upgrading_buildings?.[step?.trigger?.kind || "City"];
+            const progress = Number(busy?.progress) || 0;
+            // "Almost done" only on the last level the step asks for.
+            const lastLevel = Number(busy?.level || 0) + 1 >= Number(step?.trigger?.value || 0);
+            const phase = progress >= 0.75 && lastLevel ? "almost" : progress >= 0.4 ? "half" : "start";
+            context.hintOverride = tr(`tutorial.campaign_conquer_wait_${phase}_${waitLines.count % WAIT_VARIANTS}`);
             // The hand flips between on-screen and off-screen as the camera follows the target; keep the line steady.
             context.gestureHintAlways = true;
             const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
@@ -1281,6 +1377,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return { ...window.SOWCampaignView.resolveUiAnchor(move), control: move,
                 instruction: tr("tutorial.campaign_deploy_ffa_warship_move_mode_hint") };
         }
+        if (guide.target === "warship_destination") {
+            const spot = rotatingSpotAnchor(step, tutorial, tutorial.warship_spots);
+            if (spot) {
+                const here = tr(zoomMode() === "pinch" ? "tutorial.hand_tap" : "tutorial.hand_click");
+                return { ...spot, spot: true,
+                    instruction: deploySpotRotation.nextIndex > 1 ? tr("tutorial.hand_or_here") : here };
+            }
+        }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
             return warshipAnchor(tutorial[guide.target]);
         if (guide.kind === "world" && guide.target === "second_place_city") {
@@ -1592,21 +1696,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
                 return null;
             }
-            if (guide.target === "map_canvas") {
-                const spots = Array.isArray(tutorial.deploy_spots) ? tutorial.deploy_spots : [];
-                if (spots.length > 0) {
-                    const spot = spots[Math.floor(Date.now() / 1600) % spots.length];
-                    if (spot && Number.isFinite(Number(spot.x)) && Number.isFinite(Number(spot.y))) {
-                        return {
-                            x: Number(spot.x),
-                            y: Number(spot.y),
-                            offscreen: Boolean(spot.offscreen),
-                            ...anchorWorld(spot),
-                        };
-                    }
-                }
-                return null;
-            }
+            if (guide.target === "map_canvas")
+                return rotatingSpotAnchor(step, tutorial, tutorial.deploy_spots);
             if (
                 (["map_transfer", "map_request", "map_alliance"].includes(guide.target)) &&
                 step.marker &&

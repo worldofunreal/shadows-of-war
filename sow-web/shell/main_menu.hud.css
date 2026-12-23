@@ -9843,6 +9843,12 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
     0 0 18px color-mix(in srgb, var(--sow-red) 28%, transparent);
 }
 
+/* The pulse comes from `cueGuidedControl` in main_menu.tutorial.ts; this ring also marks reduced motion. */
+.sow-tutorial-guide-target {
+  outline: 2px solid rgb(245 216 152 / 92%) !important;
+  outline-offset: 3px !important;
+}
+
 #sow-hud-transfer .sow-tutorial-guide-target {
   position: relative;
   z-index: 1;

@@ -1066,12 +1066,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up")
                     ? 120
                     : 0;
+            // The hand and camera may delay a line's entrance, never take down one already on screen:
+            // hiding it there replays her pop on every camera correction.
+            const onScreen = hostBubbleState.visible && (!stepChanged || hostBubbleState.text === calloutText);
             updateBubble({
                 bubble: hostCallout,
                 textEl: hostCalloutText,
                 state: hostBubbleState,
                 text: calloutText,
-                visible: Boolean(calloutText) && ((!context.deferAction && !context.recovering) || loanActive),
+                visible:
+                    Boolean(calloutText) &&
+                    (onScreen || loanActive || (!context.deferAction && !context.recovering)),
                 mode: "words",
                 reducedMotion,
                 delay: bubbleDelay,

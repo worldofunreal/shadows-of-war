@@ -2695,7 +2695,35 @@ interface TutorialRuntime {
         const r = el.getBoundingClientRect();
         return `${Math.round(r.left * 2)},${Math.round(r.top * 2)},${Math.round(r.width * 2)},${Math.round(r.height * 2)}`;
     }
+    // "Press this one": every control the hand points at gets the same cue, whatever panel it lives in.
+    let cuedControl: Element | null = null;
+    let cuePulse: Animation | null = null;
+    function cueGuidedControl(control: Element | null | undefined) {
+        const next = control || null;
+        if (cuedControl !== next) {
+            cuePulse?.cancel();
+            cuePulse = null;
+            const transferOwned = (el: Element) =>
+                el === runtime.guidedControl || runtime.guidedAmountControls.includes(el as HTMLElement);
+            if (cuedControl && !transferOwned(cuedControl)) cuedControl.classList.remove("sow-tutorial-guide-target");
+            cuedControl = next;
+            // Web Animations, so the button keeps its own entrance animation.
+            if (next && typeof next.animate === "function" &&
+                !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+                const glow = (spread: number, blur: number) =>
+                    `inset 0 0 0 2px #ffe19a, 0 0 0 ${spread}px rgb(245 216 152 / 22%), 0 0 ${blur}px rgb(245 216 152 / 78%)`;
+                cuePulse = next.animate(
+                    [{ boxShadow: glow(2, 8) }, { boxShadow: glow(7, 26) }, { boxShadow: glow(2, 8) }],
+                    { duration: 1200, iterations: Infinity, easing: "ease-in-out" },
+                );
+            }
+        }
+        // Panels rewrite their buttons' classes on refresh, so this is re-applied on every redraw.
+        next?.classList.add("sow-tutorial-guide-target");
+    }
+
     function observeGuidedControl(control: Element | null | undefined) {
+        cueGuidedControl(control);
         if (!control || typeof ResizeObserver !== "function") {
             if (guidedResizeObserver) guidedResizeObserver.disconnect();
             guidedObservedControlRef = null;

@@ -358,7 +358,10 @@ export function create(
             if (trigger.type === "territory" && step?.guide?.target === "expand") {
                 // Taps made during this step, so earlier orders never pre-fill the goal.
                 const goal = Number(trigger.value || 1);
-                const taps = Number(facts.manual_expansions || 0) - Number(baseline.manual_expansions || 0);
+                // Expanding and attacking are one action: a tap counts whoever owns the land.
+                const orders = (from: CampaignRecord) =>
+                    Number(from.manual_expansions || 0) + Number(from.manual_attacks || 0);
+                const taps = orders(facts) - orders(baseline);
                 return { current: Math.min(Math.max(taps, 0), goal), target: goal };
             }
             if (trigger.type === "structure_level") {

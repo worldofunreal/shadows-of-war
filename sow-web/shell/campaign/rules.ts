@@ -879,6 +879,8 @@ export function guidePolicy(step: CampaignStep, anchor?: CampaignRecord | null):
     const guide = step.guide;
     const trigger = step.trigger?.type;
     if (anchor?.control || anchor?.closePanel) return "ui";
+    // Rotating points are already on screen: chasing each one would swing the camera.
+    if (anchor?.spot) return "manual";
     if (trigger === "camera_home" && !guide) return "frame";
     if (step.camera_only || trigger === "deployed" || trigger === "deployment_over" ||
         ["zoom_in", "zoom_out", "pan_keys"].includes(guide?.gesture)) return "manual";

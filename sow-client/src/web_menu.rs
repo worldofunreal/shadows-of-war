@@ -4612,6 +4612,59 @@ fn tutorial_warship_guide_tiles(app: &SowApp, my_pid: u16) -> (Option<u32>, Opti
     (Some(fleet.current_tile), destination)
 }
 
+/// Up to four on-screen water points the selected warship can sail to in a straight line.
+fn tutorial_warship_spots(
+    app: &SowApp,
+    ship_tile: u32,
+    viewport_w: f32,
+    viewport_h: f32,
+    sf: f32,
+) -> Vec<serde_json::Value> {
+    let Some(map) = app.sim.engine.as_ref().map(|engine| &engine.state.map) else {
+        return Vec::new();
+    };
+    if map.width == 0 || ship_tile >= map.width.saturating_mul(map.height) {
+        return Vec::new();
+    }
+    let ship = [
+        (ship_tile % map.width) as f32 + 0.5,
+        (ship_tile / map.width) as f32 + 0.5,
+    ];
+    let is_water = |[x, y]: [f32; 2]| {
+        let (col, row) = (x.floor() as i32, y.floor() as i32);
+        map.is_valid_coord(col, row)
+            && matches!(
+                map.terrain_type(col as u32, row as u32),
+                sow_core::map::TerrainType::Water | sow_core::map::TerrainType::Lake
+            )
+    };
+    let open_water_from_ship = |to: [f32; 2]| {
+        let (dx, dy) = (to[0] - ship[0], to[1] - ship[1]);
+        let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as u32;
+        (1..=steps).all(|i| {
+            let t = i as f32 / steps as f32;
+            is_water([ship[0] + dx * t, ship[1] + dy * t])
+        })
+    };
+    let ship_screen = app.input.world_to_screen(ship).map(|v| v / sf);
+    let mut chosen: Vec<[f32; 2]> = vec![ship_screen];
+    let mut spots = Vec::new();
+    for fy in [0.40f32, 0.54, 0.30, 0.64] {
+        for fx in [0.64f32, 0.36, 0.52, 0.76, 0.24] {
+            let (sx, sy) = (fx * viewport_w, fy * viewport_h);
+            if spots.len() >= 4 || chosen.iter().any(|&[cx, cy]| (cx - sx).hypot(cy - sy) < 90.0) {
+                continue;
+            }
+            let world = app.input.screen_to_world([sx * sf, sy * sf]);
+            if open_water_from_ship(world) {
+                chosen.push([sx, sy]);
+                spots.push(serde_json::json!({ "world_x": world[0], "world_y": world[1] }));
+            }
+        }
+    }
+    spots
+}
+
 fn tutorial_collect_building_anchors(
     snapshot: &sow_core::protocol::SimSnapshot,
     cities: &[sow_core::building::CityAnchor],
@@ -5765,6 +5818,12 @@ fn tutorial_snapshot_payload(
         } else {
             (None, None)
         };
+    let warship_spots = match warship_tile {
+        Some(tile) if app.ui.app.hud_state.warship_move_targeting => {
+            tutorial_warship_spots(app, tile, viewport_w, viewport_h, sf)
+        }
+        _ => Vec::new(),
+    };
     let warship_screen = warship_world
         .and_then(project_world_anchor)
         .or_else(|| {
@@ -6114,6 +6173,31 @@ fn tutorial_snapshot_payload(
             obs.cached_top_city_military_camps = camps;
         }
         let obs = &app.sim.tutorial_observation;
+        let mut busy = tutorial_project_building_anchors(
+            &obs.cached_upgrading_buildings,
+            map_w,
+            map_h,
+            &app.input,
+            sf,
+        );
+        // Same number the construction bar draws: the wait lines follow it.
+        for anchor in busy.values_mut() {
+            let id = anchor["id"].as_u64();
+            let progress = snapshot
+                .buildings
+                .iter()
+                .find(|building| Some(building.id) == id)
+                .and_then(|building| {
+                    crate::render::world::overlays::construction_progress(
+                        building.kind,
+                        building.active_level(),
+                        building.reserved_level(),
+                        building.ticks_until_complete,
+                        app.sim.config.tutorial,
+                    )
+                });
+            anchor["progress"] = serde_json::json!(progress);
+        }
         (
             tutorial_project_building_anchors(
                 &obs.cached_upgrade_buildings,
@@ -6122,13 +6206,7 @@ fn tutorial_snapshot_payload(
                 &app.input,
                 sf,
             ),
-            tutorial_project_building_anchors(
-                &obs.cached_upgrading_buildings,
-                map_w,
-                map_h,
-                &app.input,
-                sf,
-            ),
+            busy,
             obs.cached_top_city_military_camps,
         )
     } else {
@@ -6344,6 +6422,7 @@ fn tutorial_snapshot_payload(
         "rank_target_city": rank_target_city,
         "warship": warship_screen,
         "warship_destination": warship_destination_screen,
+        "warship_spots": warship_spots,
         "upgrade_structure": app
             .building_panel_layout()
             .filter(|(panel, _)| panel.upgrade.is_some())

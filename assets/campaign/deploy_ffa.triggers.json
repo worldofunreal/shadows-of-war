@@ -395,10 +395,17 @@
       "guide": {
         "kind": "world",
         "target": "expand",
-        "gesture": "tap"
+        "gesture": "tap",
+        "policy": "manual"
       },
       "paused_action": "expand_once_then_resume",
       "next": "deploy_ffa_expand_watch",
+      "skip_when": {
+        "not": {
+          "fact": "free_land",
+          "truthy": true
+        }
+      },
       "objective": "expansion",
       "focus": "expansion_follow"
     },
@@ -423,7 +430,12 @@
       "pause_game": false,
       "next": "deploy_ffa_expand_spread",
       "objective": "expansion",
-      "hold_after_complete_ms": 1500
+      "hold_after_complete_ms": 1500,
+      "camera": {
+        "shot": "link",
+        "to": "player",
+        "seconds": 1.6
+      }
     },
     {
       "id": "deploy_ffa_expand_spread",
