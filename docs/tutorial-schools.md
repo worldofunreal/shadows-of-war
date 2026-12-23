@@ -19,8 +19,7 @@ Measured by script over the graph and the English copy. The `emojis` entry remai
 5. Free conquest uses a visible frontier action. A missing marker is intentional here.
 6. The shared director now owns framing and recovery. See [authoring](campaign-authoring.md#tutorial-camera) and the [workflow](tutorial-guide-workflow.md).
 7. **Dead CSS keyframe reference**: `main_menu.hud.css:8251` references `animation: sow-building-card-in`, which is not defined.
-8. **Leftover `[tap-debug]` logs** remain in `sow-client/src/sim/turn.rs`, `sow-client/src/input/intents.rs`, `sow-client/src/input/map_click.rs`, and `sow-web/shell/campaign/runtime.ts`.
-9. Alliance acceptance and request now guide their controls. The preceding introduction or map interaction owns the camera.
+8. Alliance acceptance and request now guide their controls. The preceding introduction or map interaction owns the camera.
 
 Every claim below is marked **confirmed** (read in code) or **to verify** (needs a check before it is built on).
 

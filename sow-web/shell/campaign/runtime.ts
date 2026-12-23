@@ -326,8 +326,6 @@ export function create(
         }
         return null;
     }
-    // TEMP tap-debug: remove with the other [tap-debug] lines.
-    let tapDebugLast = "";
     function progress() {
         const step = byId.get(state.id),
             trigger = step!.trigger;
@@ -376,14 +374,7 @@ export function create(
                     trigger.scope === "step" ? baseline : trigger.scope === "episode" ? initial || {} : {};
                 const goal = Number(trigger.value || 1);
                 const taps = Number(facts.manual_attacks || 0) - Number(origin.manual_attacks || 0);
-                const result = { current: Math.min(Math.max(taps, 0), goal), target: goal };
-                // TEMP tap-debug: remove with the other [tap-debug] lines.
-                const debugKey = `${state.id} ${result.current}/${goal} manual=${facts.manual_attacks} base=${origin.manual_attacks}`;
-                if (debugKey !== tapDebugLast) {
-                    tapDebugLast = debugKey;
-                    console.warn("[tap-debug] js", debugKey);
-                }
-                return result;
+                return { current: Math.min(Math.max(taps, 0), goal), target: goal };
             }
         }
         const reference =

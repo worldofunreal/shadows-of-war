@@ -202,17 +202,6 @@ impl SowApp {
     }
 
     pub(crate) fn send_intent(&mut self, intent: sow_core::protocol::GameplayIntent) -> bool {
-        // TEMP tap-debug: remove with the other [tap-debug] lines.
-        if self.ui.tutorial_active {
-            let label: String = format!("{intent:?}").chars().take(110).collect();
-            log::warn!(
-                "[tap-debug] send paused={} action={:?} camera_only={} offline={} intent={label}",
-                self.sim.paused,
-                self.ui.tutorial_paused_action,
-                self.ui.tutorial_camera_only,
-                self.net.is_offline
-            );
-        }
         if self.ui.tutorial_active && self.net.is_offline && is_emote_intent(&intent) {
             return self.apply_tutorial_emote(intent);
         }
@@ -235,8 +224,6 @@ impl SowApp {
                 &intent,
             )
         {
-            // TEMP tap-debug: remove with the other [tap-debug] lines.
-            log::warn!("[tap-debug] gate-drop (silent) action={:?}", self.ui.tutorial_paused_action);
             return false;
         }
         if matches!(&intent, sow_core::protocol::GameplayIntent::Spawn { .. })
