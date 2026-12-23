@@ -305,9 +305,10 @@ pub(crate) fn tutorial_camera_frame(
     } else {
         return None;
     };
-    let target = config.scripted_spawns.iter().find(|spawn| {
-        spawn.campaign_relation == Some(sow_core::protocol::CampaignRelation::Enemy)
-    });
+    let target = config
+        .scripted_spawns
+        .iter()
+        .find(|spawn| spawn.campaign_relation == Some(sow_core::protocol::CampaignRelation::Enemy));
     let target_pt = target.map_or(player_pt, |spawn| {
         (spawn.x as f32 + 0.5, spawn.y as f32 + 0.5)
     });

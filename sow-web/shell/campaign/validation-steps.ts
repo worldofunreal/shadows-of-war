@@ -912,8 +912,6 @@ export function validateSteps(context: CampaignValidationContext) {
                         "distance",
                         "faction",
                         "required",
-                        "rank_target",
-                        "nuke_target",
                         "live",
                     ],
                     step,
@@ -1061,14 +1059,6 @@ export function validateSteps(context: CampaignValidationContext) {
                 } else if (trigger.type === "nuke") {
                     if (!["AtomBomb", "HydrogenBomb", "MIRV"].includes(trigger.kind))
                         issue(step, "trigger.kind", "Choose AtomBomb, HydrogenBomb or MIRV.");
-                    if (trigger.rank_target != null && trigger.rank_target !== "second_place")
-                        issue(step, "trigger.rank_target", "Nukes may target the current second-place rival.");
-                    if (trigger.nuke_target != null && trigger.nuke_target !== "largest_border_neighbor")
-                        issue(step, "trigger.nuke_target", "Choose the largest living rival on the player's border.");
-                    if (trigger.rank_target && trigger.nuke_target)
-                        issue(step, "trigger", "Choose either a rank target or a tutorial nuke target.");
-                    if ((trigger.rank_target || trigger.nuke_target) && !trigger.kind)
-                        issue(step, "trigger.kind", "Choose which nuclear weapon to track.");
                 } else if (trigger.type === "zoom_in_complete" && trigger.target) {
                     if (!Number.isFinite(trigger.distance) || trigger.distance <= 0)
                         issue(
@@ -1232,15 +1222,11 @@ export function validateSteps(context: CampaignValidationContext) {
             step.marker &&
             (!object(step.marker) ||
                 !step.marker.target ||
-                (!["rank_target", "nuke_target", "pan_target"].includes(step.marker.target) &&
+                (!["nuke_target", "pan_target"].includes(step.marker.target) &&
                     roster &&
                     !factions.has(step.marker.target) &&
                     !allowMissingFactionReferences) ||
-                (step.marker.target === "rank_target" &&
-                    !(step.trigger?.type === "nuke" && step.trigger.rank_target === "second_place")) ||
-                (step.marker.target === "nuke_target" &&
-                    !(step.trigger?.type === "nuke" &&
-                        step.trigger.nuke_target === "largest_border_neighbor")) ||
+                (step.marker.target === "nuke_target" && step.trigger?.type !== "nuke") ||
                 (step.marker.target === "pan_target" &&
                     !(step.trigger?.type === "camera_target" && step.trigger.target === "pan_target")))
         )

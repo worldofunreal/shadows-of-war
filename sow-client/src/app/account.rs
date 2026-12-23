@@ -1233,7 +1233,9 @@ impl SowApp {
         let timed_out = self
             .profile_action_in_flight
             .as_ref()
-            .is_some_and(|action| now.saturating_duration_since(action.started_at) >= PROFILE_ACTION_TIMEOUT);
+            .is_some_and(|action| {
+                now.saturating_duration_since(action.started_at) >= PROFILE_ACTION_TIMEOUT
+            });
         if timed_out {
             if let Some(action) = self.profile_action_in_flight.take() {
                 self.ui.app.main_menu_state.store_busy = false;
@@ -1299,11 +1301,9 @@ impl SowApp {
             }
         }
 
-        while self
-            .pending_mission_claims
-            .front()
-            .is_some_and(|claim| self.progress_account_id.as_deref() != Some(claim.account_id.as_str()))
-        {
+        while self.pending_mission_claims.front().is_some_and(|claim| {
+            self.progress_account_id.as_deref() != Some(claim.account_id.as_str())
+        }) {
             self.pending_mission_claims.pop_front();
         }
         if self
@@ -1338,10 +1338,7 @@ impl SowApp {
         self.post_profile_action_inner(operation, path, fields, None);
     }
 
-    fn post_mission_claim_reward(
-        &mut self,
-        claim: crate::player_progress::PendingMissionClaim,
-    ) {
+    fn post_mission_claim_reward(&mut self, claim: crate::player_progress::PendingMissionClaim) {
         let mut fields = serde_json::Map::new();
         fields.insert(
             "mission_id".into(),
@@ -1385,11 +1382,7 @@ impl SowApp {
             self.ui.app.main_menu_state.error_message =
                 Some(crate::ui::UiText::new("profile.loading_profile"));
             if let Some(claim) = mission_claim.as_ref() {
-                self.record_mission_claim_result(
-                    &claim.mission_id,
-                    claim.doubled_by_ad,
-                    false,
-                );
+                self.record_mission_claim_result(&claim.mission_id, claim.doubled_by_ad, false);
             }
             return;
         };
@@ -1402,11 +1395,7 @@ impl SowApp {
                 self.ui.app.main_menu_state.error_message =
                     Some(crate::ui::UiText::new("menu.account_setup_required"));
                 if let Some(claim) = mission_claim.as_ref() {
-                    self.record_mission_claim_result(
-                        &claim.mission_id,
-                        claim.doubled_by_ad,
-                        false,
-                    );
+                    self.record_mission_claim_result(&claim.mission_id, claim.doubled_by_ad, false);
                 }
                 return;
             };
@@ -1416,11 +1405,7 @@ impl SowApp {
             self.ui.app.main_menu_state.error_message =
                 Some(crate::ui::UiText::new("store.action_unavailable"));
             if let Some(claim) = mission_claim.as_ref() {
-                self.record_mission_claim_result(
-                    &claim.mission_id,
-                    claim.doubled_by_ad,
-                    false,
-                );
+                self.record_mission_claim_result(&claim.mission_id, claim.doubled_by_ad, false);
             }
             return;
         };
@@ -1435,7 +1420,8 @@ impl SowApp {
         let request_id = if guide_operation || council_operation {
             None
         } else {
-            self.profile_action_request_seq = self.profile_action_request_seq.wrapping_add(1).max(1);
+            self.profile_action_request_seq =
+                self.profile_action_request_seq.wrapping_add(1).max(1);
             let request_id = self.profile_action_request_seq;
             self.profile_action_in_flight = Some(super::state::ProfileActionInFlight {
                 request_id,
@@ -1617,12 +1603,14 @@ impl SowApp {
             .pending_mission_claims
             .iter()
             .any(|claim| claim.account_id == account_id && claim.mission_id == mission_id)
-            || self.profile_action_in_flight.as_ref().is_some_and(|action| {
-                action
-                    .mission_claim
-                    .as_ref()
-                    .is_some_and(|claim| claim.account_id == account_id && claim.mission_id == mission_id)
-            });
+            || self
+                .profile_action_in_flight
+                .as_ref()
+                .is_some_and(|action| {
+                    action.mission_claim.as_ref().is_some_and(|claim| {
+                        claim.account_id == account_id && claim.mission_id == mission_id
+                    })
+                });
         if duplicate {
             return;
         }

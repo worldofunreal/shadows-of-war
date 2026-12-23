@@ -262,7 +262,11 @@ impl SowApp {
         if ws_disconnected || response_overdue {
             let failed_endpoint = self.ui.app.main_menu_state.server_address.clone();
             let closed_on_relay = self.ws_on_relay();
-            let close_info = self.net.client.as_ref().and_then(|client| client.close_info());
+            let close_info = self
+                .net
+                .client
+                .as_ref()
+                .and_then(|client| client.close_info());
             let cause = close_info
                 .as_ref()
                 .map(|close| format!("WebSocket closed: {}", close.describe()))

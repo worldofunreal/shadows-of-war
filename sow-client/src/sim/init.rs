@@ -55,9 +55,9 @@ impl SowApp {
             && !new_engine.state.config.tutorial
             && !self.ui.observing
             && !self.ui.is_spectating)
-        .then(|| self.progress.council_mask)
-        .flatten()
-        .filter(|mask| mask & !sow_core::era::COUNCIL_MASK_BITS == 0);
+            .then(|| self.progress.council_mask)
+            .flatten()
+            .filter(|mask| mask & !sow_core::era::COUNCIL_MASK_BITS == 0);
         if self.net.is_offline && new_engine.state.config.tutorial {
             self.sim.tutorial_observation.reset();
             self.sim
@@ -108,8 +108,8 @@ impl SowApp {
         // A tutorial FFA deployment opens on the whole world: the player chooses where to land.
         // Center northeast of (0.5, 0.5) on the world map so narrow portrait viewports frame
         // Mediterranean/Eurasian land instead of Gulf of Guinea ocean.
-        let whole_world = (config.tutorial && config.player_spawn.is_none() && zone_frame.is_none())
-            .then(|| {
+        let whole_world =
+            (config.tutorial && config.player_spawn.is_none() && zone_frame.is_none()).then(|| {
                 let focus = if map_w == 1600 && map_h == 800 {
                     (map_w as f32 * 0.54, map_h as f32 * 0.36)
                 } else {

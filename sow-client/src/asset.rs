@@ -996,7 +996,9 @@ impl SowApp {
                     }
                     // An unrelated store response can arrive after a tutorial win,
                     // before the pending completion posts its starter to the server.
-                    if progress.pending_campaign_completions.contains(sow_data::campaign::INTRO_EPISODE_ID)
+                    if progress
+                        .pending_campaign_completions
+                        .contains(sow_data::campaign::INTRO_EPISODE_ID)
                         && let Some(starter) = self.progress.intro_draft_leader.as_deref()
                     {
                         progress.intro_draft_leader = Some(starter.to_owned());

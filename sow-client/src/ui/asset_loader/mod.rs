@@ -66,7 +66,10 @@ impl AssetLoader {
         // Browser downloads and local cache entries are validated on insertion.
         // Engine init parses these bytes immediately, so avoid another Brotli pass.
         let cached = self.maps.remove(&key);
-        if cfg!(target_arch = "wasm32") && key == sow_core::maps::DEFAULT_MAP_KEY && cached.is_some() {
+        if cfg!(target_arch = "wasm32")
+            && key == sow_core::maps::DEFAULT_MAP_KEY
+            && cached.is_some()
+        {
             return cached;
         }
         sow_core::maps::load_map_br_payload(&key, cached)

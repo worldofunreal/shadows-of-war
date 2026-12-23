@@ -277,6 +277,7 @@ impl SowApp {
                 tutorial_campaign: crate::campaign::CampaignId::intro(),
                 tutorial_marker_player_id: None,
                 tutorial_marker_action: None,
+                tutorial_building_glow: None,
                 dialog_border_highlight: None,
                 territory_focus: None,
                 show_leaderboard: false,

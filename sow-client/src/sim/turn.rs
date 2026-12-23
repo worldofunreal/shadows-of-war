@@ -39,7 +39,10 @@ fn apply_intents_with_local_feedback(
                                 && request.created_tick == created_tick
                                 && !request.is_trade()
                         })
-                }) => Some(target_player),
+                }) =>
+            {
+                Some(target_player)
+            }
             _ => None,
         })
         .map(|target_player| *target_player)
@@ -58,7 +61,10 @@ fn apply_intents_with_local_feedback(
                                 && request.created_tick == created_tick
                                 && !request.is_trade()
                         })
-                }) => Some(target_player),
+                }) =>
+            {
+                Some(target_player)
+            }
             _ => None,
         })
         .map(|target_player| *target_player)
@@ -71,7 +77,10 @@ fn apply_intents_with_local_feedback(
             attacked += 1;
             // Joining a running attack is still a deliberate order against that owner.
             if let Some(obs) = manual.as_deref_mut() {
-                *obs.manual_attacks_by_owner.entry(attack.target_owner).or_default() += 1;
+                *obs.manual_attacks_by_owner
+                    .entry(attack.target_owner)
+                    .or_default() += 1;
+                obs.last_attack_owner = Some(attack.target_owner);
             }
         }
         let world = if let Some(tile) = attack.target_tile {
@@ -85,14 +94,20 @@ fn apply_intents_with_local_feedback(
         ui.confirm_troop_order(attack, world, now, sim_ms);
     });
     if ui.blast_scene.has_active()
-        && matches!(engine.state.phase, sow_core::game::GamePhase::Spawning { .. })
+        && matches!(
+            engine.state.phase,
+            sow_core::game::GamePhase::Spawning { .. }
+        )
         && let Some(tap) = intents.iter().rev().find_map(|order| match order.intent {
-            sow_core::protocol::GameplayIntent::Spawn { x, y } if order.player_id == my_id => Some([x, y]),
+            sow_core::protocol::GameplayIntent::Spawn { x, y } if order.player_id == my_id => {
+                Some([x, y])
+            }
             _ => None,
         })
         && let Some(home) = engine.state.player(my_id).and_then(|p| p.home)
     {
-        ui.blast_scene.resolve_deploy(tap, home, web_time::Instant::now());
+        ui.blast_scene
+            .resolve_deploy(tap, home, web_time::Instant::now());
     }
     if let Some(manual) = manual {
         manual.manual_expansions += expanded;
@@ -104,23 +119,28 @@ fn apply_intents_with_local_feedback(
             use sow_core::protocol::GameplayIntent;
             match &order.intent {
                 GameplayIntent::BuildStructure { kind, target_tile } => {
-                    if engine.state.events.iter().any(|event| matches!(event,
-                        GameEvent::StructureSpawned { owner_id, kind: built, tile_idx, .. }
-                            if *owner_id == my_id && built == kind && tile_idx == target_tile
-                    )) {
+                    if engine.state.events.iter().any(|event| {
+                        matches!(event,
+                            GameEvent::StructureSpawned { owner_id, kind: built, tile_idx, .. }
+                                if *owner_id == my_id && built == kind && tile_idx == target_tile
+                        )
+                    }) {
                         manual.manual_builds += 1;
                     }
                 }
                 GameplayIntent::LaunchFleet { .. } => {
-                    if engine.fleets.iter().any(|fleet| fleet.owner_id == my_id
-                        && fleet.unit_type == sow_core::game::UnitType::TransportShip
-                        && !manual.seen_fleets.contains(&fleet.id)) {
+                    if engine.fleets.iter().any(|fleet| {
+                        fleet.owner_id == my_id
+                            && fleet.unit_type == sow_core::game::UnitType::TransportShip
+                            && !manual.seen_fleets.contains(&fleet.id)
+                    }) {
                         manual.manual_transports += 1;
                     }
                 }
                 GameplayIntent::LaunchNuke { .. } => {
-                    for projectile in engine.projectiles.iter().filter(|p| p.owner_id == my_id
-                        && p.active && !manual.seen_nukes.contains(&p.id)) {
+                    for projectile in engine.projectiles.iter().filter(|p| {
+                        p.owner_id == my_id && p.active && !manual.seen_nukes.contains(&p.id)
+                    }) {
                         let kind = match projectile.kind {
                             sow_core::game::ProjectileKind::Nuke { level: 1 } => "AtomBomb",
                             sow_core::game::ProjectileKind::Nuke { level: 2 } => "HydrogenBomb",
@@ -135,7 +155,9 @@ fn apply_intents_with_local_feedback(
                         .state
                         .player(my_id)
                         .and_then(|player| player.active_emote)
-                        .filter(|emote| !emote.scripted && Some(emote.event_id) != previous_emote_event)
+                        .filter(|emote| {
+                            !emote.scripted && Some(emote.event_id) != previous_emote_event
+                        })
                     {
                         let count = manual
                             .manual_emotes_by_kind
@@ -146,10 +168,12 @@ fn apply_intents_with_local_feedback(
                 }
                 GameplayIntent::AcceptResourceRequest { target_player }
                     if accepted_resource_targets.contains(target_player)
-                        && (engine.state.events.iter().any(|event| matches!(event,
-                            GameEvent::ResourceTransferred { sender_id, receiver_id, .. }
-                                if *sender_id == my_id && receiver_id == target_player
-                        )) || !engine.resource_requests_proposed.iter().any(|request| {
+                        && (engine.state.events.iter().any(|event| {
+                            matches!(event,
+                                GameEvent::ResourceTransferred { sender_id, receiver_id, .. }
+                                    if *sender_id == my_id && receiver_id == target_player
+                            )
+                        }) || !engine.resource_requests_proposed.iter().any(|request| {
                             request.proposer == *target_player
                                 && request.target == my_id
                                 && !request.is_trade()
@@ -164,10 +188,12 @@ fn apply_intents_with_local_feedback(
                 }
                 GameplayIntent::RejectResourceRequest { target_player }
                     if rejected_resource_targets.contains(target_player)
-                        && engine.state.events.iter().any(|event| matches!(event,
-                            GameEvent::ResourceRequestRejected { rejector_id, requester_id }
-                                if *rejector_id == my_id && requester_id == target_player
-                        )) =>
+                        && engine.state.events.iter().any(|event| {
+                            matches!(event,
+                                GameEvent::ResourceRequestRejected { rejector_id, requester_id }
+                                    if *rejector_id == my_id && requester_id == target_player
+                            )
+                        }) =>
                 {
                     if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
                         manual
@@ -177,9 +203,10 @@ fn apply_intents_with_local_feedback(
                     }
                 }
                 GameplayIntent::BreakAlliance { target_player }
-                    if engine.state.player(my_id).is_some_and(|player| {
-                        !player.alliances.contains(target_player)
-                    }) =>
+                    if engine
+                        .state
+                        .player(my_id)
+                        .is_some_and(|player| !player.alliances.contains(target_player)) =>
                 {
                     if let Some(faction_id) = engine.campaign_faction_ids.get(target_player) {
                         manual
@@ -313,7 +340,11 @@ fn tutorial_nuke_target_player_id(engine: &SowEngine, my_id: u16) -> Option<u16>
         let remote = !bordering.contains(&player.id);
         let distance = centroid_distance(player);
         let size = u64::from(u32::MAX - player.tile_count);
-        if remote { (true, distance, size) } else { (false, size, distance) }
+        if remote {
+            (true, distance, size)
+        } else {
+            (false, size, distance)
+        }
     };
     engine
         .state
@@ -339,7 +370,8 @@ impl TutorialObservation {
             return;
         }
         if self.guide_focus == "strike_neighbor" {
-            let target_is_live = self.nuke_target_player_id
+            let target_is_live = self
+                .nuke_target_player_id
                 .and_then(|id| engine.state.player(id))
                 .zip(engine.state.player(my_id))
                 .is_some_and(|(target, me)| tutorial_nuke_rival(me, target));
@@ -426,7 +458,6 @@ impl TutorialObservation {
             .or_else(|| top[0].filter(|player| player.id != my_id))
             .map(|player| player.id);
         self.rank_target_player_id = rank_target;
-        let nuke_target = self.nuke_target_player_id;
         for projectile in engine.projectiles.iter().filter(|projectile| {
             projectile.owner_id == my_id
                 && projectile.active
@@ -443,28 +474,6 @@ impl TutorialObservation {
             };
             let launched = self.seen_nukes_by_kind.entry(kind.to_string()).or_default();
             *launched = launched.saturating_add(1);
-            let map = &engine.state.map;
-            let targeted_player = (map.width > 0 && projectile.dst_tile < map.width * map.height)
-                .then(|| {
-                    map.owner_id(
-                        projectile.dst_tile % map.width,
-                        projectile.dst_tile / map.width,
-                    )
-                });
-            if rank_target.is_some() && targeted_player == rank_target {
-                let launched_at_rank_target = self
-                    .seen_rank_target_nukes_by_kind
-                    .entry(kind.to_string())
-                    .or_default();
-                *launched_at_rank_target = launched_at_rank_target.saturating_add(1);
-            }
-            if nuke_target.is_some() && targeted_player == nuke_target {
-                let launched_at_nuke_target = self
-                    .seen_nuke_target_nukes_by_kind
-                    .entry(kind.to_string())
-                    .or_default();
-                *launched_at_nuke_target = launched_at_nuke_target.saturating_add(1);
-            }
         }
         // One pass over all buildings per tick: the player's own, plus bound factions' levels.
         self.owned_structures.clear();
@@ -637,7 +646,8 @@ impl TutorialObservation {
 
     pub(crate) fn observe_events(&mut self, engine: &SowEngine, my_id: u16) {
         for event in &engine.state.events {
-            if matches!(event, GameEvent::TransportShipLanded { owner_id, .. } if *owner_id == my_id) {
+            if matches!(event, GameEvent::TransportShipLanded { owner_id, .. } if *owner_id == my_id)
+            {
                 self.transport_landings = self.transport_landings.saturating_add(1);
             }
             // A rejected resource request is recorded from the event itself, whoever answered:
@@ -655,7 +665,8 @@ impl TutorialObservation {
                     None
                 };
                 if let Some(faction_id) = other.and_then(|id| engine.campaign_faction_ids.get(id)) {
-                    self.resource_requests_rejected_faction_ids.insert(faction_id.clone());
+                    self.resource_requests_rejected_faction_ids
+                        .insert(faction_id.clone());
                 }
             }
             if matches!(event, GameEvent::AllianceRequestLifecycle { proposer_id, status: sow_core::game::AllianceRequestStatus::Submitted, .. } if *proposer_id == my_id)
@@ -679,11 +690,13 @@ impl TutorialObservation {
                         .entry(faction_id.clone())
                         .or_insert(0);
                     *count = count.saturating_add(1);
-                    if let Some(request) = engine.resource_requests_proposed.iter().find(|request| {
-                        request.proposer == *proposer_id
-                            && request.target == *target_id
-                            && !request.is_trade()
-                    }) {
+                    if let Some(request) =
+                        engine.resource_requests_proposed.iter().find(|request| {
+                            request.proposer == *proposer_id
+                                && request.target == *target_id
+                                && !request.is_trade()
+                        })
+                    {
                         let counts = self
                             .resource_requests_by_target_resources
                             .entry(faction_id.clone())
@@ -947,13 +960,9 @@ impl SowApp {
                 _ => None,
             })
             .collect::<std::collections::HashMap<_, _>>();
-        let track_remote_deploys = self
-            .sim
-            .current_snapshot
-            .as_ref()
-            .is_some_and(|snapshot| {
-                matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
-            });
+        let track_remote_deploys = self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
+            matches!(snapshot.phase, sow_core::game::GamePhase::Spawning { .. })
+        });
         let (
             mut snap,
             events,
@@ -1043,7 +1052,9 @@ impl SowApp {
                                 owner_id,
                                 kind: sow_core::game::BuildingKind::City,
                                 ..
-                            } if *owner_id == my_id && !observation.seen_structures.contains(id) => {
+                            } if *owner_id == my_id
+                                && !observation.seen_structures.contains(id) =>
+                            {
                                 observation.council_cities_building.insert(*id);
                             }
                             GameEvent::StructureReady { id, .. }
@@ -1081,9 +1092,10 @@ impl SowApp {
                         .filter_map(|player| {
                             e.state.player(player.id).and_then(|state| {
                                 let home = state.home?;
-                                let changed = homes_before.get(&player.id).map_or(true, |before| {
-                                    !before.0 || before.1 != Some(home)
-                                }) || remote_spawn_intents.get(&player.id) == Some(&home);
+                                let changed = homes_before
+                                    .get(&player.id)
+                                    .map_or(true, |before| !before.0 || before.1 != Some(home))
+                                    || remote_spawn_intents.get(&player.id) == Some(&home);
                                 changed.then_some((
                                     player.id,
                                     [home.0 as f32 + 0.5, home.1 as f32 + 0.5],
@@ -1140,10 +1152,7 @@ impl SowApp {
         self.apply_snapshot_fx(&mut snap, my_id, &turn.intents);
         self.process_nuke_alerts(&snap);
         if let Some(started_at) = events_fx_started_at {
-            crate::diag::record_startup_perf(
-                crate::diag::StartupMetric::SimEventsFx,
-                started_at,
-            );
+            crate::diag::record_startup_perf(crate::diag::StartupMetric::SimEventsFx, started_at);
         }
 
         let my_team = snap

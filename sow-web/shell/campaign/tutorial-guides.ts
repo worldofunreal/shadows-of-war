@@ -15,6 +15,8 @@ export type TutorialAnchor = CampaignRecord & {
     offscreen?: boolean;
     cameraTracked?: boolean;
     subjectId?: string | number;
+    /** The map building the hand asks to tap; it glows (`set_tutorial_building_glow`). */
+    buildingId?: number;
     worldX?: number;
     worldY?: number;
     toX?: number;
@@ -75,7 +77,6 @@ interface TutorialGuideDependencies {
 
 // Markers that name whoever the game picks, not a campaign faction.
 const PICKED_PLAYER_FACTS: Record<string, string> = {
-    rank_target: "rank_target_player_id",
     nuke_target: "nuke_target_player_id",
     pan_target: "pan_target_player_id",
     boat_target: "boat_target_player_id",
@@ -297,6 +298,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   offscreen: point.offscreen,
                   subjectId: point.id ?? point.player_id ?? point.fleet_id ??
                       (point.tile_idx != null ? [point.owner_id, point.city_id, point.tile_idx].join("/") : undefined),
+                  ...(point.building_id != null ? { buildingId: Number(point.building_id) } : {}),
                   ...anchorWorld(point),
                   cameraTracked: true,
               }
@@ -785,8 +787,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (Number.isFinite(currentRatio) && Number.isFinite(targetRatio)) {
                     const percent = (ratio: number) =>
                         Math.round(Math.max(0, Math.min(1, ratio)) * 100) + "%";
+                    // Same bar as the conquest hand, with the percentages inside.
+                    const text = percent(currentRatio) + " / " + percent(targetRatio);
                     context.guideMetric = {
-                        text: percent(currentRatio) + " / " + percent(targetRatio),
+                        kind: "distance",
+                        mode: "progress",
+                        current: currentRatio * 100,
+                        target: targetRatio * 100,
+                        text,
+                        label: text,
                     };
                 }
             }
@@ -929,7 +938,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const taps = machineView && machineView.progress;
             if (
                 ((step.paused_action === "expand_once_then_resume" && step.trigger?.type === "territory") ||
-                    step.trigger?.type === "attack") &&
+                    step.trigger?.type === "attack" || step.trigger?.type === "tribes_eaten") &&
                 taps &&
                 (Number(taps.target) > 1 ||
                     hasText(stepTextKey(step, "_desktop_last_action")))
@@ -1403,16 +1412,23 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
             return warshipAnchor(tutorial[guide.target]);
-        if (guide.kind === "world" &&
-            ["second_place_city", "nuke_target_city"].includes(guide.target)) {
+        if (guide.kind === "world" && guide.target === "nuke_target_city") {
+            // No bomb in hand (cancelled, never picked): point back at its button.
+            if (triggerType === "nuke" && hud?.selected_nuke !== step.trigger.kind) {
+                const button = document.querySelector<HTMLElement>(
+                    `#sow-hud-nuclear-strip [data-command="select_nuke"][data-kind="${step.trigger.kind}"]`,
+                );
+                if (button && !button.matches(":disabled") && button.getClientRects().length)
+                    return {
+                        ...window.SOWCampaignView.resolveUiAnchor(button),
+                        control: button,
+                        instruction: tr(zoomMode() === "pinch" ? "tutorial.hand_tap" : "tutorial.hand_click"),
+                    };
+            }
             // A flying nuke keeps one label, "Watch the impact", on screen or off, in flight or not.
             const watching = triggerType === "nuke_landed";
             const activeNuke = watching ? mapGuideAnchor(tutorial.active_nuke) : null;
-            const anchor =
-                activeNuke ||
-                mapGuideAnchor(guide.target === "nuke_target_city"
-                    ? tutorial.nuke_target_city
-                    : tutorial.rank_target_city);
+            const anchor = activeNuke || mapGuideAnchor(tutorial.nuke_target_city);
             return anchor && watching
                 ? { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true }
                 : anchor;
@@ -1639,6 +1655,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (triggerType === "structure_level") {
                     const kind = step.trigger?.kind || "City";
                     const busyEntry = tutorial.upgrading_buildings?.[kind];
+                    if (busyEntry && Number(busyEntry.reserved_level) < Number(step.trigger.value)) {
+                        // One level short of the goal: the button is back in seconds, so stay here
+                        // instead of sending the player off to conquer and back.
+                        const busy = mapGuideAnchor(busyEntry);
+                        return busy && { ...busy, waiting: true, instruction: tr(step.hint_key || step.title_key) };
+                    }
                     if (busyEntry) {
                         // Already under construction: reuse the conquest hand and territory bar
                         // instead of slapping "Click to upgrade" over the construction bar.

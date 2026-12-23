@@ -87,6 +87,7 @@ impl SowApp {
         self.ui.tutorial_paused_action = None;
         self.ui.tutorial_marker_player_id = None;
         self.ui.tutorial_marker_action = None;
+        self.ui.tutorial_building_glow = None;
 
         self.dispatch_sim_command(SimCommand::Shutdown);
         self.gfx.needs_first_upload = true;

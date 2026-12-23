@@ -563,16 +563,14 @@
       "next": "br_reach_done",
       "objective": "tribes",
       "skip_when": {
-        "all": [
+        "any": [
           {
-            "not": {
-              "fact": "free_land",
-              "truthy": true
-            }
+            "fact": "tribe_bordering",
+            "truthy": true
           },
           {
             "not": {
-              "fact": "tribe_bordering",
+              "fact": "free_land",
               "truthy": true
             }
           }
@@ -703,13 +701,8 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_conquer_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_conquer_hint",
       "trigger": {
-        "type": "eliminated",
-        "scope": "step",
-        "targets": [
-          "tribe",
-          "tribe_2",
-          "tribe_3"
-        ],
+        "type": "tribes_eaten",
+        "scope": "total",
         "value": 1
       },
       "show_progress": false,
@@ -750,69 +743,24 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "br_tribe_2_alive",
+      "next": "br_tribe_hunt",
       "objective": "tribes"
     },
     {
-      "id": "deploy_ffa_tribe_hunt_2",
+      "id": "deploy_ffa_tribe_hunt",
       "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
       "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
       "trigger": {
-        "type": "eliminated",
-        "scope": "step",
-        "targets": [
-          "tribe",
-          "tribe_2",
-          "tribe_3"
-        ],
-        "value": 1
+        "type": "tribes_eaten",
+        "scope": "total",
+        "value": 5
       },
-      "show_progress": false,
+      "show_progress": true,
       "host": {
         "sprite": "six_sky_scheming",
-        "enter": "swap_pop",
-        "idle": "breathe",
-        "side": "auto"
-      },
-      "pause_game": false,
-      "guide": {
-        "kind": "world",
-        "target": "assault",
-        "gesture": "tap"
-      },
-      "next": "br_tribe_3_alive",
-      "objective": "tribes",
-      "skip_when": {
-        "not": {
-          "fact": "tribe_bordering",
-          "truthy": true
-        }
-      },
-      "hold_after_complete_ms": 1500
-    },
-    {
-      "id": "deploy_ffa_tribe_hunt_3",
-      "refill_troops_on_enter": true,
-      "type": "objective",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_tribe_hunt_hint",
-      "trigger": {
-        "type": "eliminated",
-        "scope": "step",
-        "targets": [
-          "tribe",
-          "tribe_2",
-          "tribe_3"
-        ],
-        "value": 1
-      },
-      "show_progress": false,
-      "host": {
-        "sprite": "six_sky_pose",
         "enter": "swap_pop",
         "idle": "breathe",
         "side": "auto"
@@ -1087,7 +1035,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_city_districts_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_city_districts_intro_body",
       "host": {
-        "sprite": "six_sky_scheming",
+        "sprite": "six_sky_thinking",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1481,7 +1429,7 @@
         "fact": "has_factory",
         "truthy": true
       },
-      "then": "br_has_trading",
+      "then": "br_factory_plus_one",
       "else": "br_factory_building",
       "objective": "development"
     },
@@ -1564,7 +1512,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "br_has_trading",
+      "next": "br_factory_plus_one",
       "objective": "development",
       "hold_after_complete_ms": 1100,
       "unavailable_next": "br_factory_building"
@@ -1576,7 +1524,7 @@
         "fact": "has_trading",
         "truthy": true
       },
-      "then": "br_has_camp",
+      "then": "br_camp_max",
       "else": "br_trading_building",
       "objective": "development"
     },
@@ -1658,7 +1606,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "br_has_camp",
+      "next": "br_camp_max",
       "objective": "development",
       "hold_after_complete_ms": 1100,
       "unavailable_next": "br_trading_building"
@@ -1670,7 +1618,7 @@
         "fact": "has_camp",
         "truthy": true
       },
-      "then": "br_has_port",
+      "then": "br_city_era4_done",
       "else": "br_camp_building",
       "objective": "development"
     },
@@ -1753,7 +1701,7 @@
         "target": "player"
       },
       "objective": "development",
-      "next": "br_has_port",
+      "next": "br_city_era4_done",
       "hold_after_complete_ms": 1100,
       "unlocks": {
         "buildings": {
@@ -2745,7 +2693,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "br_city_lv6_selected",
+      "next": "br_city_era6_selected",
       "objective": "nuclear"
     },
     {
@@ -3154,7 +3102,6 @@
         "type": "nuke",
         "scope": "step",
         "kind": "AtomBomb",
-        "nuke_target": "largest_border_neighbor",
         "value": 1
       },
       "show_progress": true,
@@ -3661,13 +3608,12 @@
       "id": "deploy_ffa_hydrogen_launch",
       "type": "objective",
       "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_hydrogen_launch_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_hydrogen_launch_hint",
+      "title_key": "tutorial.campaign_deploy_ffa_atom_launch_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_atom_launch_hint",
       "trigger": {
         "type": "nuke",
         "scope": "step",
         "kind": "HydrogenBomb",
-        "rank_target": "second_place",
         "value": 1
       },
       "show_progress": true,
@@ -3680,15 +3626,15 @@
       "pause_game": false,
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "tap"
       },
       "marker": {
-        "target": "rank_target"
+        "target": "nuke_target"
       },
       "next": "deploy_ffa_hydrogen_watch",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 7
@@ -3708,7 +3654,7 @@
       },
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "hover"
       },
       "host": {
@@ -3720,7 +3666,7 @@
       "pause_game": false,
       "next": "deploy_ffa_upgrade_all_intro",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "hold_after_complete_ms": 1000
     },
     {
@@ -4194,12 +4140,11 @@
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_mirv_launch_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_mirv_launch_hint",
+      "hint_key": "tutorial.campaign_deploy_ffa_atom_launch_hint",
       "trigger": {
         "type": "nuke",
         "scope": "step",
         "kind": "MIRV",
-        "rank_target": "second_place",
         "value": 1
       },
       "show_progress": true,
@@ -4212,15 +4157,15 @@
       "pause_game": false,
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "tap"
       },
       "marker": {
-        "target": "rank_target"
+        "target": "nuke_target"
       },
       "next": "deploy_ffa_mirv_watch",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 8
@@ -4240,7 +4185,7 @@
       },
       "guide": {
         "kind": "world",
-        "target": "second_place_city",
+        "target": "nuke_target_city",
         "gesture": "hover"
       },
       "host": {
@@ -4252,7 +4197,7 @@
       "pause_game": false,
       "next": "deploy_ffa_automator_intro",
       "objective": "nuclear",
-      "focus": "strike",
+      "focus": "strike_neighbor",
       "hold_after_complete_ms": 1000
     },
     {
@@ -4305,7 +4250,7 @@
         "fact": "no_landing_site",
         "truthy": true
       },
-      "unavailable_next": "br_has_factory"
+      "unavailable_next": "br_city_era4"
     },
     {
       "id": "deploy_ffa_cross_landed",
@@ -4339,7 +4284,7 @@
         "fact": "no_landing_site",
         "truthy": true
       },
-      "unavailable_next": "br_has_factory"
+      "unavailable_next": "br_city_era4"
     },
     {
       "id": "deploy_ffa_cross_menu_intro",
@@ -4402,7 +4347,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_cross_finish_intro",
-      "else": "br_has_factory",
+      "else": "br_city_era4",
       "objective": "navigation"
     },
     {
@@ -4451,7 +4396,7 @@
         "target": "assault",
         "gesture": "tap"
       },
-      "next": "br_has_factory",
+      "next": "br_city_era4",
       "objective": "navigation",
       "hold_after_complete_ms": 600
     },
@@ -4522,6 +4467,35 @@
       "show_progress": true,
       "host": {
         "sprite": "six_sky_presenting",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": false,
+      "dim_outside": false,
+      "next": "deploy_ffa_automator_balanced",
+      "objective": "automator"
+    },
+    {
+      "id": "deploy_ffa_automator_balanced",
+      "type": "guide",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_automator_balanced_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_automator_balanced_hint",
+      "trigger": {
+        "type": "ui",
+        "scope": "step",
+        "action": "hud_council_attack_balanced",
+        "value": 1
+      },
+      "guide": {
+        "kind": "ui",
+        "target": "hud_council_attack_balanced",
+        "gesture": "tap"
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
         "idle": "breathe",
         "side": "left"
@@ -4805,24 +4779,13 @@
       "objective": "tribes"
     },
     {
-      "id": "br_tribe_2_alive",
+      "id": "br_tribe_hunt",
       "type": "branch",
       "when": {
         "fact": "tribe_bordering",
         "truthy": true
       },
-      "then": "deploy_ffa_tribe_hunt_2",
-      "else": "br_tribe_3_alive",
-      "objective": "tribes"
-    },
-    {
-      "id": "br_tribe_3_alive",
-      "type": "branch",
-      "when": {
-        "fact": "tribe_bordering",
-        "truthy": true
-      },
-      "then": "deploy_ffa_tribe_hunt_3",
+      "then": "deploy_ffa_tribe_hunt",
       "else": "deploy_ffa_tribe_eaten",
       "objective": "tribes"
     },
@@ -4834,7 +4797,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_tribe_return_intro",
-      "else": "br_tribe_2_alive",
+      "else": "br_tribe_hunt",
       "objective": "tribes"
     },
     {
@@ -4878,7 +4841,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_boat_intro",
-      "else": "br_has_factory",
+      "else": "br_city_era4",
       "objective": "navigation"
     },
     {
@@ -5043,7 +5006,7 @@
         "gte": 6
       },
       "then": "br_has_camp_cap6",
-      "else": "deploy_ffa_nuclear_era_intro",
+      "else": "br_city_lv6_rising",
       "objective": "nuclear"
     },
     {
@@ -5747,6 +5710,654 @@
       "then": "deploy_ffa_betrayal_requested_finish",
       "else": "br_city_lv3",
       "objective": "diplomacy"
+    },
+    {
+      "id": "br_city_era4",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 4
+      },
+      "then": "br_has_factory",
+      "else": "br_city_era4_selected",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_era4_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_era4",
+      "else": "deploy_ffa_city_select_era4",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_city_select_era4",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_select_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_select_era2_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "deploy_ffa_city_era4",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "City": 4
+        }
+      },
+      "unavailable_next": "br_city_building"
+    },
+    {
+      "id": "deploy_ffa_city_era4",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_era2_hint",
+      "trigger": {
+        "type": "city_upgrade",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_has_factory",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "City": 4
+        }
+      }
+    },
+    {
+      "id": "br_city_era4_done",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 4
+      },
+      "then": "br_city_era5",
+      "else": "deploy_ffa_city_era4_ready",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_city_era4_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_era2_ready_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_era2_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "City",
+        "value": 4
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_city_era5",
+      "objective": "development",
+      "hold_after_complete_ms": 600,
+      "unlocks": {
+        "buildings": {
+          "City": 4
+        }
+      },
+      "unavailable_next": "br_city_building"
+    },
+    {
+      "id": "br_factory_plus_one",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "factory_level",
+            "gte": 1
+          },
+          {
+            "fact": "factory_level",
+            "lte": 1
+          },
+          {
+            "fact": "factory_cap",
+            "gte": 2
+          }
+        ]
+      },
+      "then": "deploy_ffa_factory_plus_one_intro",
+      "else": "br_has_camp",
+      "objective": "development"
+    },
+    {
+      "id": "br_factory_selected",
+      "type": "branch",
+      "when": {
+        "fact": "factory_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_factory_plus_one",
+      "else": "deploy_ffa_factory_select",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_factory_select",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.hand_tap_upgrade",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "Factory",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "deploy_ffa_factory_plus_one",
+      "objective": "development",
+      "unavailable_next": "br_has_camp"
+    },
+    {
+      "id": "deploy_ffa_factory_plus_one",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.hand_tap_upgrade",
+      "trigger": {
+        "type": "structure_upgrade",
+        "scope": "step",
+        "kind": "Factory",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_has_camp",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "Factory": 3
+        }
+      }
+    },
+    {
+      "id": "br_city_era5",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 5
+      },
+      "then": "br_has_trading",
+      "else": "br_city_era5_selected",
+      "objective": "development"
+    },
+    {
+      "id": "br_city_era5_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_era5",
+      "else": "deploy_ffa_city_select_era5",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_city_select_era5",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_select_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_select_era2_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "deploy_ffa_city_era5",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "City": 5
+        }
+      },
+      "unavailable_next": "br_city_building"
+    },
+    {
+      "id": "deploy_ffa_city_era5",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_era2_hint",
+      "trigger": {
+        "type": "city_upgrade",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_has_trading",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "City": 5
+        }
+      }
+    },
+    {
+      "id": "br_city_era5_done",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 5
+      },
+      "then": "br_city_era6",
+      "else": "deploy_ffa_city_era5_ready",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_city_era5_ready",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_era2_ready_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_era2_hint",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "City",
+        "value": 5
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_city_era6",
+      "objective": "development",
+      "hold_after_complete_ms": 600,
+      "unlocks": {
+        "buildings": {
+          "City": 5
+        }
+      },
+      "unavailable_next": "br_city_building"
+    },
+    {
+      "id": "br_camp_max",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "camp_level",
+            "gte": 1
+          },
+          {
+            "fact": "camp_level",
+            "lte": 2
+          },
+          {
+            "fact": "camp_cap",
+            "gte": 3
+          }
+        ]
+      },
+      "then": "deploy_ffa_camp_max_intro",
+      "else": "br_city_era5_done",
+      "objective": "development"
+    },
+    {
+      "id": "br_camp_max_selected",
+      "type": "branch",
+      "when": {
+        "fact": "camp_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_camp_max",
+      "else": "deploy_ffa_camp_max_select",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_camp_max_select",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_camp_select_era6_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_camp_select_era6_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "MilitaryCamp",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "deploy_ffa_camp_max",
+      "objective": "development",
+      "unlocks": {
+        "buildings": {
+          "MilitaryCamp": 3
+        }
+      },
+      "unavailable_next": "br_city_era5_done"
+    },
+    {
+      "id": "deploy_ffa_camp_max",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.hand_tap_upgrade",
+      "trigger": {
+        "type": "structure_level",
+        "scope": "total",
+        "kind": "MilitaryCamp",
+        "value": 3
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_thinking",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_city_era5_done",
+      "objective": "development",
+      "hold_after_complete_ms": 600,
+      "unlocks": {
+        "buildings": {
+          "MilitaryCamp": 3
+        }
+      },
+      "unavailable_next": "br_city_era5_done"
+    },
+    {
+      "id": "br_city_era6",
+      "type": "branch",
+      "when": {
+        "fact": "city_level",
+        "gte": 6
+      },
+      "then": "br_has_port",
+      "else": "deploy_ffa_nuclear_era_intro",
+      "objective": "nuclear"
+    },
+    {
+      "id": "br_city_era6_selected",
+      "type": "branch",
+      "when": {
+        "fact": "city_selected",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_era6",
+      "else": "deploy_ffa_city_select_era6",
+      "objective": "naval"
+    },
+    {
+      "id": "deploy_ffa_city_select_era6",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_select_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_select_era2_hint",
+      "trigger": {
+        "type": "building_selected",
+        "scope": "step",
+        "kind": "City",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pointing",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": true,
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_building",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "deploy_ffa_city_era6",
+      "objective": "naval",
+      "unlocks": {
+        "buildings": {
+          "City": 6
+        }
+      },
+      "unavailable_next": "br_city_building"
+    },
+    {
+      "id": "deploy_ffa_city_era6",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_city_era2_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_city_era2_hint",
+      "trigger": {
+        "type": "city_upgrade",
+        "scope": "step",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_pose",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "pause_game": true,
+      "paused_action": "upgrade_until_started",
+      "dim_outside": true,
+      "guide": {
+        "kind": "world",
+        "target": "upgrade_structure",
+        "gesture": "tap"
+      },
+      "marker": {
+        "target": "player"
+      },
+      "next": "br_has_port",
+      "objective": "naval",
+      "unlocks": {
+        "buildings": {
+          "City": 6
+        }
+      }
+    },
+    {
+      "id": "br_city_lv6_rising",
+      "type": "branch",
+      "when": {
+        "fact": "city_building",
+        "truthy": true
+      },
+      "then": "deploy_ffa_city_to_nuclear",
+      "else": "br_city_lv6_selected",
+      "objective": "nuclear"
+    },
+    {
+      "id": "deploy_ffa_factory_plus_one_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_factory_plus_one_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_factory_plus_one_intro_body",
+      "host": {
+        "sprite": "six_sky_presenting",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "br_factory_selected",
+      "objective": "development"
+    },
+    {
+      "id": "deploy_ffa_camp_max_intro",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_camp_max_intro_title",
+      "body_key": "tutorial.campaign_deploy_ffa_camp_max_intro_body",
+      "host": {
+        "sprite": "six_sky_presenting",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "br_camp_max_selected",
+      "objective": "development"
     }
   ],
   "reactions": [
@@ -5923,20 +6534,12 @@
       "x": 1920,
       "y": 1560
     },
-    "br_tribe_2_alive": {
+    "br_tribe_hunt": {
       "x": 2230,
       "y": 1560
     },
-    "deploy_ffa_tribe_hunt_2": {
+    "deploy_ffa_tribe_hunt": {
       "x": 2540,
-      "y": 1560
-    },
-    "br_tribe_3_alive": {
-      "x": 2850,
-      "y": 1560
-    },
-    "deploy_ffa_tribe_hunt_3": {
-      "x": 3160,
       "y": 1560
     },
     "deploy_ffa_tribe_eaten": {
@@ -6069,23 +6672,23 @@
     },
     "br_has_tower": {
       "x": 0,
-      "y": 2810
+      "y": 4060
     },
     "br_has_farm": {
       "x": 310,
-      "y": 2810
+      "y": 4060
     },
     "br_has_factory": {
       "x": 620,
-      "y": 2810
+      "y": 4060
     },
     "br_has_trading": {
       "x": 930,
-      "y": 2810
+      "y": 4060
     },
     "br_has_camp": {
       "x": 1240,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_cross_menu_intro": {
       "x": 2230,
@@ -6109,251 +6712,255 @@
     },
     "deploy_ffa_factory_intro": {
       "x": 60,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_factory_place": {
       "x": 370,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_factory_ready": {
       "x": 680,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_trading_intro": {
       "x": 990,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_trading_place": {
       "x": 1300,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_trading_ready": {
       "x": 1610,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_camp_school_intro": {
       "x": 1920,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_camp_school_place": {
       "x": 2230,
-      "y": 2560
+      "y": 3810
     },
     "deploy_ffa_camp_school_ready": {
       "x": 2540,
-      "y": 2560
+      "y": 3810
     },
     "br_coastal_site": {
       "x": 60,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_naval_intro": {
       "x": 370,
-      "y": 2810
+      "y": 4060
     },
     "br_coast_city_needed": {
       "x": 680,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_coast_city_intro": {
       "x": 990,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_coast_city_place": {
       "x": 1300,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_coast_city_ready": {
       "x": 1610,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_port_place": {
       "x": 1920,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_port_ready": {
       "x": 2230,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_intro": {
       "x": 2540,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_queue": {
       "x": 2850,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_ready": {
       "x": 3160,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_select": {
       "x": 3470,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_orders_intro": {
       "x": 3780,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_move_mode": {
       "x": 4090,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_move": {
       "x": 4400,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_arrive": {
       "x": 4710,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_warship_patrol": {
       "x": 5020,
-      "y": 2810
+      "y": 4060
     },
     "br_warship_after_select": {
       "x": 3470,
-      "y": 2960
+      "y": 4210
     },
     "br_warship_after_move": {
       "x": 4400,
-      "y": 2960
+      "y": 4210
     },
     "br_warship_after_arrive": {
       "x": 4710,
-      "y": 2960
+      "y": 4210
     },
     "br_warship_after_patrol": {
       "x": 5020,
-      "y": 2960
+      "y": 4210
     },
     "deploy_ffa_nuclear_era_intro": {
-      "x": 220,
-      "y": 3060
+      "x": 370,
+      "y": 3560
     },
     "deploy_ffa_city_select_nuclear": {
       "x": 690,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_city_to_nuclear": {
       "x": 1000,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_nuclear_camp_intro": {
       "x": 1630,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_camp_place": {
       "x": 1940,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_camp_ready": {
       "x": 2250,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_camp_select_era6": {
       "x": 2880,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_camp_to_atom": {
       "x": 3190,
-      "y": 3060
+      "y": 4310
     },
     "deploy_ffa_rankings_intro": {
       "x": 60,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_rankings_open": {
       "x": 370,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_rankings_focus": {
       "x": 680,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_rankings_close": {
       "x": 990,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_atom_intro": {
       "x": 1300,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_atom_select": {
       "x": 1610,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_atom_launch": {
       "x": 1920,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_atom_watch": {
       "x": 2230,
-      "y": 3310
+      "y": 4560
     },
     "deploy_ffa_camp_select_hydrogen": {
       "x": 2570,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_camp_to_hydrogen": {
       "x": 2880,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_hydrogen_intro": {
       "x": 60,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_hydrogen_select": {
       "x": 370,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_hydrogen_launch": {
       "x": 680,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_hydrogen_watch": {
       "x": 990,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_camp_select_mirv": {
       "x": 2870,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_camp_to_mirv": {
       "x": 3180,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_mirv_intro": {
       "x": 60,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_mirv_select": {
       "x": 370,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_mirv_launch": {
       "x": 680,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_mirv_watch": {
       "x": 990,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_automator_intro": {
       "x": 1300,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_automator_open": {
       "x": 1610,
-      "y": 4310
+      "y": 5560
     },
     "deploy_ffa_automator_config": {
       "x": 1920,
-      "y": 4310
+      "y": 5560
+    },
+    "deploy_ffa_automator_balanced": {
+      "x": 2230,
+      "y": 5560
     },
     "deploy_ffa_automator_close": {
-      "x": 2230,
-      "y": 4310
+      "x": 2540,
+      "y": 5560
     },
     "deploy_ffa_betrayal_intro": {
       "x": 4710,
@@ -6373,15 +6980,15 @@
     },
     "deploy_ffa_dominate_intro": {
       "x": 60,
-      "y": 4560
+      "y": 5810
     },
     "deploy_ffa_dominate": {
       "x": 370,
-      "y": 4560
+      "y": 5810
     },
     "deploy_ffa_end": {
       "x": 680,
-      "y": 4560
+      "y": 5810
     },
     "deploy_ffa_tribe_attack_last": {
       "x": 1300,
@@ -6441,87 +7048,87 @@
     },
     "br_factory_building": {
       "x": -100,
-      "y": 2560
+      "y": 3810
     },
     "br_trading_building": {
       "x": 830,
-      "y": 2560
+      "y": 3810
     },
     "br_camp_building": {
       "x": 1760,
-      "y": 2560
+      "y": 3810
     },
     "br_city_lv6_selected": {
       "x": 530,
-      "y": 3060
+      "y": 4310
     },
     "br_city_lv6": {
       "x": 60,
-      "y": 3060
+      "y": 4310
     },
     "br_port_queued": {
       "x": 2380,
-      "y": 2810
+      "y": 4060
     },
     "br_has_warship": {
       "x": 2220,
-      "y": 2810
+      "y": 4060
     },
     "br_coast_city_building": {
       "x": 830,
-      "y": 2810
+      "y": 4060
     },
     "br_port_site_ready": {
       "x": 520,
-      "y": 2810
+      "y": 4060
     },
     "br_coast_ready_port": {
       "x": 1770,
-      "y": 2810
+      "y": 4060
     },
     "br_port_building": {
       "x": -100,
-      "y": 2810
+      "y": 4060
     },
     "br_has_port": {
       "x": -260,
-      "y": 2810
+      "y": 4060
     },
     "br_camp_cap6_building": {
       "x": 1470,
-      "y": 3060
+      "y": 4310
     },
     "br_has_camp_cap6": {
       "x": 1310,
-      "y": 3060
+      "y": 4310
     },
     "br_camp_lv6_selected": {
       "x": 2720,
-      "y": 3060
+      "y": 4310
     },
     "br_camp_lv6": {
       "x": 2560,
-      "y": 3060
+      "y": 4310
     },
     "br_camp_lv7_selected": {
       "x": 2410,
-      "y": 3560
+      "y": 4810
     },
     "br_camp_lv7": {
       "x": 2250,
-      "y": 3560
+      "y": 4810
     },
     "br_camp_lv8_selected": {
       "x": 2710,
-      "y": 4060
+      "y": 5310
     },
     "br_camp_lv8": {
       "x": 2550,
-      "y": 4060
+      "y": 5310
     },
     "br_coast_ready_site": {
       "x": 1930,
-      "y": 2810
+      "y": 4060
     },
     "deploy_ffa_ask_waiting": {
       "x": 4400,
@@ -6537,107 +7144,107 @@
     },
     "deploy_ffa_nuke_warning": {
       "x": 60,
-      "y": 3560
+      "y": 4810
     },
     "br_sam_needed": {
       "x": 370,
-      "y": 3560
+      "y": 4810
     },
     "br_tower_selected": {
       "x": 530,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_tower_select_sam": {
       "x": 690,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_tower_to_sam": {
       "x": 1000,
-      "y": 3560
+      "y": 4810
     },
     "br_city_lv7": {
       "x": 1310,
-      "y": 3560
+      "y": 4810
     },
     "br_city_lv7_selected": {
       "x": 1470,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_city_select_hydrogen": {
       "x": 1630,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_city_to_hydrogen": {
       "x": 1940,
-      "y": 3560
+      "y": 4810
     },
     "deploy_ffa_upgrade_all_intro": {
       "x": 1300,
-      "y": 3810
+      "y": 5060
     },
     "br_upgrade_all_open": {
       "x": 1610,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_upgrade_all_select": {
       "x": 1770,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_upgrade_all_tap": {
       "x": 2080,
-      "y": 3810
+      "y": 5060
     },
     "deploy_ffa_automator_basics_intro": {
       "x": 60,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_automator_basics_open": {
       "x": 370,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_automator_economy": {
       "x": 680,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_automator_attack": {
       "x": 990,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_automator_basics_close": {
       "x": 1300,
-      "y": 4060
+      "y": 5310
     },
     "br_city_lv8": {
       "x": 1610,
-      "y": 4060
+      "y": 5310
     },
     "br_city_lv8_selected": {
       "x": 1770,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_city_select_mirv": {
       "x": 1930,
-      "y": 4060
+      "y": 5310
     },
     "deploy_ffa_city_to_mirv": {
       "x": 2240,
-      "y": 4060
+      "y": 5310
     },
     "br_incoming_decoy": {
       "x": 2230,
-      "y": 3435
+      "y": 4685
     },
     "deploy_ffa_incoming_decoy": {
       "x": 2540,
-      "y": 3435
+      "y": 4685
     },
     "br_sam_test": {
       "x": 1000,
-      "y": 3685
+      "y": 4935
     },
     "deploy_ffa_incoming_sam": {
       "x": 1310,
-      "y": 3685
+      "y": 4935
     },
     "br_aid_sent": {
       "x": 5900,
@@ -6726,6 +7333,114 @@
     "br_tribe_free_land": {
       "x": 60,
       "y": 1685
+    },
+    "br_city_era4": {
+      "x": 60,
+      "y": 2560
+    },
+    "br_city_era4_selected": {
+      "x": 370,
+      "y": 2560
+    },
+    "deploy_ffa_city_select_era4": {
+      "x": 680,
+      "y": 2560
+    },
+    "deploy_ffa_city_era4": {
+      "x": 990,
+      "y": 2560
+    },
+    "br_city_era4_done": {
+      "x": 1300,
+      "y": 2560
+    },
+    "deploy_ffa_city_era4_ready": {
+      "x": 1610,
+      "y": 2560
+    },
+    "br_factory_plus_one": {
+      "x": 60,
+      "y": 2810
+    },
+    "br_factory_selected": {
+      "x": 680,
+      "y": 2810
+    },
+    "deploy_ffa_factory_select": {
+      "x": 990,
+      "y": 2810
+    },
+    "deploy_ffa_factory_plus_one": {
+      "x": 1300,
+      "y": 2810
+    },
+    "br_city_era5": {
+      "x": 60,
+      "y": 3060
+    },
+    "br_city_era5_selected": {
+      "x": 370,
+      "y": 3060
+    },
+    "deploy_ffa_city_select_era5": {
+      "x": 680,
+      "y": 3060
+    },
+    "deploy_ffa_city_era5": {
+      "x": 990,
+      "y": 3060
+    },
+    "br_city_era5_done": {
+      "x": 1300,
+      "y": 3060
+    },
+    "deploy_ffa_city_era5_ready": {
+      "x": 1610,
+      "y": 3060
+    },
+    "br_camp_max": {
+      "x": 60,
+      "y": 3310
+    },
+    "br_camp_max_selected": {
+      "x": 680,
+      "y": 3310
+    },
+    "deploy_ffa_camp_max_select": {
+      "x": 990,
+      "y": 3310
+    },
+    "deploy_ffa_camp_max": {
+      "x": 1300,
+      "y": 3310
+    },
+    "br_city_era6": {
+      "x": 60,
+      "y": 3560
+    },
+    "br_city_era6_selected": {
+      "x": 680,
+      "y": 3560
+    },
+    "deploy_ffa_city_select_era6": {
+      "x": 990,
+      "y": 3560
+    },
+    "deploy_ffa_city_era6": {
+      "x": 1300,
+      "y": 3560
+    },
+    "br_city_lv6_rising": {
+      "x": 220,
+      "y": 4310
+    },
+    "deploy_ffa_factory_plus_one_intro": {
+      "x": 370,
+      "y": 2810
+    },
+    "deploy_ffa_camp_max_intro": {
+      "x": 370,
+      "y": 3310
     }
   }
 }

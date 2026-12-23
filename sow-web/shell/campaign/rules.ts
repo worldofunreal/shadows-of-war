@@ -41,6 +41,7 @@ export const METRICS: Record<string, string> = {
     match_end: "match_end",
     territory: "tiles_gained",
     kills: "kills",
+    tribes_eaten: "tribes_eaten",
     attack: "attacks",
     incoming_attack: "incoming_attack_faction_ids",
     troops: "troops",
@@ -111,7 +112,6 @@ export const WORLD_TARGETS = [
     "upgrade_structure",
     "warship",
     "warship_destination",
-    "second_place_city",
     "nuke_target_city",
     "pan_target",
 ];
@@ -432,6 +432,7 @@ export const UI_TARGETS: Record<string, string> = {
     hud_council: "#sow-hud .sow-hud__era-entry",
     hud_council_economy_balanced: '#sow-hud [data-council-row="economy"] [data-council-value="1"]',
     hud_council_attack_passive: '#sow-hud [data-council-row="attack"] [data-council-value="1"]',
+    hud_council_attack_balanced: '#sow-hud [data-council-row="attack"] [data-council-value="2"]',
     hud_council_attack_off: '#sow-hud [data-council-row="attack"] [data-council-value="0"]',
     hud_council_attack_aggressive:
         '#sow-hud .sow-council__row[data-council-row="attack"] [data-council-shift="2"][data-council-value="3"]',
@@ -498,6 +499,7 @@ export const UI_TARGETS: Record<string, string> = {
 export const COUNCIL_SELECTIONS: Record<string, [number, number]> = {
     hud_council_economy_balanced: [3, 1],
     hud_council_attack_passive: [12, 4],
+    hud_council_attack_balanced: [12, 8],
     hud_council_attack_off: [12, 0],
     hud_council_attack_aggressive: [12, 12],
     hud_council_nukes_on: [1024, 0],
@@ -569,7 +571,7 @@ export function guideAction(step: CampaignStep): string | null {
     if (trigger.type === "resource_request") return "request";
     if (trigger.type === "alliance_request") return "select";
     if (trigger.type === "nuke") return "nuke";
-    if (["territory", "attack", "kills", "defeated", "eliminated", "alliance_broken"].includes(trigger.type)) {
+    if (["territory", "attack", "kills", "defeated", "eliminated", "alliance_broken", "tribes_eaten"].includes(trigger.type)) {
         return trigger.type === "territory" ? "expand" : "attack";
     }
     if (["resource_request_resolved", "emote"].includes(trigger.type)) return "select";
@@ -908,7 +910,7 @@ export function guideFocus(step: CampaignStep) {
     if (target === "warship" || type?.startsWith("warship_") || target?.startsWith("fleet_order_")) return "fleet";
     if (type === "incoming_nuke_landed") return "incoming_nuke";
     if (target === "nuke_target_city") return "strike_neighbor";
-    if (target === "second_place_city" || type === "nuke_landed") return "strike";
+    if (type === "nuke_landed") return "strike";
     if (target === "landing" || step.marker?.target === "boat_target" || step.trigger?.target === "boat_target" ||
         (target === "assault" && step.objective === "navigation")) return "navigation";
     if (target === "assault" && type === "territory") return "victory";
@@ -928,7 +930,7 @@ export function guideZoom(step: CampaignStep, anchor?: CampaignRecord | null) {
     if (["build_site", "upgrade_building", "upgrade_structure"].includes(target) ||
         BUILDING_PANEL_TARGETS[target] || ["port_site", "warship_built"].includes(step.trigger?.type)) return "building";
     if (anchor?.guideState === "select_ship" || ["warship", "warship_destination"].includes(target) || step.trigger?.type === "warship_arrived") return "fleet";
-    if (target === "second_place_city" || target === "nuke_target_city" ||
+    if (target === "nuke_target_city" ||
         step.trigger?.type === "incoming_nuke_landed") return "strike";
     if (target === "landing" || anchor?.mover === "boat") return "crossing";
     if (target === "expand") return "frontier";

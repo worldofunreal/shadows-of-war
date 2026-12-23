@@ -282,7 +282,9 @@ impl SowApp {
                     == sow_data::campaign::INTRO_EPISODE_ID
                     && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&hero.id());
                 if !is_intro_draft_hero {
-                    return Err("Campaign player_leader is not part of the intro draft.".to_string());
+                    return Err(
+                        "Campaign player_leader is not part of the intro draft.".to_string()
+                    );
                 }
                 Ok(hero)
             })
@@ -333,8 +335,7 @@ impl SowApp {
                                 && faction.leader.is_enabled()
                         })
                         .count() as u32;
-                    GameConfig::max_nation_bots()
-                        .saturating_sub(1 + scripted_enabled_heroes)
+                    GameConfig::max_nation_bots().saturating_sub(1 + scripted_enabled_heroes)
                 } else {
                     0
                 },
@@ -403,6 +404,7 @@ impl SowApp {
         self.sim.offline_last_update = web_time::Instant::now();
         self.ui.tutorial_paused_action = None;
         self.ui.tutorial_marker_action = None;
+        self.ui.tutorial_building_glow = None;
         self.sim.paused = self.intro_draft_prewarm.is_some();
         self.sim.tutorial_observation.reset();
         // An idle orchestrator socket waits out the offline match for the menu return;

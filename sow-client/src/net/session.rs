@@ -10,7 +10,9 @@ fn should_use_exit_game_loader(phase: ClientPhase) -> bool {
 
 impl SowApp {
     pub(crate) fn next_relay_turn(&self) -> u64 {
-        self.sim.turn_queue.back()
+        self.sim
+            .turn_queue
+            .back()
             .map(|turn| turn.turn_number)
             .or(self.sim.last_turn_number)
             .map_or(0, |turn| turn + 1)
@@ -31,7 +33,10 @@ impl SowApp {
             ("ready", ticket)
         };
         let credential_protocol = if kind == "resume" {
-            format!("{kind}.{lobby_id}.{player_id}.{ticket}.{}", self.next_relay_turn())
+            format!(
+                "{kind}.{lobby_id}.{player_id}.{ticket}.{}",
+                self.next_relay_turn()
+            )
         } else {
             format!("{kind}.{lobby_id}.{player_id}.{ticket}")
         };

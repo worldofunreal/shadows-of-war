@@ -423,8 +423,7 @@ impl PlayerProgress {
             && (local_council.1 || cloud_council_mask.is_none())
         {
             self.council_mask = Some(mask);
-            self.council_mask_pending =
-                local_council.1 || cloud_council_mask != Some(mask);
+            self.council_mask_pending = local_council.1 || cloud_council_mask != Some(mask);
         }
         for (id, receipt) in local_receipts {
             self.reward_receipts.entry(id).or_insert(receipt);

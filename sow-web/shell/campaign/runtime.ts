@@ -222,6 +222,9 @@ export function create(
             farm_building: Boolean(busy.Farm),
             has_factory: Number(f.factories || 0) > 0,
             factory_building: Boolean(busy.Factory),
+            factory_level: Number(ready.Factory?.level || 0),
+            factory_cap: Number(ready.Factory?.cap || 0),
+            factory_selected: selected(ready.Factory),
             has_trading: Number(f.trading_posts || 0) > 0,
             trading_building: Boolean(busy.TradingPost),
             has_camp: Number(f.military_camps || 0) > 0,
@@ -247,16 +250,14 @@ export function create(
                 !liveAllies.includes(f.boat_target_faction_id),
             no_landing_site: f.guide_focus === "navigation" && f.landing === false &&
                 Number(f.boats_in_flight) === 0 && (!f.has_shore || !f.boat_capacity_full),
-            tribe_bordering: aliveTribes.some((r) => bordering.includes(r)),
+            tribe_bordering: Boolean(f.tribe_on_border),
             rival_alive: !dead("rival"),
             decoy_city_available: f.decoy_city_available === true,
             tribe_1_alive: !dead("tribe"),
             tribe_2_alive: !dead("tribe_2"),
             tribe_3_alive: !dead("tribe_3"),
             any_tribe_alive: aliveTribes.length > 0,
-            player_defeated_tribe: ["tribe", "tribe_2", "tribe_3"].some((r) =>
-                Boolean(f.defeated_faction_ids?.includes(r)),
-            ),
+            player_defeated_tribe: Number(f.tribes_eaten) > 0,
             req_ally_open:
                 !dead("requested_ally") &&
                 !liveAllies.includes("requested_ally") &&
@@ -611,14 +612,10 @@ export function create(
             // A state, not a count: every nuke the player fired has detonated or been shot down.
             current = Number(facts.nukes_in_flight || 0) === 0 ? 1 : 0;
             target = 1;
-        } else if (trigger.type === "nuke" && trigger.rank_target === "second_place") {
-            const currentCounts = facts.nukes_at_rank_target_by_kind || {};
-            const baselineCounts = reference.nukes_at_rank_target_by_kind || {};
-            current =
-                Number(currentCounts[trigger.kind] || 0) - Number(baselineCounts[trigger.kind] || 0);
-        } else if (trigger.type === "nuke" && trigger.nuke_target === "largest_border_neighbor") {
-            const currentCounts = facts.nukes_at_nuke_target_by_kind || {};
-            const baselineCounts = reference.nukes_at_nuke_target_by_kind || {};
+        } else if (trigger.type === "nuke" && trigger.kind) {
+            // Any launch of that bomb counts, wherever it lands: a miss never strands the lesson.
+            const currentCounts = facts.nukes_by_kind || {};
+            const baselineCounts = reference.nukes_by_kind || {};
             current =
                 Number(currentCounts[trigger.kind] || 0) - Number(baselineCounts[trigger.kind] || 0);
         } else {

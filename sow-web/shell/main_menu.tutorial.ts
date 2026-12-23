@@ -72,10 +72,10 @@ function tutorialGoldSpec(
     }
     if (guideTarget === "upgrade_structure") {
         const upgradeKind = String(step.trigger?.kind || "City");
-        const targetLevel =
-            triggerType === "structure_level" && Number(step.trigger?.value) > 0
-                ? Number(step.trigger.value)
-                : null;
+        // A `+1` lesson lends up to the level it unlocks, so the card shows `+1` beside Max.
+        const unlocked = triggerType === "structure_upgrade" ? step.unlocks?.buildings?.[upgradeKind] : null;
+        const level = Number(triggerType === "structure_level" ? step.trigger?.value : unlocked);
+        const targetLevel = level > 0 ? level : null;
         return { upgradeKind, targetLevel };
     }
     return null;
@@ -175,9 +175,10 @@ interface TutorialRuntime {
     emoteSerial: number;
     lastAvatarExpressions?: string;
     markerId: number | null | undefined;
-    // The tribe a hunt is locked on, until it is eaten: the hand never hops to a nearer one.
     markerFocus?: string;
+    tribesRefilled?: number;
     markerAction: "expand" | "attack" | null | undefined;
+    glowBuildingId: number | null | undefined;
     modalOpen: boolean | undefined;
     dialogueResourceKey: string | null;
     dialogueGoldSnapshot: number | null;
@@ -270,6 +271,7 @@ interface TutorialRuntime {
         emoteSerial: 0,
         markerId: undefined as number | null | undefined,
         markerAction: undefined as "expand" | "attack" | null | undefined,
+        glowBuildingId: undefined as number | null | undefined,
         modalOpen: undefined as boolean | undefined,
         dialogueResourceKey: null as string | null,
         dialogueGoldSnapshot: null as number | null,
@@ -323,8 +325,10 @@ interface TutorialRuntime {
         runtime.lastUnlockCommand = null;
         runtime.resolvedReactions = new Set();
         runtime.priorChoices = Object.create(null);
+        runtime.tribesRefilled = undefined;
         runtime.markerId = undefined;
         runtime.markerAction = undefined;
+        runtime.glowBuildingId = undefined;
         runtime.dialogueResourceKey = null;
         runtime.dialogueGoldSnapshot = null;
         send("restart_campaign_episode", {
@@ -847,6 +851,7 @@ interface TutorialRuntime {
                 runtime.hoverStepRecorded = false;
                 runtime.markerId = undefined;
                 runtime.markerAction = undefined;
+                runtime.glowBuildingId = undefined;
                 runtime.completionSent = false;
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
@@ -1478,6 +1483,7 @@ interface TutorialRuntime {
                 runtime.hoverStepRecorded = false;
                 runtime.markerId = undefined;
                 runtime.markerAction = undefined;
+                runtime.glowBuildingId = undefined;
                 runtime.completionSent = false;
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
@@ -1587,6 +1593,7 @@ interface TutorialRuntime {
                 runtime.hoverStepRecorded = false;
                 runtime.markerId = undefined;
                 runtime.markerAction = undefined;
+                runtime.glowBuildingId = undefined;
                 runtime.completionSent = false;
                 runtime.analyticsStepId = null;
                 runtime.analyticsStartedStepIds = new Set();
@@ -1757,7 +1764,7 @@ interface TutorialRuntime {
                 return live;
             if (!narrative && !live && (targetStep.guide?.target === "assault" ||
                 targetStep.trigger?.type === "building_selected" ||
-                ["second_place_city", "nuke_target_city"].includes(targetStep.guide?.target)))
+                targetStep.guide?.target === "nuke_target_city"))
                 return null;
             if (!role || (!shot && !awayFromHome(role)) ||
                 (!narrative && !contact && !targetStep.guide)) return null;
@@ -1946,7 +1953,7 @@ interface TutorialRuntime {
             can_expand: !!tutorial.expand,
             placing: !!hud.building_placement,
             landing: !!tutorial.landing,
-            strike_target: !!(tutorial.rank_target_city || tutorial.nuke_target_city),
+            strike_target: !!tutorial.nuke_target_city,
             hover_events: runtime.hoverEvents,
             touch_controls: browserZoomInputMode() === "pinch" ? 1 : 0,
             selected_building_kind: selectedBuildingKind,
@@ -2159,7 +2166,11 @@ interface TutorialRuntime {
                 });
             }
             const goldSpec = tutorialGoldSpec(machineView.step, stepById);
-            if (goldSpec) {
+            // A wait for an order already running has nothing left to pay.
+            const orderRunning =
+                machineView.step.trigger?.type === "structure_level" &&
+                Boolean(facts.busy?.[String(machineView.step.trigger.kind)]);
+            if (goldSpec && !orderRunning) {
                 runtime.lastNukeGoldTopUpAt = Date.now();
                 runtime.lastGoldTopUpAt = Date.now();
                 const shownUpgradePrice =
@@ -2198,6 +2209,12 @@ interface TutorialRuntime {
                 });
             }
         }
+        const eaten = Number(tutorial.facts?.tribes_eaten || 0);
+        if (machineView.step.refill_troops_on_enter === true &&
+            machineView.step.trigger?.type === "tribes_eaten" && runtime.tribesRefilled !== eaten) {
+            runtime.tribesRefilled = eaten;
+            send("refill_campaign_troops", { campaign_session_id: Number(tutorial.campaign_session_id) });
+        }
         // An upgrade order is running: the card did its job, so the lesson sends the player back to the map.
         const waitKind =
             machineView.step.trigger?.type === "structure_level" ? machineView.step.trigger.kind : null;
@@ -2207,7 +2224,7 @@ interface TutorialRuntime {
             facts.busy?.[waitKind] &&
             waitCard?.open &&
             waitCard.view === "building_details" &&
-            waitCard.building?.kind === waitKind &&
+            (waitCard.building?.kind === waitKind || waitCard.building?.under_construction) &&
             runtime.panelClosedStepId !== machineView.step.id
         ) {
             runtime.panelClosedStepId = machineView.step.id;
@@ -2366,7 +2383,7 @@ interface TutorialRuntime {
             guideTarget?.kind === "world" &&
             (borderAttack || ["target_action", "nameplate", "player", "expand"].includes(guideTarget.target)) &&
             guideTrigger &&
-            ["attack", "contact", "defeated", "eliminated"].includes(guideTrigger.type)
+            ["attack", "contact", "defeated", "eliminated", "tribes_eaten"].includes(guideTrigger.type)
                 ? guideTrigger.type === "contact"
                     ? "expand"
                     : "attack"
@@ -2379,6 +2396,14 @@ interface TutorialRuntime {
             send("set_tutorial_marker", { player_id: markerId, action: markerAction, focus });
         }
         const resolvedAnchor = !runtime.modalOpen ? anchorFor(targetStep, hud) : null;
+        // Light the exact building the hand asks for: the cutout can hold its neighbors too.
+        const glowBuildingId = targetStep.guide && !machineView.holding &&
+            machineView.exchange_phase !== "dialogue" && !resolvedAnchor?.waiting
+            ? resolvedAnchor?.buildingId ?? null : null;
+        if (glowBuildingId !== runtime.glowBuildingId) {
+            runtime.glowBuildingId = glowBuildingId;
+            send("set_tutorial_building_glow", { building_id: glowBuildingId });
+        }
         if (
             runtime.episodeId === "deploy_ffa" &&
             // A wait never sticks to a close button: the panel closes on its own when the
@@ -3098,7 +3123,7 @@ interface TutorialRuntime {
             point = tutorial.active_boat;
         } else if (guide.target === "warship") {
             point = tutorial.warship;
-        } else if (["second_place_city", "nuke_target_city"].includes(guide.target) &&
+        } else if (guide.target === "nuke_target_city" &&
             step.trigger?.type === "nuke_landed") {
             point = tutorial.active_nuke;
         } else {
@@ -3222,6 +3247,7 @@ interface TutorialRuntime {
         runtime.lastUnlockCommand = null;
         runtime.markerId = undefined;
         runtime.markerAction = undefined;
+        runtime.glowBuildingId = undefined;
         if (runtime.view) {
             runtime.view.destroy();
             runtime.view = null;

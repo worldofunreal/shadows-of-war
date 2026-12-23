@@ -1,7 +1,7 @@
-mod dispatch;
-mod events;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod analytics;
+mod dispatch;
+mod events;
 pub(crate) mod init;
 mod shutdown;
 mod snapshot_fx;

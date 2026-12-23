@@ -109,6 +109,7 @@
   const triggerTypes = [
     { value: "territory", label: "Gain territory" },
     { value: "kills", label: "Defeat troops" },
+    { value: "tribes_eaten", label: "Eat tribes" },
     { value: "attack", label: "Launch an attack" },
     { value: "troops", label: "Reach a troop minimum" },
     { value: "building", label: "Complete a building" },

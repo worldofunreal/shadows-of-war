@@ -116,6 +116,10 @@ pub struct TutorialObservation {
     pub manual_builds: u32,
     pub manual_attacks: u32,
     pub manual_attacks_by_owner: std::collections::BTreeMap<u16, u32>,
+    /// Whom the player just ordered an attack on, until the hand picks it up.
+    pub last_attack_owner: Option<u16>,
+    /// The opponent the hand holds. Only the player's own attack moves it, or losing its border.
+    pub held_victim: u16,
     pub manual_expansions: u32,
     /// The last wilderness tile the player tapped. The five-tap lesson pushes on that way; the next lesson aims away.
     pub last_expand_tile: Option<u32>,
@@ -155,9 +159,7 @@ pub struct TutorialObservation {
     pub seen_contact_faction_ids: std::collections::HashSet<String>,
     pub seen_nukes: std::collections::HashSet<u64>,
     pub seen_nukes_by_kind: std::collections::BTreeMap<String, u64>,
-    pub seen_rank_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub rank_target_player_id: Option<u16>,
-    pub seen_nuke_target_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub nuke_target_player_id: Option<u16>,
     pub warship_move_orders: u64,
     /// The latest move: its ships, target tile and time. Orders since the last settle.
@@ -925,6 +927,23 @@ impl CascadeCalloutKind {
         )
     }
 
+    /// How hard a streak callout burns at `step`: 0 (no fire) to 1. A first kill has none; kills
+    /// climb to step 8, the other streaks have three milestones, and combos stay below both.
+    pub(crate) fn streak_heat(self, step: u8) -> f32 {
+        let step = f32::from(step);
+        let heat = match self {
+            Self::KillStreak | Self::MultiKill => (step - 1.0) / 7.0,
+            Self::NuclearStreak => 0.45 * step,
+            Self::NavalStreak
+            | Self::UpgradeStreak
+            | Self::StructureCaptureStreak
+            | Self::LandingStreak => 0.3 * step,
+            Self::AttackCombo => 0.15 + 0.12 * (step - 1.0),
+            _ => 0.0,
+        };
+        heat.clamp(0.0, 1.0)
+    }
+
     pub(crate) fn is_kill_streak(self) -> bool {
         matches!(self, Self::KillStreak | Self::MultiKill)
     }
@@ -1616,6 +1635,8 @@ pub struct UiState {
     /// Player whose avatar the current tutorial step points at; None points to the local player.
     pub tutorial_marker_player_id: Option<u16>,
     pub tutorial_marker_action: Option<TutorialMarkerAction>,
+    /// Building the tutorial hand asks to tap, lit on the map, and since when.
+    pub tutorial_building_glow: Option<(u64, web_time::Instant)>,
     /// Entity requesting terms in the open tutorial dialog; its border glows until resolved.
     pub dialog_border_highlight: Option<DialogBorderHighlight>,
     /// Territory the player is pointing at, lit on the map, and since when.
@@ -2272,15 +2293,16 @@ impl UiState {
         victim_type: sow_core::player::PlayerType,
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
+        pre_secs: f32,
         now: web_time::Instant,
     ) -> Option<(&'static str, bool, u16, u8)> {
         let (label, min_step, kind, _) =
             self.combat_streaks.record_kill(victim_type, gender, now)?;
         let streak = self.combat_streaks.kill_streak(victim_type);
         let multi_kill = self.combat_streaks.multi_kill_count(victim_type);
-        let delay = Duration::from_secs_f32(crate::death_nameplate::streak_callout_delay(
-            has_gold_reward,
-        ));
+        let delay = Duration::from_secs_f32(
+            pre_secs + crate::death_nameplate::streak_callout_delay(has_gold_reward),
+        );
         let icon = if min_step >= 6 {
             NameplateStatusSprite::Rank1
         } else {

@@ -616,7 +616,9 @@ impl SowApp {
                     self.input.camera_y += dy;
                 }
                 if last_distance > 1.0 && distance > 1.0 {
-                    let zoom_factor = ((distance / last_distance) as f32).powf(1.85).clamp(0.35, 2.8);
+                    let zoom_factor = ((distance / last_distance) as f32)
+                        .powf(1.85)
+                        .clamp(0.35, 2.8);
                     self.process_camera_zoom(zoom_factor, cx as f32, cy as f32);
                 }
             }

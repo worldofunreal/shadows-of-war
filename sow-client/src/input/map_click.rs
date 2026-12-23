@@ -349,7 +349,8 @@ impl SowApp {
         }
         // Too few troops is reported once, by the click on release.
         let troops = self.ui.app.hud_state.troops * self.ui.app.hud_state.attack_ratio as f64;
-        if troops <= 0.0 || !attack_troops_meet_minimum(troops, self.sim.config.attack_cost_neutral) {
+        if troops <= 0.0 || !attack_troops_meet_minimum(troops, self.sim.config.attack_cost_neutral)
+        {
             return false;
         }
         self.attack_from_tile(tile_idx)
@@ -894,8 +895,13 @@ impl SowApp {
         }
         let can_launch_nuke =
             !spawning && self.campaign_action_unlocked(sow_core::campaign::CampaignAction::Nuke);
-        if target.is_land && target.is_enemy()
-            && self.sim.engine.as_ref().is_some_and(|engine| engine.airdrop_available(target.my_id))
+        if target.is_land
+            && target.is_enemy()
+            && self
+                .sim
+                .engine
+                .as_ref()
+                .is_some_and(|engine| engine.airdrop_available(target.my_id))
         {
             actions.push(MapMenuAction::Airdrop);
         }
@@ -996,10 +1002,11 @@ impl SowApp {
                                 &cities,
                                 &engine.state.config,
                             );
-                            for ((&kind, &allowed), &campaign_ok) in sow_core::building::BUILD_MENU_KINDS
-                                .iter()
-                                .zip(&flags)
-                                .zip(&unlocked)
+                            for ((&kind, &allowed), &campaign_ok) in
+                                sow_core::building::BUILD_MENU_KINDS
+                                    .iter()
+                                    .zip(&flags)
+                                    .zip(&unlocked)
                             {
                                 if allowed
                                     && campaign_ok
@@ -2478,20 +2485,20 @@ impl SowApp {
         let tutorial_build = self.ui.tutorial_active;
         if crate::web_canvas::has_mobile_pointer() || tutorial_build {
             let sf = crate::web_canvas::device_pixel_ratio() as f32;
-            self.input.target_zoom =
-                self.input
-                    .target_zoom
-                    .max(
-                        if tutorial_build {
-                            crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS
-                        } else {
-                            14.0
-                        } * sf,
-                    )
-                    .min(crate::camera_zoom_upper_bound(
-                        self.input.screen_w,
-                        self.input.screen_h,
-                    ));
+            self.input.target_zoom = self
+                .input
+                .target_zoom
+                .max(
+                    if tutorial_build {
+                        crate::campaign::TUTORIAL_BUILD_CLOSEUP_TILE_CSS
+                    } else {
+                        14.0
+                    } * sf,
+                )
+                .min(crate::camera_zoom_upper_bound(
+                    self.input.screen_w,
+                    self.input.screen_h,
+                ));
             let map_w = self.sim.map_w.max(1);
             let footprint =
                 sow_core::building::BuildingFootprint::at(kind, tile % map_w, tile / map_w);
