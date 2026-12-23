@@ -295,6 +295,57 @@ fn core_over(dst: BlastColor, col: vec3<f32>, a_in: f32, add: f32) -> BlastColor
     return BlastColor((col * a + dst.rgb * w) * inv, out_a, (add * a + dst.add * w) * inv);
 }
 
+// Shock crest at `x` = (distance − front) / width: a thin warm-white crest over a darker
+// rarefaction behind it, broken up by `grain` and faded by `decay`. Reads as air, not as a
+// drawn radius.
+fn shock_crest(dst: BlastColor, x: f32, grain: f32, decay: f32) -> BlastColor {
+    if x < -6.0 || x > 2.0 {
+        return dst;
+    }
+    let trough = exp(-(x + 2.4) * (x + 2.4) * 0.35) * 0.2 * decay;
+    let c = core_over(dst, vec3<f32>(0.06, 0.05, 0.045), trough, 0.0);
+    let crest = exp(-x * x * 3.0) * 0.42 * grain * decay;
+    return core_over(c, mix(vec3<f32>(1.0, 0.86, 0.66), vec3<f32>(1.0, 0.98, 0.94), crest), crest, 0.6);
+}
+
+// Boiling fireball disc. `rn` and `edge_r` share units; `cool` runs 0 → 1 over its life; `n` is
+// the edge and erosion noise and `lum` the surface brightness noise (0.5 = flat); `bias` adds
+// heat and `white` pushes the heart to white. Blackbody ramp, eroding from the rim in.
+fn fireball_disc(
+    dst: BlastColor,
+    rn: f32,
+    edge_r: f32,
+    cool: f32,
+    n: f32,
+    lum: f32,
+    bias: f32,
+    white: f32,
+) -> BlastColor {
+    let soft = 0.06 + 0.06 * cool;
+    let body = 1.0 - smoothstep(edge_r - soft * max(edge_r, 0.2), edge_r + soft * 0.5 * max(edge_r, 0.2), rn);
+    let thr = 0.2 + 0.8 * smoothstep(0.35, 1.0, cool);
+    let solid = smoothstep(thr, thr + 0.2, (1.0 - rn / max(edge_r, 0.01)) * 0.7 + n * 0.5);
+    let rr = rn / max(edge_r, 0.01);
+    let temp = clamp(
+        (1.0 - 0.6 * rr * rr) * (1.0 - 0.85 * cool) + (lum - 0.5) * 0.5 * (1.0 - 0.3 * cool) + bias,
+        0.0,
+        1.0,
+    );
+    var rgb = mix(fire_ramp(temp), vec3<f32>(0.07, 0.04, 0.03), 1.0 - smoothstep(0.08, 0.28, temp));
+    rgb = mix(rgb, vec3<f32>(1.0, 0.97, 0.92), white);
+    let a = body * solid * (1.0 - smoothstep(0.85, 1.0, cool));
+    return core_over(dst, rgb, a, 0.9 * temp);
+}
+
+// Coverage of a lumpy billowing cloud (dust, exhaust) whose front sits at `front`: fuller at
+// the rolling front, thinner behind it. `n` shapes the edge, `n2` the lumps.
+fn billow(r: f32, front: f32, n: f32, n2: f32) -> f32 {
+    let edge = front * (0.78 + 0.4 * n);
+    let disc = 1.0 - smoothstep(edge - 0.12, edge + 0.04, r);
+    let thick = 0.4 + 0.6 * smoothstep(0.0, max(edge, 0.01), r);
+    return disc * thick * (0.45 + 0.55 * n2);
+}
+
 fn shade_nuke_air(
     local_pos: vec2<f32>,
     bound_r: f32,
@@ -329,18 +380,12 @@ fn shade_nuke_air(
         let wt = age / wave_dur;
         let wave_r = outer_r * (1.0 - pow(max(1.0 - wt, 0.0), 2.6));
         let w = max(1.1, outer_r * 0.03);
-        let x = (dist - wave_r) / w;
-        if x > -6.0 && x < 2.0 {
-            var grain = 0.8;
-            if !lod {
-                grain = 0.45 + 0.9 * vnoise2(world_off / max(outer_r, 1.0) * 9.0 + vec2<f32>(seed * 41.0, 3.0));
-            }
-            let decay = pow(1.0 - wt, 1.4) * smoothstep(0.0, 0.06, wt);
-            let trough = exp(-(x + 2.4) * (x + 2.4) * 0.35) * 0.2 * decay;
-            c = core_over(c, vec3<f32>(0.06, 0.05, 0.045), trough, 0.0);
-            let crest = exp(-x * x * 3.0) * 0.42 * grain * decay;
-            c = core_over(c, mix(vec3<f32>(1.0, 0.86, 0.66), vec3<f32>(1.0, 0.98, 0.94), crest), crest, 0.6);
+        var grain = 0.8;
+        if !lod {
+            grain = 0.45 + 0.9 * vnoise2(world_off / max(outer_r, 1.0) * 9.0 + vec2<f32>(seed * 41.0, 3.0));
         }
+        let decay = pow(1.0 - wt, 1.4) * smoothstep(0.0, 0.06, wt);
+        c = shock_crest(c, (dist - wave_r) / w, grain, decay);
     }
 
     // 2. Fireball: a boiling disc that grows with the crater (`crater_front_fraction`, the tile
@@ -359,21 +404,8 @@ fn shade_nuke_air(
             lum = fbm3(q * 7.0 + w * 2.2 + vec2<f32>(age * 1.3, seed * 5.0));
         }
         let edge_r = grow * (0.84 + 0.32 * n);
-        let soft = 0.06 + 0.06 * cool;
-        let body = 1.0 - smoothstep(edge_r - soft, edge_r + soft * 0.5, rn);
-        let thr = 0.2 + 0.8 * smoothstep(0.35, 1.0, cool);
-        let solid = smoothstep(thr, thr + 0.2, (1.0 - rn / max(edge_r, 0.05)) * 0.7 + n * 0.5);
-        let temp = clamp(
-            (1.0 - 0.6 * rn * rn) * (1.0 - 0.85 * cool) + (lum - 0.5) * 0.5 * (1.0 - 0.3 * cool)
-                + select(0.0, 0.12, hydrogen),
-            0.0,
-            1.0,
-        );
-        var rgb = mix(fire_ramp(temp), vec3<f32>(0.07, 0.04, 0.03), 1.0 - smoothstep(0.08, 0.28, temp));
         let white = (1.0 - cool) * (1.0 - cool) * (1.0 - cool) * select(0.2, 0.5, hydrogen);
-        rgb = mix(rgb, vec3<f32>(1.0, 0.97, 0.92), white);
-        let a = body * solid * smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.85, 1.0, cool));
-        c = core_over(c, rgb, a, 0.9 * temp);
+        c = fireball_disc(c, rn, edge_r, cool, n, lum, select(0.0, 0.12, hydrogen), white);
     }
 
     // 3. Wilson cloud (Hydrogen): a veil of condensation that shrouds the fireball as the shock
@@ -537,93 +569,74 @@ fn shade_sam_airburst(
     return c;
 }
 
-// ── Kind 3: Wave-synced building demolition & structural shatter pop ────────
+// ── Kind 3: Wave-synced building demolition pop ─────────────────────────────
 //
+// The building's own small explosion, built from the nuke core's pieces (§ Núcleo in
+// docs/nuke-vfx.md): a lumpy dust cloud, a shock crest (tiers 1–2), a boiling fireball and a
+// flash. Nothing depends on the angle. Debris is the collapse's chunks (42), not this quad.
+// `outer_r`    = demolition radius
 // `expand_dur` = structure tier (0.0 = standard, 1.0 = industrial/military, 2.0 = capital/nuclear)
 // `seed_in`    = fract: phase seed, >= 1.5: high-density / reduced-motion fast LOD
 
 fn shade_building_pop(
     local_pos: vec2<f32>,
     bound_r: f32,
+    outer_r: f32,
     tier: f32,
     age: f32,
     lifetime: f32,
     seed_in: f32,
-) -> vec4<f32> {
-    let dist_n = length(local_pos);
-    if dist_n > 1.0 {
+) -> BlastColor {
+    if length(local_pos) > 1.0 {
         discard;
     }
-    let fast_lod = (seed_in >= 1.5) || (bound_r * globals.zoom < 18.0);
+    let lod = (seed_in >= 1.5) || (bound_r * globals.zoom < 18.0);
     let seed = fract(seed_in);
     let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
     let ease = 1.0 - (1.0 - t) * (1.0 - t);
-    let ease3 = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-    let fade = 1.0 - t;
+    // The quad is `outer_r · (0.38 + 0.62·ease)`, or larger to stay 13 px on screen
+    // (`build_gpu_instance`); either way the pattern keeps its radius while the quad grows.
+    let radius = max(outer_r, bound_r / (0.38 + 0.62 * ease));
+    let p = local_pos * bound_r / max(radius, 0.01);
+    let r = length(p);
+    let q = p * 2.6 + vec2<f32>(seed * 29.0, seed * 13.0);
+    var n = vnoise2(q + vec2<f32>(0.0, -age * 0.6));
+    var n2 = 0.6;
+    var lum = 0.5;
+    if !lod {
+        n = fbm3(q + warp2(q * 0.8, vec2<f32>(4.1, 2.7)) * 1.2 + vec2<f32>(0.0, -age * 0.6));
+        n2 = vnoise2(q * 2.3 + vec2<f32>(7.1, 3.3));
+        lum = vnoise2(q * 3.1 + vec2<f32>(age * 1.5, 2.0));
+    }
+    let big = tier > 1.5;
+    var c = BlastColor(vec3<f32>(0.0), 0.0, 0.0);
 
-    // 1. Billowing concrete/ash demolition dust ring (provides high-contrast dark halo on bright land).
-    let dust_r = 0.16 + 0.64 * ease;
-    let dust_w = 0.25 * (1.0 + 0.30 * t);
-    let dust_band = 1.0 - smoothstep(0.0, dust_w, abs(dist_n - dust_r));
-    let dust_a = dust_band * smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.32, 1.0, t)) * 0.54;
-    let dust_warm = (1.0 - smoothstep(0.0, 0.48, t)) * 0.45;
-    let dust_col = mix(vec3<f32>(0.085, 0.08, 0.078), vec3<f32>(0.52, 0.20, 0.06), dust_warm);
+    // 1. Dust of the collapse rolling out to 0.8 R, lit by the fire at first.
+    let dust = billow(r, 0.2 + 0.6 * ease, n, n2) * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.35, 1.0, t)) * 0.6;
+    let warm = (1.0 - smoothstep(0.0, 0.45, t)) * (1.0 - smoothstep(0.0, 0.6, r));
+    c = core_over(c, mix(vec3<f32>(0.16, 0.14, 0.12), vec3<f32>(0.6, 0.26, 0.08), warm * 0.6), dust, warm * 0.3);
 
-    // 2. Primary outward demolition shockwave ring + strategic secondary collapse ring.
-    let ring_r = 0.14 + 0.82 * ease3;
-    let ring_w = 0.16 * (1.0 - t * 0.42);
-    let ring = 1.0 - smoothstep(0.0, ring_w, abs(dist_n - ring_r));
-    var inner_ring = 0.0;
+    // 2. Shock crest, tiers 1–2.
     if tier > 0.5 {
-        let inner_r = 0.10 + 0.54 * ease;
-        inner_ring = (1.0 - smoothstep(0.0, ring_w * 0.9, abs(dist_n - inner_r))) * 0.72;
+        let front = 0.14 + 0.82 * (1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t));
+        let grain = select(0.5 + 0.8 * n2, 0.8, lod);
+        c = shock_crest(c, (r - front) / 0.05, grain, pow(1.0 - t, 1.4) * select(0.7, 1.0, big));
     }
 
-    // 3. Radial ballistic structural shards & incandescent sparks.
-    let ang = atan2(local_pos.y, local_pos.x);
-    let s1 = 0.5 + 0.5 * sin(ang * 8.0 + seed * 6.2831853);
-    let s2 = 0.5 + 0.5 * cos(ang * 13.0 - seed * 9.424778);
-    let s1_2 = s1 * s1;
-    var shards = s1_2 * s1_2 * (0.45 + 0.55 * s2 * s2)
-        * smoothstep(0.06, 0.22, dist_n)
-        * (1.0 - smoothstep(0.15, ring_r + 0.08, dist_n))
-        * (1.0 - smoothstep(0.0, 0.84, t));
-    if !fast_lod && shards > 0.01 {
-        let chunk = vnoise1(dist_n * 9.5 - ease3 * 4.8 + seed * 19.7);
-        shards *= smoothstep(0.24, 0.68, chunk) * 1.35;
+    // 3. Fireball.
+    let fire_t = t / select(0.6, 0.75, big);
+    if fire_t < 1.0 {
+        let edge = crater_front_fraction(fire_t / 0.35) * select(0.32, 0.45, big) * (0.84 + 0.32 * n);
+        let white = (1.0 - fire_t) * (1.0 - fire_t) * (1.0 - fire_t) * 0.3;
+        c = fireball_disc(c, r, edge, fire_t, n, lum, select(0.0, 0.1, big), white);
     }
 
-    // 4. Demolition core flash transitioning to a cooling smoldering ember bed.
-    let flash_core = exp(-dist_n * dist_n * 14.0) * (1.0 - smoothstep(0.0, 0.44, t));
-    let ember_bed = exp(-dist_n * dist_n * 6.5) * (1.0 - smoothstep(0.20, 0.95, t)) * 0.48;
-    let core = flash_core + ember_bed;
-
-    let hot_a = clamp(
-        (ring * 0.86 + inner_ring + shards * 0.78) * fade + core * 1.12,
-        0.0,
-        1.0,
-    );
-    let total_a = clamp(hot_a + dust_a * (1.0 - hot_a), 0.0, 0.98);
-    if total_a < 0.004 {
+    // 4. Flash.
+    c = core_over(c, vec3<f32>(1.0, 0.97, 0.9), exp(-r * r * 40.0) * (1.0 - smoothstep(0.0, 0.15, t)), 1.0);
+    if c.a < 0.004 {
         discard;
     }
-    let hot_base = select(
-        vec3<f32>(1.52, 0.44, 0.07),
-        vec3<f32>(1.72, 0.58, 0.12),
-        tier > 1.5,
-    );
-    let hot_peak = select(
-        vec3<f32>(2.05, 1.82, 0.96),
-        vec3<f32>(2.20, 2.02, 1.32),
-        tier > 1.5,
-    );
-    let hot_col = mix(
-        hot_base,
-        hot_peak,
-        clamp(flash_core + ring * 0.42 + inner_ring * 0.35, 0.0, 1.0),
-    );
-    let rgb = (hot_col * hot_a + dust_col * dust_a * (1.0 - hot_a)) / max(total_a, 0.0001);
-    return vec4<f32>(rgb, total_a);
+    return c;
 }
 
 // ── Kind 4: In-Flight Nuke Destination Telegraph (drawn in ground pass) ─────
@@ -950,94 +963,151 @@ fn shade_nuke_reticle(
     return vec4<f32>(mix(dark_halo_col, rgb, stroke_blend), total_a);
 }
 
-// ── Kind 6: Silo Launch Ignition & Exhaust Plume (air pass) ─────────────────
+// ── Kind 6: Silo launch ignition (air pass) ─────────────────────────────────
+//
+// Exhaust thrown out of the silo along the ground, the motor's flame at the mouth and the
+// ignition flash. Built from the nuke core's pieces; nothing depends on the angle.
 
 fn shade_nuke_launch(
     local_pos: vec2<f32>,
     age: f32,
     lifetime: f32,
     seed_in: f32,
-) -> vec4<f32> {
-    let dist_n = length(local_pos);
-    if dist_n > 1.0 {
+) -> BlastColor {
+    let r = length(local_pos);
+    if r > 1.0 {
         discard;
     }
+    let lod = seed_in >= 1.5;
     let seed = fract(seed_in);
     let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
     let ease = 1.0 - (1.0 - t) * (1.0 - t);
+    let q = local_pos * 3.0 + vec2<f32>(seed * 37.0, seed * 11.0);
+    var n = vnoise2(q);
+    var n2 = 0.6;
+    var lum = 0.5;
+    if !lod {
+        n = fbm3(q + warp2(q * 0.9, vec2<f32>(5.2, 1.3)) * 1.3 + vec2<f32>(age * 0.8, 0.0));
+        n2 = vnoise2(q * 2.1 + vec2<f32>(2.7, 8.4));
+        lum = vnoise2(q * 4.0 + vec2<f32>(0.0, age * 3.0));
+    }
+    var c = BlastColor(vec3<f32>(0.0), 0.0, 0.0);
 
-    // Expanding ground exhaust dust ring.
-    let dust_r = 0.18 + 0.76 * ease;
-    let dust_w = 0.24 * (1.0 - t * 0.3);
-    let dust_band = 1.0 - smoothstep(0.0, dust_w, abs(dist_n - dust_r));
-    let dust_a = dust_band * (1.0 - t) * 0.55;
+    // 1. Exhaust cloud of steam and smoke, lit orange by the motor at first.
+    let cloud = billow(r, 0.18 + 0.72 * ease, n, n2) * (1.0 - smoothstep(0.4, 1.0, t)) * 0.65;
+    let lit = (1.0 - smoothstep(0.0, 0.5, t)) * (1.0 - smoothstep(0.0, 0.7, r));
+    c = core_over(c, mix(vec3<f32>(0.42, 0.4, 0.38), vec3<f32>(0.85, 0.45, 0.15), lit * 0.7), cloud, lit * 0.35);
 
-    // Radial ignition exhaust streaks.
-    let ang = atan2(local_pos.y, local_pos.x);
-    let spoke_wave = pow(0.5 + 0.5 * sin(ang * 8.0 + seed * 6.2831853), 5.0);
-    let sparks = spoke_wave
-        * (1.0 - smoothstep(0.08, dust_r + 0.12, dist_n))
-        * smoothstep(0.04, 0.24, dist_n)
-        * (1.0 - smoothstep(0.0, 0.72, t));
+    // 2. Motor flame at the silo mouth.
+    let flame_t = t / 0.6;
+    if flame_t < 1.0 {
+        let edge = (0.2 + 0.08 * ease) * (0.84 + 0.32 * n);
+        c = fireball_disc(c, r, edge, flame_t, n, lum, 0.15, (1.0 - flame_t) * (1.0 - flame_t) * 0.4);
+    }
 
-    // White-gold rocket motor ignition core flash.
-    let core = exp(-dist_n * dist_n * 14.0) * (1.0 - smoothstep(0.0, 0.52, t));
-
-    let hot_a = clamp(sparks * 0.78 + core * 1.15, 0.0, 1.0);
-    let total_a = clamp(hot_a + dust_a * (1.0 - hot_a), 0.0, 0.96);
-    if total_a < 0.004 {
+    // 3. Ignition flash.
+    c = core_over(c, vec3<f32>(1.0, 0.97, 0.9), exp(-r * r * 30.0) * (1.0 - smoothstep(0.0, 0.25, t)), 1.0);
+    if c.a < 0.004 {
         discard;
     }
-    let dust_col = mix(vec3<f32>(0.22, 0.20, 0.18), vec3<f32>(0.75, 0.36, 0.12), 1.0 - t);
-    let hot_col = mix(vec3<f32>(1.65, 0.58, 0.10), vec3<f32>(2.15, 1.95, 1.25), clamp(core, 0.0, 1.0));
-    let rgb = (hot_col * hot_a + dust_col * dust_a * (1.0 - hot_a)) / max(total_a, 0.0001);
-    return vec4<f32>(rgb, total_a);
+    return c;
 }
 
-// ── Kind 7: Mid-Air MIRV Carrier Separation Burst (air pass) ────────────────
+// ── Kind 7: MIRV bus separation (air pass) ──────────────────────────────────
+//
+// A shock crest racing out, a few hot fragments at random headings and speeds (never evenly
+// spaced, so no star), a small fireball and flash, and the smoke the bus leaves behind.
 
 fn shade_mirv_split(
     local_pos: vec2<f32>,
     age: f32,
     lifetime: f32,
     seed_in: f32,
-) -> vec4<f32> {
-    let dist_n = length(local_pos);
-    if dist_n > 1.0 {
+) -> BlastColor {
+    let r = length(local_pos);
+    if r > 1.0 {
         discard;
     }
+    let lod = seed_in >= 1.5;
     let seed = fract(seed_in);
     let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
     let ease = 1.0 - (1.0 - t) * (1.0 - t);
+    let q = local_pos * 3.4 + vec2<f32>(seed * 19.0, seed * 43.0);
+    var n = vnoise2(q);
+    var n2 = 0.6;
+    if !lod {
+        n = fbm3(q + vec2<f32>(age * 0.6, 0.0));
+        n2 = vnoise2(q * 2.2 + vec2<f32>(6.3, 1.7));
+    }
+    var c = BlastColor(vec3<f32>(0.0), 0.0, 0.0);
 
-    // Outer high-altitude staging shock ring + inner bus separation ring.
-    let outer_ring_r = 0.16 + 0.80 * ease;
-    let inner_ring_r = 0.10 + 0.52 * ease;
-    let ring_w = 0.13 * (1.0 - t * 0.45);
-    let outer_ring = 1.0 - smoothstep(0.0, ring_w, abs(dist_n - outer_ring_r));
-    let inner_ring = 1.0 - smoothstep(0.0, ring_w * 1.15, abs(dist_n - inner_ring_r));
+    // 1. Smoke the bus leaves behind.
+    let smoke = billow(r, 0.1 + 0.3 * ease, n, n2) * smoothstep(0.2, 0.5, t) * (1.0 - smoothstep(0.6, 1.0, t)) * 0.35;
+    c = core_over(c, vec3<f32>(0.3, 0.29, 0.28), smoke, 0.0);
 
-    // 12-spoke cluster warhead dispersion flare.
-    let ang = atan2(local_pos.y, local_pos.x);
-    let spoke = pow(0.5 + 0.5 * cos(ang * 12.0 + seed * 6.2831853), 6.0);
-    let rays = spoke
-        * smoothstep(0.06, 0.25, dist_n)
-        * (1.0 - smoothstep(0.2, outer_ring_r + 0.08, dist_n))
-        * (1.0 - t);
+    // 2. Separation shock crest out to 0.92 R.
+    let grain = select(0.45 + 0.9 * n2, 0.8, lod);
+    c = shock_crest(c, (r - (0.12 + 0.8 * ease)) / 0.045, grain, pow(1.0 - t, 1.4));
 
-    let core = exp(-dist_n * dist_n * 16.0) * (1.0 - smoothstep(0.0, 0.45, t));
-    let fade = 1.0 - t;
-    let alpha = clamp((outer_ring * 0.88 + inner_ring * 0.65) * fade + rays * 0.65 + core * 1.15, 0.0, 0.98);
-    if alpha < 0.004 {
-        discard;
+    // 3. Hot fragments with short tails.
+    let count = select(7, 4, lod);
+    for (var k = 0; k < count; k++) {
+        let fk = f32(k);
+        let heading = 6.283185 * hash11(seed * 131.0 + fk * 17.3);
+        let d = vec2<f32>(cos(heading), sin(heading));
+        let head = d * (0.3 + 0.6 * hash11(seed * 71.0 + fk * 5.9)) * ease;
+        let tail = 0.14 * (1.0 - t) + 0.02;
+        let rel = local_pos - head;
+        let along = clamp(-dot(rel, d), 0.0, tail);
+        let perp = length(rel + d * along);
+        let heat = (1.0 - along / tail) * (1.0 - t);
+        let a = exp(-(perp / 0.016) * (perp / 0.016)) * heat * (1.0 - smoothstep(0.7, 1.0, t));
+        c = core_over(c, fire_ramp(0.45 + 0.55 * heat), a, 0.9);
     }
 
-    let col = mix(
-        vec3<f32>(1.55, 0.68, 0.14),
-        vec3<f32>(2.1, 1.98, 1.45),
-        clamp(core + outer_ring * 0.55, 0.0, 1.0),
-    );
-    return vec4<f32>(col, alpha);
+    // 4. Fireball and flash.
+    let fire_t = t / 0.7;
+    if fire_t < 1.0 {
+        let edge = crater_front_fraction(fire_t / 0.35) * 0.18 * (0.84 + 0.32 * n);
+        c = fireball_disc(c, r, edge, fire_t, n, 0.5, 0.1, (1.0 - fire_t) * (1.0 - fire_t) * (1.0 - fire_t) * 0.5);
+    }
+    c = core_over(c, vec3<f32>(1.0, 0.97, 0.9), exp(-r * r * 60.0) * (1.0 - smoothstep(0.0, 0.18, t)), 1.0);
+    if c.a < 0.004 {
+        discard;
+    }
+    return c;
+}
+
+// ── Kind 9: Thermal glint, the dense-salvo stand-in for kinds 0 and 1 ──────
+//
+// `hot` (expand_dur) 1 = for the core: flash and a small boiling fireball that cools to soot,
+// on the core's clock. 0 = for the crater: a small ragged stain with cooling embers.
+
+fn shade_thermal_glint(local_pos: vec2<f32>, age: f32, lifetime: f32, hot: f32, seed_in: f32) -> BlastColor {
+    let r = length(local_pos);
+    if r > 1.0 {
+        discard;
+    }
+    let n = vnoise2(local_pos * 3.0 + vec2<f32>(fract(seed_in) * 31.0, 5.0));
+    var c = BlastColor(vec3<f32>(0.0), 0.0, 0.0);
+    if hot < 0.5 {
+        let t = clamp(age / max(lifetime, 0.001), 0.0, 1.0);
+        let edge = 0.7 + 0.25 * n;
+        let a = (1.0 - smoothstep(edge - 0.15, edge, r)) * (1.0 - smoothstep(0.45, 1.0, t)) * 0.7;
+        let ember = (1.0 - r) * (1.0 - r) * (1.0 - smoothstep(0.05, 0.5, t));
+        c = core_over(c, mix(vec3<f32>(0.05, 0.045, 0.04), fire_ramp(0.5), ember * 0.6), a, ember * 0.5);
+    } else {
+        let cool = age / 1.3;
+        if cool < 1.0 {
+            let edge = crater_front_fraction(age / 0.3) * 0.7 * (0.84 + 0.32 * n);
+            c = fireball_disc(c, r, edge, cool, n, 0.5, 0.0, (1.0 - cool) * (1.0 - cool) * (1.0 - cool) * 0.3);
+        }
+        c = core_over(c, vec3<f32>(1.0, 0.98, 0.94), exp(-r * r * 6.0) * (1.0 - smoothstep(0.0, 0.2, age)), 1.0);
+    }
+    if c.a < 0.004 {
+        discard;
+    }
+    return c;
 }
 
 // ── Kind 10: Sovereign Entity Elimination & Naval Sinking Burst (air pass) ──
@@ -2423,9 +2493,24 @@ fn shade_out(in: VertexOutput) -> BlastColor {
         c.a *= in.params.y;
         return c;
     }
-    if abs(in.params.z - 1.0) < 0.5 {
+    // The burst kinds built from the nuke core's pieces (docs/nuke-vfx.md § Núcleo).
+    let kind = in.params.z;
+    if abs(kind - 1.0) < 0.5 {
         return shade_nuke_air(in.local_pos, in.radii_age.x, in.radii_age.y, in.radii_age.z,
             in.radii_age.w, in.params.x, in.params.y, in.params.w);
+    }
+    if abs(kind - 3.0) < 0.5 {
+        return shade_building_pop(in.local_pos, in.radii_age.x, in.radii_age.z, in.params.x,
+            in.radii_age.w, in.params.y, in.params.w);
+    }
+    if abs(kind - 6.0) < 0.5 {
+        return shade_nuke_launch(in.local_pos, in.radii_age.w, in.params.y, in.params.w);
+    }
+    if abs(kind - 7.0) < 0.5 {
+        return shade_mirv_split(in.local_pos, in.radii_age.w, in.params.y, in.params.w);
+    }
+    if abs(kind - 9.0) < 0.5 {
+        return shade_thermal_glint(in.local_pos, in.radii_age.w, in.params.y, in.params.x, in.params.w);
     }
     let c = shade_blast(in);
     return BlastColor(c.rgb, c.a, 0.0);
@@ -2449,28 +2534,13 @@ fn shade_blast(in: VertexOutput) -> vec4<f32> {
         return shade_ground_scorch(in.local_pos, bound_r, inner_r, age, expand_dur, lifetime, seed);
     } else if kind < 2.5 {
         return shade_sam_airburst(in.local_pos, bound_r, age, lifetime, seed, expand_dur);
-    } else if kind < 3.5 {
-        return shade_building_pop(in.local_pos, bound_r, expand_dur, age, lifetime, seed);
     } else if kind < 4.5 {
         return shade_nuke_telegraph(in.local_pos, bound_r, inner_r, outer_r, age, expand_dur, lifetime, seed);
     } else if kind < 5.5 {
         return shade_nuke_reticle(in.local_pos, bound_r, inner_r, outer_r, expand_dur, lifetime, seed);
-    } else if kind < 6.5 {
-        return shade_nuke_launch(in.local_pos, age, lifetime, seed);
-    } else if kind < 7.5 {
-        return shade_mirv_split(in.local_pos, age, lifetime, seed);
     }
     if kind > 9.5 {
         return shade_entity_death(in.local_pos, bound_r, inner_r, expand_dur, age, lifetime, seed);
-    }
-    if kind > 8.5 {
-        let t = clamp(age / max(lifetime,0.001),0.0,1.0);
-        let r = length(in.local_pos);
-        let fade = 1.0 - t;
-        let core = max(0.0,1.0-r) * fade;
-        let ring = 1.0-smoothstep(0.035,0.18,abs(r-(0.18+0.69*(1.0-fade*fade))));
-        let hot = vec3<f32>(1.0,0.33+0.64*core,0.09+0.62*core*core);
-        return vec4<f32>(mix(vec3<f32>(0.14,0.045,0.018),hot,expand_dur),fade*(core*core+ring*0.6));
     }
     // Compact diamond with a dark keyline when full-size warning zones saturate the viewport.
     let d = abs(in.local_pos.x) + abs(in.local_pos.y);

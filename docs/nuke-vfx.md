@@ -27,7 +27,7 @@ Todo es solo feedback visual: no cambia reglas, simulación ni red. Respeta la n
 | Capa | kind | Dónde | Vida |
 | --- | --- | --- | --- |
 | Aviso y retícula sobre el objetivo | 4, 5 | `shade_nuke_telegraph`, `shade_nuke_reticle` | Mientras vuela |
-| Lanzamiento y división MIRV | 6, 7 | `shade_nuke_launch`, `shade_mirv_split` | Cortos |
+| Lanzamiento y división MIRV | 6, 7 | `shade_nuke_launch`, `shade_mirv_split`, con las piezas del núcleo (§ Núcleo) | Cortos |
 | Cráter quemado en el suelo | 0 | `shade_ground_scorch`: corazón vítreo, carbón, banda de ceniza y grietas de magma, con borde de ruido (§ Núcleo) | 5.5 s |
 | Núcleo de la explosión | 1 | `shade_nuke_air`, en un solo quad: onda de choque, bola de fuego, nube de Wilson (solo Hidrógeno) y destello (§ Núcleo) | 2.35 s |
 | Bola de fuego y hongo | 34–36 | `NukeFx::detonate` en `blasts/nuke.rs`; `nuke_offset` y `shade_nuke` en `blast.wgsl` (fase 2) | Hasta ≈ 5.5 s |
@@ -65,6 +65,15 @@ El quad de antes (kinds 0 y 1) dibujaba cada borde con senos del ángulo: 5 y 11
 | Destello | 0–0.24 s; Hidrógeno 0.18 + 0.34 s | Gaussiano de luz pura, mismos tiempos y tamaños que antes |
 | Cráter (0) | 5.5 s | Corazón vítreo verdinegro, carbón y una banda de ceniza más clara hacia el borde, con borde de ruido y grietas de magma que se enfrían. Sin anillo de hollín |
 | Revelado de casillas | E | `reveal_key_for_tile` (`crater.rs`): distancia más ruido de valor grueso (celdas de 5 casillas) y jitter por casilla, sin término angular |
+
+Las piezas son funciones de `blast.wgsl` que comparten todos los estallidos de un solo quad: `shock_crest` (cresta y rarefacción), `fireball_disc` (bola de cuerpo negro que se erosiona), `billow` (nube grumosa de polvo o escape) y `core_over` (mezcla con parte aditiva). Con ellas se rehicieron los estallidos que aún dibujaban rayos por ángulo o anillos duros:
+
+| kind | Estallido | Antes | Ahora |
+| --- | --- | --- | --- |
+| 3 | Explosión de edificio (`shade_building_pop`, 0.72 s) | Anillo de polvo, anillos de choque y esquirlas por senos de 8 y 13 | Nube de polvo iluminada, cresta (tiers 1–2), bola de fuego y destello. El dibujo se escala al radio de demolición (o al mínimo de 13 px) y no se mueve mientras crece el quad. Los restos son los trozos 42 |
+| 6 | Lanzamiento desde el silo (0.42 s) | Anillo de polvo y rayos de 8 puntas | Nube de escape iluminada por el motor, llama en la boca y destello |
+| 7 | División del MIRV (0.55 s) | Dos anillos y rayos de 12 puntas | Cresta, 7 fragmentos calientes con cola (4 en `fast_lod`) a rumbo y velocidad al azar, bola pequeña, destello y humo del bus |
+| 9 | Destello sustituto en salvas densas | Anillo con núcleo | Con `expand_dur` 1 (núcleo): destello y bola de fuego pequeña con el reloj del núcleo (1.3 s). Con 0 (cráter): mancha irregular con brasas |
 
 ### Instancia
 
@@ -160,7 +169,7 @@ Ninguna letra sobre la explosión mientras se desarrolla:
 
 ## Calidad y movimiento
 
-- **Baja:** sin ceniza en la Atómica, sin collar, mitad de escombro y polvo, `detail = 0` (fbm de una octava y sin domain warp). El núcleo baja a `fast_lod` bajo calidad alta, en pantalla chica o en salvas densas: una octava de ruido, sin domain warp y onda sin grano, con los mismos bordes sin puntas.
+- **Baja:** sin ceniza en la Atómica, sin collar, mitad de escombro y polvo, `detail = 0` (fbm de una octava y sin domain warp). El núcleo baja a `fast_lod` bajo calidad alta, en pantalla chica o en salvas densas: una octava de ruido, sin domain warp y onda sin grano, con los mismos bordes sin puntas. Con demasiadas nukes en pantalla, las que no caben en el presupuesto pasan al destello sustituto (kind 9, § Núcleo).
 - **Media y alta:** los conteos de las tablas.
 - **Movimiento reducido:** solo el núcleo (destello, cráter instantáneo) y un sombrero estático que aparece y se desvanece en 1.5 s. Sin polvo, escombro, luz de calor, cámara ni ceniza que cae.
 - **Fuera de pantalla o en niebla:** no se emite nada. La explosión ya cuenta como `has_active` para el redibujado.

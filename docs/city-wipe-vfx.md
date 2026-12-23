@@ -31,7 +31,7 @@ La misma ficha sirve, más corta, para la demolición sin nuke (bajada de nivel 
 | Fuego y humo | `NukeFx::collapse` → kinds 18, 19 y 20 del ataque (fase 3) | Focos que se apagan en 2.5 s y columnas finas a favor del viento; solo en caídas por nuke |
 | Quemadura | `dying_buildings_for_render` → `burn`, `push_building_sprite_burn` (fase 4) | El sprite pasa a silueta blanca 0.15 s tras la detonación (`face_dilate` en `shade_building_sprite`) |
 | Ruina | `NukeFx::pack_ruins` → kind 44 en el pase de suelo, después del cráter (fase 4) | Mancha de hollín con montones del material y brasas, 6–8 s |
-| Explosión | `advance_dying_buildings` → `BuildingPop` (kind 3) | Onda y escombro de 0.72 s, solo en tier 0–1 |
+| Explosión | `advance_dying_buildings` → `BuildingPop` (kind 3) | Polvo, cresta, bola de fuego y destello de 0.72 s con las piezas del núcleo de la nuke (`docs/nuke-vfx.md` § Núcleo), solo en tier 0–1 |
 | Presupuesto | `destruction_vfx_budget` | 16 / 36 / 72 por calidad |
 
 El anillo rojo y la cruz amarilla que había en el impacto eran lenguaje de interfaz ("objetivo destruido"): se leían como marcas, no como destrucción, y tapaban el edificio que cae. Se quitaron en la fase 1.
@@ -57,7 +57,7 @@ Kinds nuevos: 42 trozo de material, 43 polvo de derrumbe y 44 ruina en el suelo 
 | 7 | Focos de fuego (18) | 0.3–0.6 | 0.6–1.8 s, b² | 1 / 2 / 4 | Llamas del ataque en la huella (hasta 0.8 de media huella del centro). Cada foco suelta 2 / 3 / 4 llamas en 2.5 s, más al principio (retraso `2.5·c²`), y se enfrían de calor 1.25 a 0.65. Future no arde: suelta chispas cian (19) |
 | 8 | Humo de la ruina (20) | 0.5–3.0 | 1.0–2.8 s, b² | 0 / 4 / 7 | Columnas finas que suben de los focos y se inclinan a favor de `blast_dir`. Sin humo en Future |
 | 9 | Ruina (44) | 0.4 | 6–8 s | 1 | Mancha de hollín en el suelo, 1.35 × la huella, con montones del material de la Era amontonados hacia `blast_dir` y brasas que se apagan en 2 s (cian en Future, ninguna en calidad baja). Aparece en 0.25 s y se desvanece en el último 30 %, junto con el cráter |
-| 10 | Explosión | 0 | 0.72 s | (existente) | `BuildingPop` se conserva para tier 0–1. En tier 2 se reemplaza por las capas 4 y 5 |
+| 10 | Explosión | 0 | 0.72 s | 1 | `BuildingPop` en tier 0–1, rehecho con las piezas del núcleo (`docs/nuke-vfx.md` § Núcleo). En tier 2 lo reemplazan las capas 4 y 5 |
 
 Duración visible ≈ 3.5 s, más la ruina.
 
