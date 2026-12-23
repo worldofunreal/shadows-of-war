@@ -89,6 +89,7 @@ pub(crate) fn get_build_version() -> String {
 
 mod anonymous_identity;
 mod asset_config;
+mod death_motion;
 mod death_nameplate;
 pub mod diag;
 

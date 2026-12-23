@@ -10,6 +10,7 @@ use crate::context::RenderContext;
 use crate::text::FontAtlasTexture;
 use blade_graphics as gpu;
 use blade_macros::ShaderData;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(ShaderData)]
@@ -59,6 +60,10 @@ struct ReliefGrid {
 #[derive(Clone, Copy)]
 struct CaptureBatch {
     start: u64,
+    /// How far past `start` its last tile begins to change: 0 unless a capture wave ran.
+    lead: u64,
+    /// When settling may begin. Never earlier than the previous batch's, so batches stay sorted.
+    settle_from: u64,
     tiles_start: usize,
     tiles_end: usize,
 }
@@ -149,6 +154,8 @@ pub struct MapRenderer {
     capture_batches: Vec<CaptureBatch>,
     capture_batch_head: usize,
     capture_tiles: Vec<u32>,
+    /// Seconds each annexed tile waits before it changes colour, for the next update only.
+    capture_wave: HashMap<u32, f32>,
     expired_scratch: Vec<u32>,
     /// Current time in capture units modulo 2^16, mirrored into `MapGlobals`.
     pub capture_now: f32,
@@ -189,6 +196,8 @@ const CAPTURE_UNITS_PER_TICK: u64 = 256;
 /// Wait to settle finished capture ramps until an active tick (or 3.2s idle) so idle frames stay zero-upload.
 const CAPTURE_EXPIRE_DELAY_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 8;
 const CAPTURE_FORCE_EXPIRE_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 32;
+/// Longest colour delay of an annexed tile; map.wgsl reads stamps this far ahead as future.
+const CAPTURE_WAVE_MAX_UNITS: u64 = CAPTURE_UNITS_PER_TICK * 60;
 /// 2D block size in texels: 64*4=256B (owner/capture) and 64*8=512B (clock) align rows to 256B
 /// without setting UNPACK_ROW_LENGTH on interior spans.
 const UPLOAD_BLOCK_W: u32 = 64;
@@ -199,6 +208,8 @@ const UPLOAD_RING_DEFAULT_CAPACITY: u64 = 1024 * 1024;
 const CAPTURE_NEAR_BIT: u32 = 1 << 27;
 /// High bit of the flash texel marks a hero-ability flash (localized shader pulse).
 const FLASH_ABILITY_BIT: u32 = 0x8000_0000;
+/// Next bit marks an annexed tile: map.wgsl scorches it whoever took it (docs/annex-vfx.md).
+const FLASH_ANNEX_BIT: u32 = 0x4000_0000;
 /// Fade texel value for a tile that was already dark on the first frame: it must
 /// not fade in when the map appears. Any real hidden tick is far below this.
 const FADE_HIDDEN_SENTINEL: u32 = u32::MAX;
@@ -550,6 +561,7 @@ impl MapRenderer {
             capture_batches: Vec::new(),
             capture_batch_head: 0,
             capture_tiles: Vec::new(),
+            capture_wave: HashMap::new(),
             expired_scratch: Vec::new(),
             capture_now: 0.0,
             clock_texture,
@@ -873,6 +885,12 @@ impl MapRenderer {
             .enqueue(cx, cy, inner_radius, duration, now, self.width, self.height);
     }
 
+    /// Annexed tiles change colour as the closing fire reaches them (docs/annex-vfx.md).
+    /// Call before the update that receives them as dirty; `self.owners` is not delayed.
+    pub fn stage_capture_wave(&mut self, wave: impl IntoIterator<Item = (u32, f32)>) {
+        self.capture_wave.extend(wave);
+    }
+
     /// Upload static terrain texture once. Call after creating the command encoder.
     pub fn upload_terrain(&self, encoder: &mut gpu::CommandEncoder) {
         self.surface_detail.upload(encoder);
@@ -1122,8 +1140,8 @@ impl MapRenderer {
             .get(self.capture_batch_head)
             .is_some_and(|oldest| {
                 (!dirty_tiles.is_empty()
-                    && capture_unit >= oldest.start + CAPTURE_EXPIRE_DELAY_UNITS)
-                    || capture_unit >= oldest.start + CAPTURE_FORCE_EXPIRE_UNITS
+                    && capture_unit >= oldest.settle_from + CAPTURE_EXPIRE_DELAY_UNITS)
+                    || capture_unit >= oldest.settle_from + CAPTURE_FORCE_EXPIRE_UNITS
             });
         if expire_ready {
             let expire_cutoff = if !dirty_tiles.is_empty() {
@@ -1132,7 +1150,7 @@ impl MapRenderer {
                 CAPTURE_FORCE_EXPIRE_UNITS
             };
             let expired_batches = self.capture_batches[self.capture_batch_head..]
-                .partition_point(|batch| capture_unit >= batch.start + expire_cutoff);
+                .partition_point(|batch| capture_unit >= batch.settle_from + expire_cutoff);
             let expired_count = self.capture_batches
                 [self.capture_batch_head..self.capture_batch_head + expired_batches]
                 .iter()
@@ -1141,14 +1159,14 @@ impl MapRenderer {
                 });
             self.expired_scratch.reserve(expired_count);
             while let Some(batch) = self.capture_batches.get(self.capture_batch_head).copied() {
-                if capture_unit < batch.start + expire_cutoff {
+                if capture_unit < batch.settle_from + expire_cutoff {
                     break;
                 }
                 self.capture_batch_head += 1;
                 for tile_idx in batch.tiles_start..batch.tiles_end {
                     let tile = self.capture_tiles[tile_idx];
                     let dst = tile as usize;
-                    if capture[dst] >> 16 == capture_stamp(batch.start) {
+                    if stamp_in_batch(capture[dst] >> 16, batch) {
                         capture[dst] = 0;
                         mark_dirty_block(&mut self.dirty_capture_chunks, tile, width, blocks_x);
                         self.expired_scratch.push(tile);
@@ -1216,11 +1234,17 @@ impl MapRenderer {
             self.capture_batches.reserve(1);
             self.capture_tiles.reserve(dirty_tiles.len());
         }
+        let mut capture_lead = 0;
         for dt in dirty_tiles {
             let i = dt.index as usize;
             if i >= total {
                 continue;
             }
+            let wave = if self.capture_wave.is_empty() {
+                None
+            } else {
+                self.capture_wave.get(&dt.index).copied()
+            };
             let old_owner = self.owners[i];
             if old_owner != dt.new_owner {
                 let held_for_crater = self.crater_reveals.intercept_dirty_tile(
@@ -1230,7 +1254,13 @@ impl MapRenderer {
                     width,
                 );
                 if ramp && !held_for_crater {
-                    capture[i] = (capture_stamp(capture_unit) << 16) | u32::from(old_owner);
+                    let lead = wave.map_or(0, |delay| {
+                        let units = delay / tick_secs.max(0.001) * CAPTURE_UNITS_PER_TICK as f32;
+                        (units as u64).min(CAPTURE_WAVE_MAX_UNITS)
+                    });
+                    capture_lead = capture_lead.max(lead);
+                    capture[i] =
+                        (capture_stamp(capture_unit + lead) << 16) | u32::from(old_owner);
                     mark_dirty_block(&mut self.dirty_capture_chunks, dt.index, width, blocks_x);
                     self.capture_tiles.push(dt.index);
                 }
@@ -1241,8 +1271,8 @@ impl MapRenderer {
                         clock,
                         &mut self.dirty_clock_chunks,
                         dt.index,
-                        now_tick,
-                        false,
+                        now_tick + (wave.unwrap_or(0.0) * FLASH_TICK_HZ as f32) as u32,
+                        if wave.is_some() { FLASH_ANNEX_BIT } else { 0 },
                         width,
                         blocks_x,
                     );
@@ -1250,9 +1280,14 @@ impl MapRenderer {
                 self.owners[i] = dt.new_owner;
             }
         }
+        self.capture_wave.clear();
         if self.capture_tiles.len() > capture_tiles_start {
+            let settle_from = (capture_unit + capture_lead)
+                .max(self.capture_batches.last().map_or(0, |b| b.settle_from));
             self.capture_batches.push(CaptureBatch {
                 start: capture_unit,
+                lead: capture_lead,
+                settle_from,
                 tiles_start: capture_tiles_start,
                 tiles_end: self.capture_tiles.len(),
             });
@@ -1565,7 +1600,7 @@ impl MapRenderer {
             &mut self.dirty_clock_chunks,
             tile,
             now_tick,
-            true,
+            FLASH_ABILITY_BIT,
             self.width,
             self.blocks_x,
         );
@@ -1714,6 +1749,13 @@ impl MapRenderer {
     }
 }
 
+/// Whether a tile's stamp was written by `batch`, wave delay included.
+fn stamp_in_batch(stamp: u32, batch: CaptureBatch) -> bool {
+    let ahead = stamp.wrapping_sub(capture_stamp(batch.start)) & 0xFFFF;
+    // A stamp of 0 is stored as 1, which can shift it by one unit.
+    stamp != 0 && u64::from(ahead) <= batch.lead + u64::from(batch.lead > 0)
+}
+
 fn material_height_layout(width: u32, height: u32) -> (gpu::Extent, u32) {
     let extent = gpu::Extent {
         width: width.div_ceil(2),
@@ -1751,12 +1793,12 @@ fn start_flash_at(
     dirty_blocks: &mut [bool],
     tile: u32,
     tick: u32,
-    ability: bool,
+    flags: u32,
     width: u32,
     blocks_x: u32,
 ) {
     let dst = (tile as usize) * 2;
-    clock[dst] = tick.max(1) | if ability { FLASH_ABILITY_BIT } else { 0 };
+    clock[dst] = tick.max(1) | flags;
     mark_dirty_block(dirty_blocks, tile, width, blocks_x);
 }
 

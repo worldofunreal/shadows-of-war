@@ -188,6 +188,13 @@ pub const KIND_BUILDING_OUTLINE: f32 = 21.0;
 /// Single-quad tactical construction/upgrade progress bar card + recessed track + clipped fill.
 pub const KIND_PROGRESS_BAR: f32 = 22.0;
 
+/// Halo, rim and shine on a building sprite's silhouette: selected, or the one to tap in the
+/// tutorial (`shade_building_glow`).
+pub const KIND_BUILDING_GLOW: f32 = 23.0;
+
+/// Flames, sparks and halo behind a streak callout, in one quad (`shade_streak_fire`).
+pub const KIND_STREAK_FIRE: f32 = 24.0;
+
 /// Visual archetype of a ground order confirmation ping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderPingStyle {

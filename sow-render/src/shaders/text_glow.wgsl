@@ -37,6 +37,8 @@ __RELIEF_LIGHTING_FUNCTIONS__
 
 const KIND_BUILDING_OUTLINE: f32 = 21.0;
 const KIND_PROGRESS_BAR: f32 = 22.0;
+const KIND_BUILDING_GLOW: f32 = 23.0;
+const KIND_STREAK_FIRE: f32 = 24.0;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -85,6 +87,12 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: TextInstance) -> VertexOutput {
     if inst.kind == 5.0 {
         let y_offsets = mix(inst.uv_rect.xy, inst.uv_rect.zw, local.y);
         screen.y += mix(y_offsets.x, y_offsets.y, local.x);
+    }
+    if inst.kind == 13.0 && inst.underlay_softness != 0.0 {
+        // Icons carry a turn in radians here (`push_icon_rotated`); only the quad moves.
+        let turn = vec2<f32>(cos(inst.underlay_softness), sin(inst.underlay_softness));
+        let arm = screen - center;
+        screen = center + vec2<f32>(arm.x * turn.x - arm.y * turn.y, arm.x * turn.y + arm.y * turn.x);
     }
     let ndc = vec2<f32>(
         screen.x / globals.screen_size.x * 2.0 - 1.0,
@@ -205,7 +213,15 @@ fn shade_sprite(in: VertexOutput) -> vec4<f32> {
     let mask = portrait_mask(local);
     let uv = clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw);
     let tex = textureSample(avatar_atlas, avatar_sampler, uv);
-    return vec4<f32>(tex.rgb * in.color.rgb * globals.shader_params[__TEXT_AVATAR_TINT__].rgb, tex.a * mask * in.color.a * globals.shader_params[__TEXT_AVATAR_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
+    var rgb = tex.rgb * in.color.rgb * globals.shader_params[__TEXT_AVATAR_TINT__].rgb;
+    // `face_dilate` = kill charge (0..1): a gold rim and a short warm flash on the portrait.
+    let charge = clamp(in.face_dilate, 0.0, 1.0);
+    if charge > 0.0 {
+        let r = length(in.local_uv - vec2<f32>(0.5)) * 2.0;
+        let rim = smoothstep(0.55, 1.0, r);
+        rgb = mix(rgb, vec3<f32>(1.0, 0.82, 0.38), rim * charge * 0.85) + vec3<f32>(0.32, 0.24, 0.08) * charge;
+    }
+    return vec4<f32>(rgb, tex.a * mask * in.color.a * globals.shader_params[__TEXT_AVATAR_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
 fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
@@ -213,8 +229,20 @@ fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
     let tint = in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb;
     let tex = textureSampleLevel(building_atlas, building_sampler, clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw), 0.0);
     // `face_dilate` = nuke flash burn: the sprite turns into a white silhouette.
-    let rgb = mix(tex.rgb * tint, vec3<f32>(1.0, 0.98, 0.94), clamp(in.face_dilate, 0.0, 1.0));
-    return vec4<f32>(rgb, tex.a * opacity);
+    var rgb = mix(tex.rgb * tint, vec3<f32>(1.0, 0.98, 0.94), clamp(in.face_dilate, 0.0, 1.0));
+    var alpha = tex.a * opacity;
+    // `outline_thickness` = how far the blast has eaten it (0..1), `underlay` = the wave's
+    // direction: an ember edge crosses the art from the side that faces the blast.
+    if (in.outline_thickness > 0.0) {
+        let along = dot(in.local_uv - vec2<f32>(0.5), vec2<f32>(in.underlay_offset_y, in.underlay_softness));
+        let grain = route_noise(in.local_uv * 7.0 + in.uv_rect.xy * 97.0) - 0.5;
+        let left = 0.5 + along * 0.75 + grain * 0.55 - mix(-0.6, 1.3, min(in.outline_thickness, 1.0));
+        let ember = 1.0 - smoothstep(0.0, 0.16, left);
+        rgb = mix(rgb * 0.24, rgb, smoothstep(0.1, 0.5, left));
+        rgb = mix(rgb, mix(vec3<f32>(1.0, 0.36, 0.06), vec3<f32>(1.0, 0.86, 0.46), ember * ember), ember);
+        alpha *= smoothstep(-0.02, 0.02, left);
+    }
+    return vec4<f32>(rgb, alpha);
 }
 
 fn building_alpha_at(local: vec2<f32>, uv_rect: vec4<f32>) -> f32 {
@@ -250,6 +278,142 @@ fn shade_building_outline(in: VertexOutput) -> vec4<f32> {
     let edge = light + shadow;
     let rgb = mix(vec3<f32>(0.035, 0.018, 0.011), vec3<f32>(1.0, 0.78, 0.43), light / max(edge, 1e-4));
     return vec4<f32>(rgb, edge * mask * portrait_alpha * opacity);
+}
+
+// Light hugging a building's own silhouette (KIND_BUILDING_GLOW = 23.0): gold for "tap this
+// one" in the tutorial, green or cyan for the selected building.
+// CPU packing (TextRenderer::push_building_glow):
+//   content_rect      = sprite rect inside the padded quad, 0..1
+//   color             = glow rgb, opacity; outline_color.rgb = hot rim
+//   face_dilate       = halo reach in pixels; outline_thickness = rim width in pixels
+//   underlay_offset_y = breath 0..1; underlay_softness = shine position (< -0.5 = none)
+fn shade_building_glow(in: VertexOutput) -> vec4<f32> {
+    let local = (in.local_uv - in.content_rect.xy) / in.content_rect.zw;
+    let sprite_px = max(in.quad_size * in.content_rect.zw, vec2<f32>(1.0));
+    let body = smoothstep(0.35, 0.65, building_alpha_at(local, in.uv_rect));
+    var halo = 0.0;
+    var rim = 0.0;
+    for (var i = 0; i < 12; i = i + 1) {
+        let angle = f32(i) * 0.52359878;
+        let dir = vec2<f32>(cos(angle), sin(angle)) / sprite_px;
+        rim = max(rim, building_alpha_at(local + dir * in.outline_thickness, in.uv_rect));
+        halo += building_alpha_at(local + dir * in.face_dilate * 0.35, in.uv_rect) * 0.5
+            + building_alpha_at(local + dir * in.face_dilate * 0.65, in.uv_rect) * 0.3
+            + building_alpha_at(local + dir * in.face_dilate, in.uv_rect) * 0.2;
+    }
+    let outside = 1.0 - body;
+    let breath = 0.6 + 0.4 * in.underlay_offset_y;
+    let halo_a = clamp(halo / 12.0 * 1.7, 0.0, 1.0) * outside * breath * 0.85;
+    let rim_a = smoothstep(0.35, 0.65, rim) * outside;
+    // A band of light that crosses the building now and then, and a faint warm wash.
+    let across = (local.x + local.y * 0.35 - in.underlay_softness) / 0.1;
+    let shine = select(0.0, exp(-across * across), in.underlay_softness > -0.5) * body;
+    let face_a = body * (0.1 * in.underlay_offset_y + 0.55 * shine);
+    let hot = clamp(max(rim_a, shine), 0.0, 1.0);
+    let alpha = clamp(max(max(halo_a, rim_a), face_a), 0.0, 1.0);
+    let opacity = in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x
+        * globals.shader_params[__TEXT_OPACITY__].x;
+    return vec4<f32>(mix(in.color.rgb, in.outline_color.rgb, hot), alpha * opacity);
+}
+
+// Fire behind a streak callout (KIND_STREAK_FIRE = 24.0): halo, licking flames and rising sparks
+// in one quad under the letters. Hotter streaks burn taller, faster and whiter.
+// CPU packing (TextRenderer::push_streak_fire):
+//   content_rect      = label rect inside the padded quad (min, size), 0..1
+//   color             = flame rgb, opacity
+//   face_dilate       = heat 0..1; underlay_offset_y = power (0 = out, 1 = burning, above = flare)
+//   underlay_softness = seconds since ignition; uv_rect.x = seed
+//   outline_thickness = 1 for the second noise octave and spark layer
+// Lengths are in label heights; `up` is 0 at the label's bottom edge and 1 at its top.
+fn shade_streak_fire(in: VertexOutput) -> vec4<f32> {
+    let label = in.content_rect.zw * in.quad_size;
+    let unit = max(label.y, 1.0);
+    let x = (in.local_uv.x - in.content_rect.x - in.content_rect.z * 0.5) * in.quad_size.x / unit;
+    let up = 1.0 - (in.local_uv.y - in.content_rect.y) * in.quad_size.y / unit;
+    let half_w = label.x / unit * 0.5;
+    let roof = 1.0 + in.content_rect.y * in.quad_size.y / unit;
+    let heat = in.face_dilate;
+    let power = in.underlay_offset_y;
+    let time = in.underlay_softness;
+    let seed = in.uv_rect.x;
+    let fine = in.outline_thickness > 0.5;
+    let past_end = abs(x) - half_w;
+    let steady = min(power, 1.0);
+
+    // Cool colors deepen so the edge stays saturated; warm ones run to gold at the heart.
+    let warm = clamp((in.color.r - in.color.b) * 1.4, 0.0, 1.0);
+    let top_channel = max(max(in.color.r, in.color.g), max(in.color.b, 0.001));
+    let tint = mix(in.color.rgb * in.color.rgb / top_channel, in.color.rgb, warm);
+    let hot = mix(mix(tint, vec3<f32>(1.0), 0.42), vec3<f32>(1.0, 0.50, 0.06), warm * 0.9);
+    let core = mix(mix(tint, vec3<f32>(1.0), 0.86), vec3<f32>(1.0, 0.86, 0.48), warm);
+
+    // 1. Halo.
+    let dx = max(past_end + 0.55, 0.0);
+    let dy = up - 0.62;
+    var alpha = exp(-dx * dx * 3.4 - dy * dy * 2.3) * (0.22 + 0.34 * heat) * steady
+        * smoothstep(0.0, 0.35, roof - up)
+        * smoothstep(-0.55, -0.1, up)
+        * (1.0 - smoothstep(0.5, 1.05, past_end));
+    var rgb = tint;
+
+    // 2. Flames: noise that climbs, cut by a tongue height that wanders along the label.
+    let ends = 1.0 - smoothstep(0.0, 1.0, past_end + 0.45);
+    let base = smoothstep(-0.12, 0.62, up) * ends;
+    let peak = (1.0 + (roof * 0.74 - 1.0) * 1.27) * power;
+    if base > 0.001 && up < peak * 1.6 {
+        let sway = (route_noise(vec2<f32>(x * 1.1 + seed, up * 0.8 - time * 1.3)) - 0.5)
+            * (0.25 + 0.5 * max(up, 0.0));
+        let fx = x + sway;
+        let tongue = route_noise(vec2<f32>(fx * 1.9 + seed * 3.7, time * 2.1));
+        let tip = (1.0 + (roof * 0.74 - 1.0) * (0.42 + 0.85 * tongue)) * power * mix(0.35, 1.0, ends);
+        let h = max(up, 0.0) / max(tip, 0.05);
+        let speed = 2.0 + 1.6 * heat;
+        var grain = route_noise(vec2<f32>(fx * 2.3 + seed, up * 1.25 - time * speed));
+        if fine {
+            grain = grain * 0.64
+                + route_noise(vec2<f32>(fx * 5.1 + seed + 9.0, up * 2.6 - time * speed * 1.7)) * 0.36;
+        }
+        let density = ((1.0 - h) * 1.15 + (grain - 0.5) * 1.25 * (0.35 + 0.65 * min(h, 1.0))) * base
+            * (1.0 - smoothstep(roof * 0.84, roof * 0.99, up));
+        let body = smoothstep(0.12, 0.34, density);
+        // Dimmer behind the letters, so they stay readable.
+        let behind = smoothstep(-0.05, 0.2, up) * (1.0 - smoothstep(0.8, 1.05, up))
+            * (1.0 - smoothstep(-0.1, 0.25, past_end + 0.2));
+        let temp = clamp(density * (0.62 + 0.42 * heat) + 0.05 * heat, 0.0, 1.0) * (1.0 - 0.5 * behind);
+        var flame = mix(tint * vec3<f32>(0.42, 0.30, 0.42), tint, smoothstep(0.10, 0.36, temp));
+        flame = mix(flame, hot, smoothstep(0.34, 0.62, temp));
+        flame = mix(flame, core, smoothstep(0.70, 1.0, temp));
+        let flame_a = body * mix(0.72, 0.98, clamp(temp * 1.5, 0.0, 1.0)) * (1.0 - 0.2 * behind);
+        let over = flame_a + alpha * (1.0 - flame_a);
+        rgb = (flame * flame_a + rgb * alpha * (1.0 - flame_a)) / max(over, 1e-4);
+        alpha = over;
+    }
+
+    // 3. Sparks: one per cell of a climbing grid whose columns are out of step.
+    let spark_zone = smoothstep(0.55, 0.9, up) * (1.0 - smoothstep(0.0, 0.8, past_end + 0.1)) * steady;
+    if spark_zone > 0.001 {
+        let layers = select(1, 2, fine);
+        for (var i = 0; i < layers; i = i + 1) {
+            let layer = f32(i);
+            let cells = 2.1 + 1.2 * layer;
+            let drift = (route_noise(vec2<f32>(x * 0.9 + seed + layer * 5.0, up * 0.6 - time * 0.8)) - 0.5) * 0.5;
+            let column = (x + drift) * cells;
+            let row = (up - time * (1.5 + 0.9 * layer + heat)) * cells * 0.72
+                + route_hash(vec2<f32>(floor(column) + 3.1, seed + layer * 17.0)) * 9.0;
+            let r = route_hash(vec2<f32>(floor(column) + seed * 13.0 + layer * 31.0, floor(row) + 7.0));
+            if r < 0.10 + 0.34 * heat {
+                let r2 = fract(r * 57.31);
+                let to_spark = vec2<f32>(fract(column) - 0.5 - (r2 - 0.5) * 0.6, (fract(row) - 0.5) / 1.7);
+                let spark = (1.0 - smoothstep(0.05, 0.17, length(to_spark))) * spark_zone
+                    * (1.0 - smoothstep(roof * 0.62, roof * 0.96, up * (1.0 + 0.35 * r2)))
+                    * (0.65 + 0.35 * sin(time * 23.0 + r * 40.0));
+                let over = spark + alpha * (1.0 - spark);
+                rgb = (mix(hot, core, r2) * spark + rgb * alpha * (1.0 - spark)) / max(over, 1e-4);
+                alpha = over;
+            }
+        }
+    }
+    return vec4<f32>(rgb, alpha * in.color.a * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
 fn shade_status_sprite(in: VertexOutput) -> vec4<f32> {
@@ -1524,6 +1688,12 @@ fn resolve_glyph_fill_rgb(in: VertexOutput) -> vec3<f32> {
 }
 
 fn shade_text(in: VertexOutput) -> vec4<f32> {
+    if (in.kind > 23.5) {
+        return shade_streak_fire(in);
+    }
+    if (in.kind > 22.5) {
+        return shade_building_glow(in);
+    }
     if (in.kind > 21.5) {
         return shade_progress_bar(in);
     }

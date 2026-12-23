@@ -464,8 +464,7 @@ pub(crate) fn building_panel_layout(
     let gap = 8.0 * sf;
     let button_offset = half + gap + 28.0 * sf + gap + 26.0 * sf;
     // No room above the dock: the panel opens above the building instead.
-    let below =
-        center[1] + button_offset + 26.0 * sf <= screen_h - PANEL_BOTTOM_INSET * sf;
+    let below = center[1] + button_offset + 26.0 * sf <= screen_h - PANEL_BOTTOM_INSET * sf;
     let side = if below { 1.0 } else { -1.0 };
     BuildingPanelLayout {
         button_center: [center[0], center[1] + side * button_offset],
@@ -496,9 +495,10 @@ impl crate::app::SowApp {
                     && building.kind == sow_core::game::BuildingKind::City
             })
             .or_else(|| {
-                snapshot.buildings.iter().find(|building| {
-                    building.tile_idx == tile_idx && building.owner_id == my_id
-                })
+                snapshot
+                    .buildings
+                    .iter()
+                    .find(|building| building.tile_idx == tile_idx && building.owner_id == my_id)
             })?;
         let leader = snapshot
             .players

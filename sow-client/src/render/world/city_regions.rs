@@ -241,8 +241,7 @@ pub(crate) fn render_city_regions(
             && map.owner_id(m.tile_idx % map.width, m.tile_idx / map.width) == my_id
     });
     let show_for_city = menu.is_some_and(|m| {
-        m.view == MapContextMenuView::BuildingDetails
-            && m.building_kind == Some(BuildingKind::City)
+        m.view == MapContextMenuView::BuildingDetails && m.building_kind == Some(BuildingKind::City)
     });
     if !show_for_placement && !show_for_radial && !show_for_city {
         return;
@@ -305,8 +304,18 @@ pub(crate) fn render_city_regions(
         let half_t = thickness * 0.5;
         let max_x = input.screen_w + half_t;
         let max_y = input.screen_h + half_t;
-        let base_color = [TERRITORY_RGB[0], TERRITORY_RGB[1], TERRITORY_RGB[2], BASE_ALPHA];
-        let focus_color = [TERRITORY_RGB[0], TERRITORY_RGB[1], TERRITORY_RGB[2], FOCUS_ALPHA];
+        let base_color = [
+            TERRITORY_RGB[0],
+            TERRITORY_RGB[1],
+            TERRITORY_RGB[2],
+            BASE_ALPHA,
+        ];
+        let focus_color = [
+            TERRITORY_RGB[0],
+            TERRITORY_RGB[1],
+            TERRITORY_RGB[2],
+            FOCUS_ALPHA,
+        ];
 
         for seg in &cache.segments {
             let p0 = input.world_to_screen([seg.x0, seg.y0]);

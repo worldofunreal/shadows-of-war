@@ -86,7 +86,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         // Particles carry speed in `lifetime_secs`, not opacity.
         if (inst.kind > 16.5 && inst.kind < 20.5) || (inst.kind > 22.5 && inst.kind < 25.5)
             || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5
-            || (inst.kind > 33.5 && inst.kind < 44.5) || (inst.kind > 44.5 && inst.kind < 51.5) {
+            || (inst.kind > 33.5 && inst.kind < 44.5) || (inst.kind > 44.5 && inst.kind < 55.5) {
             opacity = 1.0;
         }
     } else if inst.kind > 11.5 {
@@ -1350,6 +1350,9 @@ fn forage_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
 }
 
 fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind > 51.5 {
+        return arms_offset(local, inst);
+    }
     if inst.kind > 44.5 {
         return sam_offset(local, inst);
     }
@@ -1618,6 +1621,7 @@ fn shade_attack(in: VertexOutput) -> BlastColor {
     let seed = in.params.w;
     let heat = in.radii_age.z;
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind > 51.5 { return shade_arms(in); }
     if kind > 44.5 { return shade_sam(in); }
     if kind > 33.5 { return shade_nuke(in); }
     if kind > 27.5 { return shade_defense(in); }
@@ -2485,6 +2489,259 @@ fn shade_sam(in: VertexOutput) -> BlastColor {
         return BlastColor(vec3<f32>(0.94, 0.96, 1.0), a, 0.0);
     }
     return attack_smoke(p, age, life, seed, 1.0 + 0.3 * intensity);
+}
+
+// ── Annexation pillar and Era weapons (docs/annex-vfx.md, docs/attack-themes.md) ─────
+// 52 pillar of the closing fire, `lifetime_secs` = size in R. The weapons ride on top of the
+// attack fire and never replace a layer of it; the attacker's Era travels in `outer_radius`
+// (def_era): 53 shot, `lifetime_secs` = distance in R; 54 its impact; 55 the unit or muzzle
+// that fires, `lifetime_secs` = speed in R/s.
+
+fn arms_line(angle: f32) -> vec2<f32> {
+    return vec2<f32>(cos(angle), sin(angle) * globals.board_y_scale);
+}
+
+fn arms_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    let age = max(inst.age_secs, 0.0);
+    let u = clamp(age / max(inst.expand_dur, 0.001), 0.0, 1.0);
+    if inst.kind < 52.5 {
+        return (local * vec2<f32>(0.78, 1.75) - vec2<f32>(0.0, 1.52)) * inst.lifetime_secs;
+    }
+    let e = def_era(inst.outer_radius);
+    let h = hash11(inst.seed * 97.0);
+    if inst.kind < 53.5 {
+        let line = arms_line(inst.inner_radius) * inst.lifetime_secs;
+        if e == 7 {
+            // Laser: the quad spans muzzle to target and its far end sweeps the front.
+            let sweep = (u - 0.5) * 0.5 * select(-1.0, 1.0, h > 0.5);
+            let end = line + vec2<f32>(-line.y, line.x) * sweep * min(1.0, 1.0 / max(length(line), 0.01));
+            let ax = normalize(end + vec2<f32>(1e-4, 0.0));
+            return end * 0.5 + ax * local.x * (length(end) * 0.5 + 0.1) + vec2<f32>(-ax.y, ax.x) * local.y * 0.5;
+        }
+        // Arrows and fire pots lob high, shells arc a little, bullets fly flat.
+        var arcs = array<f32, 8>(0.2, 0.3, 0.42, 0.0, 0.2, 0.02, 0.1, 0.0);
+        var dims = array<vec2<f32>, 8>(
+            vec2<f32>(0.1, 0.1), vec2<f32>(0.3, 0.085), vec2<f32>(0.42, 0.2), vec2<f32>(0.32, 0.04),
+            vec2<f32>(0.42, 0.13), vec2<f32>(0.4, 0.075), vec2<f32>(0.38, 0.11), vec2<f32>(0.1, 0.1));
+        let arc = arcs[e] * inst.lifetime_secs;
+        let pos = line * u - vec2<f32>(0.0, 4.0 * arc * u * (1.0 - u));
+        let vel = line - vec2<f32>(0.0, 4.0 * arc * (1.0 - 2.0 * u));
+        let ax = normalize(vel + vec2<f32>(1e-4, 0.0));
+        let q = local * dims[e];
+        return pos + ax * q.x + vec2<f32>(-ax.y, ax.x) * q.y;
+    }
+    if inst.kind < 54.5 {
+        var sizes = array<f32, 8>(0.3, 0.3, 0.72, 0.24, 0.72, 0.62, 0.55, 0.5);
+        return local * sizes[e] * (0.85 + 0.3 * h) - vec2<f32>(0.0, 0.08);
+    }
+    let along = arms_line(inst.inner_radius) * inst.lifetime_secs * age;
+    if e == 5 {
+        // Tank: its quad turns with the push.
+        let ax = normalize(arms_line(inst.inner_radius) + vec2<f32>(1e-4, 0.0));
+        let q = local * 0.56;
+        return along + ax * q.x + vec2<f32>(-ax.y, ax.x) * q.y;
+    }
+    if e == 6 {
+        // Drone: upright quad (its shadow falls straight down), weaving as it closes in.
+        let n = arms_line(inst.inner_radius + 1.5708);
+        let weave = sin(age * (4.0 + 2.0 * h) + inst.seed * 40.0) * 0.32;
+        return along + n * weave + local * 0.46;
+    }
+    // Muzzle: opens forward from the barrel, its smoke rolls on and swells.
+    let ax = normalize(arms_line(inst.inner_radius) + vec2<f32>(1e-4, 0.0));
+    let grow = select(0.26, 0.42, e == 4) * (0.75 + 1.1 * sqrt(u));
+    let q = local * grow + vec2<f32>(grow * 0.75, 0.0);
+    return along + ax * q.x + vec2<f32>(-ax.y, ax.x) * q.y - vec2<f32>(0.0, 0.3 * u);
+}
+
+fn box2(p: vec2<f32>, half: vec2<f32>) -> f32 {
+    let q = abs(p) - half;
+    return max(q.x, q.y);
+}
+
+// The closing fire's signature: a column that shoots up from the innermost tile, white at the
+// root, torn into tongues by noise racing upward, then eaten from the foot.
+fn annex_pillar(p: vec2<f32>, t: f32, u: f32, seed: f32, heat: f32) -> BlastColor {
+    let y = clamp(0.94 - p.y, 0.0, 2.0) * 0.52;
+    let rise = 1.0 - exp(-11.0 * t);
+    let q = vec2<f32>(p.x * 1.7, y * 2.1);
+    let warp = warp2(q * 1.7 + vec2<f32>(seed * 31.0, t * 5.5), vec2<f32>(5.2, 1.3));
+    let n = fbm3(q * vec2<f32>(3.1, 2.2) + warp * 1.6 + vec2<f32>(seed * 11.0, t * 8.0));
+    // Wide foot, waist, then a crown that opens as it climbs.
+    let width = (0.3 + 0.12 * exp(-y * 9.0) + 0.2 * smoothstep(0.45, 0.95, y)) * (1.0 - 0.35 * u);
+    let side = abs(p.x + warp.x * 0.42 * y) / max(width, 0.01);
+    let top = 1.0 - smoothstep(rise * 0.72, rise, y + (n - 0.5) * 0.42);
+    let density = (1.0 - smoothstep(0.1, 1.0, side)) * top * (0.45 + 0.95 * n);
+    let thr = 0.13 + 0.62 * u * u + 0.32 * smoothstep(0.35, 1.0, u) * (1.0 - y);
+    let body = smoothstep(thr, thr + 0.18, density);
+    let temp = clamp((density - thr) * 1.6 + 0.42 * (1.0 - u) - 0.3 * y + 0.1 * (heat - 1.0), 0.0, 1.0);
+    let soot = smoothstep(0.55, 0.95, u) * (1.0 - temp);
+    let a = body * (1.0 - smoothstep(0.82, 1.0, u)) * (1.0 - smoothstep(0.86, 1.0, abs(p.x)));
+    return BlastColor(mix(fire_ramp(temp), vec3<f32>(0.06, 0.045, 0.035), soot), a, 0.8 * (1.0 - soot));
+}
+
+fn arms_shot(p: vec2<f32>, age: f32, u: f32, e: i32, seed: f32) -> BlastColor {
+    if e == 7 {
+        let grow = smoothstep(0.0, 0.18, u);
+        let power = grow * (1.0 - smoothstep(0.55, 1.0, u));
+        let jit = 0.8 + 0.2 * vnoise1(age * 60.0 + seed * 40.0);
+        let y = abs(p.y) * 1.0;
+        let core = 1.0 - smoothstep(0.03, 0.09, y);
+        let halo = exp(-y * y * 60.0);
+        let fringe = exp(-(y - 0.2) * (y - 0.2) * 190.0) * 0.35;
+        let mouth = exp(-((p.x + 0.94) * (p.x + 0.94) * 90.0 + p.y * p.y * 26.0));
+        let body = smoothstep(-1.0, -0.96, p.x) * step(p.x, grow * 2.0 - 1.0);
+        let rgb = mix(mix(vec3<f32>(0.75, 0.12, 0.9), vec3<f32>(0.06, 0.62, 1.0), clamp(halo * 1.6, 0.0, 1.0)),
+            vec3<f32>(1.0), max(core, mouth * 0.7));
+        return BlastColor(rgb, clamp((core + halo * 0.6 + fringe) * body + mouth, 0.0, 1.0) * power * jit, 0.95);
+    }
+    let fade = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.94, 1.0, u));
+    if e == 1 {
+        // Fire arrow: dark shaft, fletching, a small flame trailing off the head.
+        let shaft = (1.0 - smoothstep(0.1, 0.24, abs(p.y))) * step(-0.85, p.x) * step(p.x, 0.62);
+        let fletch = (1.0 - smoothstep(0.35, 0.6, abs(p.y))) * step(-0.9, p.x) * step(p.x, -0.62);
+        let f = vec2<f32>((p.x - 0.52) * 1.9, p.y * 1.15);
+        let lick = exp(-dot(f, f) * 3.2) * (0.8 + 0.3 * vnoise1(age * 34.0 + seed * 20.0));
+        let trail = exp(-p.y * p.y * 9.0) * smoothstep(-0.5, 0.5, p.x) * step(p.x, 0.6) * 0.45;
+        let wood = BlastColor(mix(vec3<f32>(0.07, 0.035, 0.015), vec3<f32>(0.8, 0.76, 0.68), fletch), max(shaft, fletch) * fade, 0.0);
+        return over_light(wood, fire_ramp(0.45 + 0.55 * lick), clamp(lick + trail, 0.0, 1.0) * fade);
+    }
+    if e == 2 {
+        // Fire pot: a clay ball burning on the way down.
+        let c = vec2<f32>((p.x - 0.52) * 2.1, p.y);
+        let r = length(c);
+        let ball = 1.0 - smoothstep(0.52, 0.62, r);
+        let lit = clamp(0.45 - c.y * 0.9, 0.0, 1.0);
+        let n = fbm3(vec2<f32>(p.x * 2.4 + age * 9.0, p.y * 2.6 + seed * 17.0));
+        let width = 0.75 * smoothstep(-1.05, 0.5, p.x);
+        let tail = (1.0 - smoothstep(width * 0.3, width, abs(p.y))) * step(p.x, 0.75) * smoothstep(0.2, 0.62, n + 0.32 * (p.x + 0.3));
+        let clay = BlastColor(mix(vec3<f32>(0.05, 0.022, 0.012), vec3<f32>(0.34, 0.15, 0.07), lit), ball * fade, 0.0);
+        return over_light(clay, fire_ramp(0.3 + 0.55 * n + 0.2 * p.x), clamp(tail * (1.0 - ball * 0.75), 0.0, 1.0) * fade);
+    }
+    if e == 6 {
+        // Missile: white body, hot nozzle, thin wake.
+        let body = (1.0 - smoothstep(0.24, 0.4, abs(p.y))) * step(0.1, p.x) * (1.0 - smoothstep(0.7, 0.98, p.x + abs(p.y) * 0.6));
+        let wake = (1.0 - smoothstep(0.1, 0.42, abs(p.y))) * smoothstep(-1.0, 0.1, p.x) * step(p.x, 0.12);
+        let hot = exp(-((p.x - 0.02) * (p.x - 0.02) * 16.0 + p.y * p.y * 9.0));
+        let base = BlastColor(mix(vec3<f32>(0.62), vec3<f32>(0.92), body), max(body, wake * 0.5) * fade, 0.0);
+        return over_light(base, vec3<f32>(1.0, 0.72, 0.34), hot * fade);
+    }
+    // Bullet, cannon shell, tank round: a hot tracer; the cannon's carries a dark ball.
+    let width = 0.2 + 0.55 * smoothstep(-1.0, 0.7, p.x);
+    let streak = (1.0 - smoothstep(width * 0.25, width, abs(p.y))) * smoothstep(-1.0, 0.6, p.x) * (1.0 - smoothstep(0.75, 1.0, p.x));
+    let c = vec2<f32>((p.x - 0.6) * 3.2, p.y);
+    let ball = select(0.0, 1.0 - smoothstep(0.55, 0.72, length(c)), e == 4);
+    let tint = select(vec3<f32>(1.0, 0.82, 0.5), vec3<f32>(1.0, 0.42, 0.1), e == 5);
+    let light = streak * select(0.95, 0.6, e == 4) * (1.0 - ball);
+    return over_light(BlastColor(vec3<f32>(0.03, 0.028, 0.027), ball * fade, 0.0), mix(tint, vec3<f32>(1.0), smoothstep(0.2, 0.8, p.x) * streak * 0.6), light * fade);
+}
+
+fn arms_hit(p: vec2<f32>, t: f32, life: f32, e: i32, seed: f32) -> BlastColor {
+    let u = clamp(t / max(life, 0.001), 0.0, 1.0);
+    let r = length(p);
+    if e == 7 {
+        // Laser strike: a white star on glass that cools through cyan.
+        let ang = atan2(p.y, p.x);
+        let spike = pow(abs(cos(ang * 2.0 + seed * 6.0)), 18.0) * exp(-r * 3.2) * (1.0 - smoothstep(0.0, 0.55, u));
+        let core = exp(-r * r * mix(26.0, 60.0, u));
+        let ring = (1.0 - smoothstep(0.0, 0.08, abs(r - 0.75 * sqrt(u)))) * (1.0 - u) * 0.7;
+        return BlastColor(mix(vec3<f32>(0.08, 0.7, 1.0), vec3<f32>(1.0), core * (1.0 - u)),
+            clamp(core + spike + ring, 0.0, 1.0) * (1.0 - smoothstep(0.6, 1.0, u)), 0.95);
+    }
+    if e == 1 {
+        var lick = fire_puff(p + vec2<f32>(0.0, 0.15 + 0.4 * u), t, u, seed, 1.0);
+        return lick;
+    }
+    if e == 3 {
+        var puff = attack_smoke(p, t, life, seed, 0.0);
+        puff.rgb = vec3<f32>(0.62, 0.6, 0.56) + puff.rgb;
+        return over_light(BlastColor(puff.rgb, puff.a * 0.7, 0.0), vec3<f32>(1.0, 0.9, 0.66), exp(-r * r * 22.0) * (1.0 - smoothstep(0.0, 0.12, t)));
+    }
+    // Pots, shells, tank rounds and missiles: flash and dust ring with a fireball in the middle.
+    var base = def_hit(p, t, life, e, 1.0, seed);
+    let fu = clamp(t / (life * 0.7), 0.0, 1.0);
+    var ball = fire_puff((p + vec2<f32>(0.0, 0.25 * fu)) * select(1.75, 1.3, e == 2), t, fu, seed, 1.5);
+    ball.a *= step(fu, 0.99) * select(0.9, 1.0, e == 2);
+    return over_light(base, ball.rgb, ball.a);
+}
+
+// Tank from above, barrel along +x: treads that roll, hull, turret, one shot at `ARMS_TANK_FIRE`.
+const ARMS_TANK_FIRE: f32 = 0.5;
+
+fn arms_tank(p_in: vec2<f32>, t: f32, u: f32, speed: f32, seed: f32) -> BlastColor {
+    let since = t - ARMS_TANK_FIRE;
+    let kick = step(0.0, since) * exp(-14.0 * max(since, 0.0));
+    let p = p_in / 0.8 + vec2<f32>(kick * 0.05, 0.0);
+    let track = box2(vec2<f32>(p.x + 0.08, abs(p.y) - 0.42), vec2<f32>(0.7, 0.13));
+    let hull = box2(p + vec2<f32>(0.08, 0.0), vec2<f32>(0.62 - 0.1 * smoothstep(0.1, 0.34, abs(p.y)), 0.34));
+    let q = p + vec2<f32>(kick * 0.14, 0.0);
+    let turret = length(q + vec2<f32>(0.12, 0.0)) - 0.25;
+    let barrel = box2(q - vec2<f32>(0.42, 0.0), vec2<f32>(0.42, 0.055));
+    let shape = min(min(track, hull), min(turret, barrel));
+    let cover = 1.0 - smoothstep(0.03, 0.1, shape);
+    let light = clamp(0.62 - p.y * 0.55, 0.0, 1.0);
+    var rgb = vec3<f32>(0.02, 0.022, 0.016);
+    let tread = step(0.45, fract((p.x - t * speed * 2.2) * 5.0));
+    rgb = mix(rgb, mix(vec3<f32>(0.035), vec3<f32>(0.11, 0.105, 0.09), tread), 1.0 - smoothstep(-0.03, 0.0, track));
+    rgb = mix(rgb, mix(vec3<f32>(0.07, 0.085, 0.035), vec3<f32>(0.2, 0.23, 0.1), light), 1.0 - smoothstep(-0.03, 0.0, hull));
+    let top = min(turret, barrel);
+    rgb = mix(rgb, vec3<f32>(0.018, 0.02, 0.014), 1.0 - smoothstep(0.0, 0.05, top));
+    rgb = mix(rgb, mix(vec3<f32>(0.11, 0.13, 0.055), vec3<f32>(0.32, 0.36, 0.17), light), 1.0 - smoothstep(-0.03, 0.0, top));
+    let fade = smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.82, 1.0, u));
+    let m = p_in - vec2<f32>(0.82, 0.0);
+    let flash = exp(-(m.x * m.x * 26.0 + m.y * m.y * 60.0)) * step(0.0, since) * (1.0 - smoothstep(0.02, 0.13, since));
+    return over_light(BlastColor(rgb, cover * fade, 0.0), vec3<f32>(1.0, 0.86, 0.5), flash);
+}
+
+// Quadcopter: spinning discs, dark frame, blinking red eye, soft shadow on the ground below.
+fn arms_drone(p: vec2<f32>, t: f32, u: f32, angle: f32, seed: f32) -> BlastColor {
+    let hover = 0.04 * sin(t * 7.0 + seed * 30.0);
+    let q = rotate2((p + vec2<f32>(0.0, 0.3 + hover)) / 0.62, -angle);
+    let arm_uv = abs(q);
+    let rotor_d = length(arm_uv - vec2<f32>(0.5));
+    let disc = 1.0 - smoothstep(0.3, 0.38, rotor_d);
+    let rim = 1.0 - smoothstep(0.0, 0.07, abs(rotor_d - 0.33));
+    let blade_a = atan2(arm_uv.y - 0.5, arm_uv.x - 0.5) + t * 47.0;
+    let blade = pow(abs(cos(blade_a)), 10.0) * disc;
+    let arm = (1.0 - smoothstep(0.05, 0.1, abs(arm_uv.x - arm_uv.y))) * step(max(arm_uv.x, arm_uv.y), 0.52);
+    let body = 1.0 - smoothstep(-0.02, 0.05, box2(q, vec2<f32>(0.24, 0.15)));
+    let frame = max(body, arm);
+    let sh = vec2<f32>(p.x - 0.06, (p.y - 0.62) * 1.7);
+    let shadow = (1.0 - smoothstep(0.1, 0.42, length(sh))) * 0.4;
+    var c = BlastColor(vec3<f32>(0.0), shadow, 0.0);
+    let spin = clamp(disc * 0.2 + rim * 0.4 + blade * 0.5, 0.0, 1.0);
+    c = BlastColor(mix(c.rgb, vec3<f32>(0.75, 0.82, 0.88), clamp(spin / max(max(spin, shadow), 0.001), 0.0, 1.0)), max(spin, shadow), 0.0);
+    c = BlastColor(mix(c.rgb, mix(vec3<f32>(0.02, 0.024, 0.03), vec3<f32>(0.12, 0.14, 0.17), body), frame), max(c.a, frame), 0.0);
+    let eye = exp(-dot(q - vec2<f32>(0.2, 0.0), q - vec2<f32>(0.2, 0.0)) * 60.0) * step(0.35, fract(t * 3.2 + seed));
+    let lit = over_light(c, vec3<f32>(1.0, 0.1, 0.05), clamp(eye * 1.4, 0.0, 1.0));
+    return BlastColor(lit.rgb, lit.a * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.85, 1.0, u)), lit.add);
+}
+
+// Musket or cannon mouth: a flash with side vents, then white powder smoke.
+fn arms_muzzle(p: vec2<f32>, t: f32, life: f32, seed: f32) -> BlastColor {
+    var smoke = attack_smoke(p, t, life, seed, 0.0);
+    smoke.rgb = vec3<f32>(0.4, 0.385, 0.36) + smoke.rgb * 1.9;
+    let x = p.x * 0.5 + 0.5;
+    let cone = (1.0 - smoothstep(0.1 + 0.3 * x, 0.16 + 0.5 * x, abs(p.y))) * (1.0 - smoothstep(0.35, 0.95, x));
+    let mouth = exp(-((p.x + 0.75) * (p.x + 0.75) * 12.0 + p.y * p.y * 10.0));
+    let flash = clamp(cone + mouth, 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.12, t));
+    return over_light(BlastColor(smoke.rgb, smoke.a * 0.9, 0.0), mix(vec3<f32>(1.0, 0.6, 0.16), vec3<f32>(1.0, 0.97, 0.85), mouth), flash);
+}
+
+fn shade_arms(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let life = in.params.x;
+    let seed = in.params.w;
+    let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind < 52.5 { return annex_pillar(p, age, u, seed, in.radii_age.z); }
+    let e = def_era(in.radii_age.z);
+    if kind < 53.5 { return arms_shot(p, age, u, e, seed); }
+    if kind < 54.5 { return arms_hit(p, age, life, e, seed); }
+    if e == 5 { return arms_tank(p, age, u, 0.6, seed); }
+    if e == 6 { return arms_drone(p, age, u, in.radii_age.y, seed); }
+    return arms_muzzle(p, age, life, seed);
 }
 
 fn shade_out(in: VertexOutput) -> BlastColor {

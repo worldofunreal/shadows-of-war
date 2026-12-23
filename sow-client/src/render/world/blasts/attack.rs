@@ -1,16 +1,20 @@
 //! Attack tap VFX that follows the conquered front, in one of several themes.
-//! Shared engine: docs/attack-vfx.md. Each theme's score: docs/attack-themes.md.
+//! Shared engine: docs/attack-vfx.md. Themes and Era weapons: docs/attack-themes.md.
+mod annex;
+mod arms;
+
 use super::{BlastInstanceGpu, BlastPackParams, BlastScene, Instant};
 use crate::ui::settings::GraphicsQuality;
 use sow_core::era::Era;
 use sow_core::protocol::DirtyTile;
 use sow_render::{
-    BLAST_KIND_ATTACK_EMBER, BLAST_KIND_ATTACK_FIRE, BLAST_KIND_ATTACK_FLAME,
-    BLAST_KIND_ATTACK_GLOW, BLAST_KIND_ATTACK_SMOKE, BLAST_KIND_ATTACK_SNUFF,
-    BLAST_KIND_ATTACK_STRIKE, BLAST_KIND_FORAGE_DUST, BLAST_KIND_FORAGE_HUSH,
-    BLAST_KIND_FORAGE_LEAF, BLAST_KIND_FORAGE_RUSTLE, BLAST_KIND_FORAGE_TWIG,
+    BLAST_KIND_ARMS_SHOT, BLAST_KIND_ARMS_UNIT, BLAST_KIND_ATTACK_EMBER, BLAST_KIND_ATTACK_FIRE,
+    BLAST_KIND_ATTACK_FLAME, BLAST_KIND_ATTACK_GLOW, BLAST_KIND_ATTACK_SMOKE,
+    BLAST_KIND_ATTACK_SNUFF, BLAST_KIND_ATTACK_STRIKE, BLAST_KIND_FORAGE_DUST,
+    BLAST_KIND_FORAGE_HUSH, BLAST_KIND_FORAGE_LEAF, BLAST_KIND_FORAGE_RUSTLE,
+    BLAST_KIND_FORAGE_TWIG,
 };
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 const STRIKE_LIFE: f32 = 0.62;
 const REDUCED_STRIKE_LIFE: f32 = 0.42;
@@ -74,26 +78,17 @@ fn hash(mut h: u32) -> f32 {
 pub enum AttackTheme {
     /// Wilderness: troops search through brush, leaves and dirt tracks.
     Forage,
-    /// Ancient: a struck match, then a flamethrower front.
+    /// A rival, in every era: a struck match, then a flamethrower front. The era adds its
+    /// weapon on top (`arms.rs`) and never takes a layer away.
     Fire,
 }
 
 impl AttackTheme {
-    /// Wilderness is foraged in every era; a rival is attacked in the attacker's era look.
-    /// Eras whose look is not built yet use fire (docs/attack-themes.md).
-    pub fn pick(target_owner: u16, era: Era) -> Self {
+    pub fn pick(target_owner: u16) -> Self {
         if target_owner == 0 {
-            return Self::Forage;
-        }
-        match era {
-            Era::Ancient
-            | Era::Classical
-            | Era::Medieval
-            | Era::Renaissance
-            | Era::Industrial
-            | Era::Atomic
-            | Era::Modern
-            | Era::Future => Self::Fire,
+            Self::Forage
+        } else {
+            Self::Fire
         }
     }
 
@@ -203,6 +198,9 @@ struct Strike {
 struct Fire {
     target: u16,
     theme: AttackTheme,
+    /// Whose weapon rides on the fire; none in the wilderness.
+    era: Option<Era>,
+    next_volley: Instant,
     tap: [f32; 2],
     /// Latest tap: the core restarts its directional wave on each one.
     start: Instant,
@@ -321,6 +319,15 @@ pub(super) struct AttackFx {
     shake: Option<(Instant, f32)>,
     /// Defense walls in the way: particles born near one move at half speed.
     walls: Vec<[f32; 2]>,
+    /// Era weapons, apart from the fire so neither evicts the other.
+    arms: VecDeque<Particle>,
+    annexes: Vec<annex::Annex>,
+    /// Particles of the closing rings, scheduled whole when the ring closes.
+    ring: VecDeque<Particle>,
+    /// Tiles annexed this tick, already burning on their own.
+    annexed: HashSet<u32>,
+    /// Composition radius in tiles at the last drawn zoom.
+    radius: f32,
 }
 
 impl AttackFx {
@@ -445,18 +452,25 @@ impl AttackFx {
             || !self.strikes.is_empty()
             || !self.particles.is_empty()
             || !self.ceases.is_empty()
+            || !self.arms.is_empty()
+            || !self.annexes.is_empty()
     }
 
     pub(super) fn shake(&self, now: Instant) -> [f32; 2] {
-        let Some((at, amp)) = self.shake else {
-            return [0.0; 2];
-        };
-        let t = secs(now, at);
-        if t >= 0.09 {
-            return [0.0; 2];
+        let mut sum = [0.0; 2];
+        for annex in &self.annexes {
+            let [x, y] = annex.shake(now);
+            sum = [sum[0] + x, sum[1] + y];
         }
-        let amp = amp * (1.0 - t / 0.09).powi(2);
-        [amp * 0.6 * (t * 120.0).sin(), amp * (t * 97.0).cos()]
+        if let Some((at, amp)) = self.shake {
+            let t = secs(now, at);
+            if t < 0.09 {
+                let amp = amp * (1.0 - t / 0.09).powi(2);
+                sum[0] += amp * 0.6 * (t * 120.0).sin();
+                sum[1] += amp * (t * 97.0).cos();
+            }
+        }
+        sum
     }
 }
 
@@ -468,8 +482,10 @@ impl BlastScene {
         tap: [f32; 2],
         from: Option<[f32; 2]>,
         theme: AttackTheme,
+        era: Era,
         now: Instant,
     ) {
+        let era = (theme == AttackTheme::Fire).then_some(era);
         let seed = self.alloc_seed();
         let fx = &mut self.attack;
         fx.fires.retain(|f| f.alive(now));
@@ -488,6 +504,7 @@ impl BlastScene {
             fire.start = now;
             fire.tap = tap;
             fire.theme = theme;
+            fire.era = era;
             fire.pending = Some(now);
             if fire.origin.is_none()
                 && let Some(dir) = guess
@@ -510,6 +527,8 @@ impl BlastScene {
             fx.fires.push(Fire {
                 target,
                 theme,
+                era,
+                next_volley: now,
                 tap,
                 start: now,
                 seed,
@@ -593,6 +612,7 @@ impl BlastScene {
         fire.head_at = now;
         fire.emitted = now;
         fire.ignited.get_or_insert(now);
+        fire.next_volley = now;
         let (seed, angle, heat) = (fire.seed, fire.angle(), fire.heat(now));
         let look = fire.theme.look();
         // A fast cone out of the border: the flamethrower's first breath, a spray of leaves.
@@ -615,6 +635,7 @@ impl BlastScene {
         now: Instant,
     ) {
         let fx = &mut self.attack;
+        let annexed = std::mem::take(&mut fx.annexed);
         if my_id == 0 || map_w == 0 || !fx.fires.iter().any(|f| f.feeding(now)) {
             return;
         }
@@ -640,7 +661,7 @@ impl BlastScene {
         let mask = sow_core::map::GameMap::PLAYER_ID_MASK;
         let salt = fx.rng.rotate_left(7);
         for tile in dirty {
-            if tile.new_owner & mask != my_id {
+            if tile.new_owner & mask != my_id || annexed.contains(&tile.index) {
                 continue;
             }
             let p = [
@@ -786,11 +807,14 @@ impl BlastScene {
                 ),
             });
         }
+        // Annexed tiles burn by their own mark, so they only need the seed and the heat.
+        let ring = self.attack.annexes.iter().rfind(|a| a.alive(now));
+        let idle = ring.map_or([0.0; 4], |a| [-1.0, 0.0, a.seed + 1.0, 1.3]);
         let Some((start, end, seed, heat)) = window else {
-            return [0.0; 4];
+            return idle;
         };
         if secs(now, end) >= BURN_SECS {
-            return [0.0; 4];
+            return idle;
         }
         let end_ago = secs(now, end) - secs(end, now);
         [
@@ -818,17 +842,23 @@ impl AttackFx {
         };
         self.strikes.retain(|s| secs(now, s.start) < strike_life);
         self.ceases.retain(|c| secs(now, c.start) < SNUFF_LIFE);
-        if p.reduced_motion {
-            self.particles.clear();
-        } else {
-            self.emit_streams(now);
-            self.particles
-                .retain(|q| secs(now, q.born) < q.delay + q.life);
-        }
-
+        self.annexes.retain(|a| a.alive(now));
         let zoom = p.camera_zoom.max(0.0001);
         // Composition radius R in world units; particles size themselves in R in the shader.
         let r = (4.0 * zoom).clamp(26.0, 64.0) / zoom;
+        self.radius = r;
+        if p.reduced_motion {
+            self.particles.clear();
+            self.arms.clear();
+            self.ring.clear();
+        } else {
+            self.emit_streams(now);
+            self.fire_volleys(now);
+            for pool in [&mut self.particles, &mut self.arms, &mut self.ring] {
+                pool.retain(|q| secs(now, q.born) < q.delay + q.life);
+            }
+        }
+
         let visible = |world: [f32; 2], extent: f32| {
             let [x, y] = p.world_to_screen(world);
             let m = extent * zoom;
@@ -877,19 +907,60 @@ impl AttackFx {
                 }
             }
         }
+        if !p.reduced_motion {
+            for a in &self.annexes {
+                let Some((center, alpha, reach)) = a.glow(now) else {
+                    continue;
+                };
+                let radius = r.max(reach * 1.3) * 1.5;
+                if visible(center, radius) {
+                    let age = secs(now, a.start);
+                    let mut glow = inst(
+                        BLAST_KIND_ATTACK_GLOW,
+                        center,
+                        age,
+                        0.0,
+                        alpha,
+                        0.0,
+                        1.3,
+                        a.seed,
+                    );
+                    glow.bound_radius = radius;
+                    push(false, glow);
+                }
+            }
+        }
         // Plumes first so the bright particles stay on top of them in the aerial batch.
         for smoke in [true, false] {
-            for q in &self.particles {
+            for q in self.ring.iter().chain(&self.particles) {
                 if plume(q.kind) != smoke {
                     continue;
                 }
                 let age = secs(now, q.born) - q.delay;
                 if age > 0.0 && visible(q.world, r * 4.0) {
+                    let mut puff = inst(
+                        q.kind, q.world, age, q.life, q.speed, q.angle, q.heat, q.seed,
+                    );
+                    if q.kind == BLAST_KIND_ATTACK_STRIKE {
+                        puff.bound_radius = r * 0.9;
+                    }
+                    push(true, puff);
+                }
+            }
+        }
+        // Weapons over the fire: the unit or muzzle under its shots and impacts.
+        for unit in [true, false] {
+            for q in &self.arms {
+                if (q.kind == BLAST_KIND_ARMS_UNIT) != unit {
+                    continue;
+                }
+                let age = secs(now, q.born) - q.delay;
+                let shot = q.kind == BLAST_KIND_ARMS_SHOT;
+                let speed = if shot { q.speed / r } else { q.speed };
+                if age > 0.0 && visible(q.world, r * (1.5 + if shot { speed } else { 0.0 })) {
                     push(
                         true,
-                        inst(
-                            q.kind, q.world, age, q.life, q.speed, q.angle, q.heat, q.seed,
-                        ),
+                        inst(q.kind, q.world, age, q.life, speed, q.angle, q.heat, q.seed),
                     );
                 }
             }

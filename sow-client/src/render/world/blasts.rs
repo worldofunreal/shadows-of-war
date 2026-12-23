@@ -6,6 +6,7 @@ mod nuke;
 pub(crate) use attack::AttackTheme;
 
 use sow_core::bitset::DenseBitSet;
+use sow_core::building::RailwayLink;
 use sow_core::game::{BuildingKind, UnitType};
 use sow_core::protocol::{BuildingSnapshot, FleetSnapshot, PlayerSnapshot};
 use sow_render::{
@@ -13,7 +14,7 @@ use sow_render::{
     BLAST_KIND_NUKE_AIR, BLAST_KIND_SAM_AIRBURST, BlastInstanceGpu, BlastRenderer,
     MAX_BLAST_INSTANCES, crater_front_fraction,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use web_time::{Duration, Instant};
 
 const GROUND_SCORCH_LIFETIME_SECS: f32 = 5.5;
@@ -28,12 +29,20 @@ const SAM_AIRBURST_MIN_SCREEN_PX: f32 = 34.0;
 const BUILDING_POP_LIFETIME_SECS: f32 = 0.72;
 pub const BUILDING_COLLAPSE_SECS: f32 = 0.62;
 pub const SHIP_COLLAPSE_SECS: f32 = 0.68;
+/// Burst of a trade cart caught by a nuke, in tiles: smaller than a trade ship's.
+const CART_POP_RADIUS: f32 = 3.2;
 const ENTITY_DEATH_LIFETIME_SECS: f32 = 0.88;
 const CAMERA_SHAKE_DURATION_SECS: f32 = 0.30;
 /// The Hydrogen's detonation kick lasts longer (docs/nuke-vfx.md § Hidrógeno).
 const HYDROGEN_SHAKE_DURATION_SECS: f32 = 0.45;
-const MAX_DYING_BUILDINGS: usize = 256;
-const MAX_DYING_SHIPS: usize = 128;
+/// One sprite each, in batches that already draw them alive. Past the cap what is off screen
+/// goes first (`make_room`).
+const MAX_DYING_BUILDINGS: usize = 1024;
+const MAX_DYING_SHIPS: usize = 2048;
+/// Falls this close on screen and in time share one burst, so a packed harbour of thousands
+/// costs what fits on the screen (docs/city-wipe-vfx.md § Calidad y movimiento).
+const POP_CELL_PX: f32 = 18.0;
+const POP_CELL_SECS: f32 = 0.15;
 
 /// Where and when the local nuke ovation appears: above the cloud once it has settled, so no
 /// text covers the explosion (docs/nuke-vfx.md § Texto). Hydrogen bombs (inner ≥ 24) linger
@@ -468,6 +477,10 @@ pub struct BlastScene {
     dying_buildings: VecDeque<DyingBuilding>,
     dying_ships: VecDeque<DyingShip>,
     pending_nuked_fleets: Vec<u64>,
+    /// World bounds (min x, max x, min y, max y) and zoom of the last frame drawn.
+    view: Option<([f32; 4], f32)>,
+    /// When each patch of map last popped (`pop_allowed`).
+    pop_cells: HashMap<(i32, i32), Instant>,
     recent_detonations: Vec<RecentNukeDetonation>,
     /// Death plates of nuked players wait until this: the latest mushroom cap has stopped
     /// climbing, which is after its buildings finished falling (docs/city-wipe-vfx.md § Texto).
@@ -492,6 +505,7 @@ impl BlastScene {
         self.dying_buildings.clear();
         self.dying_ships.clear();
         self.pending_nuked_fleets.clear();
+        self.pop_cells.clear();
         self.recent_detonations.clear();
         self.shake = CameraShakeState::default();
     }
@@ -526,6 +540,51 @@ impl BlastScene {
     #[inline]
     pub fn has_recent_detonations(&self) -> bool {
         !self.recent_detonations.is_empty()
+    }
+
+    /// Room for one more fall at `world`: a full list drops what is off screen before what the
+    /// player is watching.
+    fn make_room<T>(
+        list: &mut VecDeque<T>,
+        cap: usize,
+        view: Option<([f32; 4], f32)>,
+        world: [f32; 2],
+    ) -> bool {
+        if list.len() < cap {
+            return true;
+        }
+        let seen = view.is_none_or(|([min_x, max_x, min_y, max_y], _)| {
+            (min_x..=max_x).contains(&world[0]) && (min_y..=max_y).contains(&world[1])
+        });
+        if seen {
+            list.pop_front();
+        }
+        seen
+    }
+
+    /// Whether a fall at `world` gets its own burst at `at`, or shares its neighbour's.
+    fn pop_allowed(&mut self, world: [f32; 2], at: Instant) -> bool {
+        // Half the pool stays free for the detonations themselves.
+        if self.air_blasts.len() >= MAX_BLAST_INSTANCES / 2 {
+            return false;
+        }
+        let zoom = self.view.map_or(1.0, |(_, zoom)| zoom);
+        let cell = (POP_CELL_PX / zoom.max(0.01)).max(4.0);
+        let key = (
+            (world[0] / cell).floor() as i32,
+            (world[1] / cell).floor() as i32,
+        );
+        let apart = |last: Instant| {
+            let gap = at
+                .saturating_duration_since(last)
+                .max(last.saturating_duration_since(at));
+            gap.as_secs_f32() >= POP_CELL_SECS
+        };
+        if self.pop_cells.get(&key).is_some_and(|&last| !apart(last)) {
+            return false;
+        }
+        self.pop_cells.insert(key, at);
+        true
     }
 
     fn alloc_seed(&mut self) -> f32 {
@@ -829,6 +888,7 @@ impl BlastScene {
             return;
         }
         let mut fleet_ids = std::mem::take(&mut self.pending_nuked_fleets);
+        let mut owner_rgb: HashMap<u16, [f32; 3]> = HashMap::new();
         for fleet_id in fleet_ids.drain(..) {
             // Fleet snapshots keep the engine's ID order.
             let Ok(index) = prev_fleets.binary_search_by_key(&fleet_id, |fleet| fleet.id) else {
@@ -848,22 +908,29 @@ impl BlastScene {
             ) else {
                 continue;
             };
-            let rgb = players
-                .iter()
-                .find(|p| p.id == fleet.owner_id)
-                .map(|p| {
-                    sow_core::player::player_territory_rgb(
-                        p.player_type,
-                        p.team,
-                        p.color,
-                        p.is_campaign_faction,
-                    )
-                })
-                .unwrap_or([0.5, 0.5, 0.5]);
-            let seed = self.alloc_seed();
-            if self.dying_ships.len() >= MAX_DYING_SHIPS {
-                self.dying_ships.pop_front();
+            if !Self::make_room(
+                &mut self.dying_ships,
+                MAX_DYING_SHIPS,
+                self.view,
+                [world_x, world_y],
+            ) {
+                continue;
             }
+            let rgb = *owner_rgb.entry(fleet.owner_id).or_insert_with(|| {
+                players
+                    .iter()
+                    .find(|p| p.id == fleet.owner_id)
+                    .map(|p| {
+                        sow_core::player::player_territory_rgb(
+                            p.player_type,
+                            p.team,
+                            p.color,
+                            p.is_campaign_faction,
+                        )
+                    })
+                    .unwrap_or([0.5, 0.5, 0.5])
+            });
+            let seed = self.alloc_seed();
             self.dying_ships.push_back(DyingShip {
                 world_x,
                 world_y,
@@ -879,6 +946,67 @@ impl BlastScene {
             });
         }
         self.pending_nuked_fleets = fleet_ids;
+    }
+
+    /// Trade carts caught in this tick's detonations: their trip ended (the link is gone or
+    /// started over), so each one bursts on the road when the wave reaches it.
+    /// Must run before `register_dying_buildings` (which clears `recent_detonations`).
+    pub fn register_nuked_carts(
+        &mut self,
+        previous: &[RailwayLink],
+        current: &[RailwayLink],
+        tick: u64,
+        map_w: u32,
+    ) {
+        if map_w == 0 || self.recent_detonations.is_empty() || previous.is_empty() {
+            return;
+        }
+        let trips: HashMap<u64, u64> = current
+            .iter()
+            .map(|link| (link.from_building_id, link.opened_at))
+            .collect();
+        for link in previous {
+            if link.period_ticks == 0 || trips.get(&link.from_building_id) == Some(&link.opened_at)
+            {
+                continue;
+            }
+            let Some(tile) = sow_core::building::cart_tile_at_tick(link, tick, map_w) else {
+                continue;
+            };
+            let (tile_x, tile_y) = (tile % map_w, tile / map_w);
+            let (world_x, world_y) = (tile_x as f32 + 0.5, tile_y as f32 + 0.5);
+            let Some((trigger_at, ..)) = match_nuke_wave_hit(
+                &self.recent_detonations,
+                tile_x,
+                tile_y,
+                world_x,
+                world_y,
+                true,
+            ) else {
+                continue;
+            };
+            if !self.pop_allowed([world_x, world_y], trigger_at) {
+                continue;
+            }
+            let seed = self.alloc_seed();
+            Self::push_capped(
+                &mut self.air_blasts,
+                ActiveBlast {
+                    world_x,
+                    world_y,
+                    tile_idx: tile,
+                    owner_id: link.owner_id,
+                    inner_radius: CART_POP_RADIUS * 0.48,
+                    outer_radius: CART_POP_RADIUS,
+                    start_time: trigger_at,
+                    expand_dur: 0.0,
+                    lifetime_secs: BUILDING_POP_LIFETIME_SECS,
+                    kind: BlastKind::BuildingPop,
+                    seed,
+                    height: None,
+                },
+            );
+        }
     }
 
     /// Match vanished buildings against this tick's nuke detonations (or direct combat demolition)
@@ -918,10 +1046,15 @@ impl BlastScene {
                 })
             });
             if let Some((trigger_at, spawn_time, owner_id, blast_dir)) = resolved {
-                let seed = self.alloc_seed();
-                if self.dying_buildings.len() >= MAX_DYING_BUILDINGS {
-                    self.dying_buildings.pop_front();
+                if !Self::make_room(
+                    &mut self.dying_buildings,
+                    MAX_DYING_BUILDINGS,
+                    self.view,
+                    [world_x, world_y],
+                ) {
+                    continue;
                 }
+                let seed = self.alloc_seed();
                 self.dying_buildings.push_back(DyingBuilding {
                     building: b.clone(),
                     world_x,
@@ -1015,6 +1148,24 @@ impl BlastScene {
         self.nuke_text_hold.filter(|&hold| hold > now)
     }
 
+    /// A screen kick that is not tied to a world position (the viewer's own elimination).
+    /// Never stronger than a running shake; `camera_shake_offset` mutes it for reduced motion.
+    pub fn kick_camera(&mut self, amplitude_px: f32, now: Instant) {
+        let seed = self.alloc_seed();
+        let running = self.shake.start_time.is_some_and(|start| {
+            now.saturating_duration_since(start).as_secs_f32() < self.shake.duration_secs
+                && self.shake.amplitude_px >= amplitude_px
+        });
+        if !running {
+            self.shake = CameraShakeState {
+                start_time: Some(now),
+                amplitude_px,
+                duration_secs: CAMERA_SHAKE_DURATION_SECS * 1.6,
+                seed,
+            };
+        }
+    }
+
     /// Render-only camera shake offset in physical pixels (never mutates persistent camera state).
     pub fn camera_shake_offset(&mut self, now: Instant, reduced_motion: bool) -> [f32; 2] {
         if reduced_motion {
@@ -1062,6 +1213,21 @@ impl BlastScene {
         params: &BlastPackParams<'_>,
         mut push: impl FnMut(bool, BlastInstanceGpu),
     ) {
+        let zoom = params.camera_zoom.max(0.0001);
+        let view_min_x = -params.camera_x / zoom;
+        let view_max_x = (params.screen_w - params.camera_x) / zoom;
+        let y_bounds = [
+            -params.camera_y / zoom,
+            (params.screen_h - params.camera_y) / zoom,
+        ];
+        let [view_min_y, view_max_y] = params
+            .tabletop
+            .map_or(y_bounds, |table| table.unproject_y_bounds(y_bounds));
+        self.view = Some(([view_min_x, view_max_x, view_min_y, view_max_y], zoom));
+        self.pop_cells.retain(|_, last| {
+            params.now.saturating_duration_since(*last).as_secs_f32() < POP_CELL_SECS
+        });
+
         self.deploy.pack(params, &mut push);
         self.attack.pack(params, &mut push);
         self.defense.pack(params, &mut push);
@@ -1089,17 +1255,6 @@ impl BlastScene {
             self.nuke.pack_ruins(params, &mut push);
             return;
         }
-
-        let zoom = params.camera_zoom.max(0.0001);
-        let view_min_x = -params.camera_x / zoom;
-        let view_max_x = (params.screen_w - params.camera_x) / zoom;
-        let y_bounds = [
-            -params.camera_y / zoom,
-            (params.screen_h - params.camera_y) / zoom,
-        ];
-        let [view_min_y, view_max_y] = params
-            .tabletop
-            .map_or(y_bounds, |table| table.unproject_y_bounds(y_bounds));
 
         let view = (view_min_x, view_max_x, view_min_y, view_max_y);
         let viewport_area = params.screen_w * params.screen_h;
@@ -1324,7 +1479,7 @@ impl BlastScene {
                 now,
             );
             // Cities and silos fall in material and dust instead of the pop.
-            if tier >= 2.0 {
+            if tier >= 2.0 || !self.pop_allowed([world_x, world_y], now) {
                 continue;
             }
             let seed = self.alloc_seed();
@@ -1377,7 +1532,9 @@ impl BlastScene {
                         >= SHIP_COLLAPSE_SECS;
                 (pop_event, expired)
             };
-            if let Some((world_x, world_y, tile_idx, owner_id, unit_type, rgb)) = pop_event {
+            if let Some((world_x, world_y, tile_idx, owner_id, unit_type, rgb)) = pop_event
+                && self.pop_allowed([world_x, world_y], now)
+            {
                 let (tier, outer_radius) = ship_demolition_tier_and_radius(unit_type);
                 let seed = self.alloc_seed();
                 Self::push_capped(
@@ -1397,10 +1554,7 @@ impl BlastScene {
                         height: None,
                     },
                 );
-                // Emit water splash ring only when air_blasts has plenty of headroom for low-end GPUs.
-                if self.air_blasts.len() < MAX_BLAST_INSTANCES / 2 {
-                    self.spawn_entity_death(world_x, world_y, tile_idx, owner_id, rgb, 3.0, now);
-                }
+                self.spawn_entity_death(world_x, world_y, tile_idx, owner_id, rgb, 3.0, now);
             }
             if expired {
                 self.dying_ships.swap_remove_back(i);

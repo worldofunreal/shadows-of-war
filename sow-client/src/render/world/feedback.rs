@@ -3,13 +3,19 @@ use crate::app::{
     TRADE_POPUP_DURATION, TransportTargetMarker, UiState, WORLD_IMPACT_DURATION, WorldFeedback,
     WorldImpact,
 };
-use crate::death_nameplate::{GOLD_REWARD_DURATION, death_animation, gold_reward_elapsed};
+use crate::death_nameplate::{
+    DeathTier, DeathVerdict, GOLD_REWARD_DURATION, charge_afterglow, death_animation,
+    gold_reward_elapsed, pre_motion,
+};
 use crate::render::avatars::AvatarSlots;
 use crate::render::gpu::TextRenderer;
-use crate::render::motion::{cascade_callout_motion, trade_popup_motion};
+use crate::render::motion::{
+    cascade_callout_motion, death_row_motion, streak_fire_power, trade_popup_motion,
+};
 use crate::render::world::overlays::world_to_screen;
 use crate::render::{dev_feedback_emoji_outline, dev_feedback_text_style, dev_text_style};
 use crate::theme::dev_config::DevConfig;
+use crate::ui::settings::GraphicsQuality;
 use sow_core::protocol::{AttackSnapshot, SimSnapshot};
 use sow_render::FontAtlas;
 use sow_render::text::{AVATAR_GOLD_SLOT, NameplateStatusSprite, OrderPingStyle, TextGradient};
@@ -36,6 +42,16 @@ const ATTACK_BADGE_AVATAR_SCALE: f32 = 1.6;
 const TROOP_GAIN_POP_SPACING_SECS: f32 = 1.0;
 const OUTGOING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0; 4];
 const INCOMING_ATTACK_TEXT_COLOR: [f32; 4] = [1.0, 0.09, 0.09, 1.0];
+/// Size of the death dove relative to the name beside it. It is drawn past its layout slot, away
+/// from the avatar, so the row keeps its width.
+const DEATH_DOVE_SCALE: f32 = 1.5;
+/// Reading size of a dying plate's avatar (PRE), in logical pixels; the dove row's avatar is 40.
+const DEATH_PRE_HERO_AVATAR: f32 = 84.0;
+const DEATH_PRE_TRIBE_AVATAR: f32 = 52.0;
+/// Deaths the viewer took no part in stay smaller.
+const DEATH_PRE_WITNESS_SCALE: f32 = 0.72;
+/// How far the plate rises during the PRE: to where the dove row then opens.
+const DEATH_PRE_LIFT: f32 = 34.0;
 const MAX_FEEDBACK_ROWS: usize = 8;
 const MAX_LAYOUT_BOXES: usize = 64;
 const GOLD_COLOR: [f32; 4] = [1.0, 0.42, 0.02, 1.0];
@@ -89,6 +105,7 @@ pub(crate) fn render(
     linear_alpha: f32,
 ) {
     let mut layout = FeedbackLayout::new(input, sf.max(0.01), ui.app.settings_state.reduced_motion);
+    layout.fine_fire = ui.app.settings_state.graphics_quality != GraphicsQuality::Low;
     text.set_feedback_pass(true);
     if dev.vfx_world_buildings {
         ui.upgrade_feedback
@@ -140,6 +157,8 @@ struct FeedbackLayout {
     badge_count: usize,
     row_limit: usize,
     effects_left: usize,
+    /// Second noise octave and spark layer in streak fire.
+    fine_fire: bool,
 }
 
 impl FeedbackLayout {
@@ -160,6 +179,7 @@ impl FeedbackLayout {
             } else {
                 12
             },
+            fine_fire: true,
         }
     }
 
@@ -418,12 +438,7 @@ fn cascade_callout_style(
                     TextGradient::AutoFromColor,
                 ),
                 crate::app::AttackComboPosture::HeavyDefense => (
-                    [
-                        0.96,
-                        0.58 - 0.36 * intensity,
-                        0.14 + 0.22 * intensity,
-                        1.0,
-                    ],
+                    [0.96, 0.58 - 0.36 * intensity, 0.14 + 0.22 * intensity, 1.0],
                     TextGradient::AutoFromColor,
                 ),
             }
@@ -459,7 +474,8 @@ fn render_cascade_callout(
     let elapsed = now.duration_since(callout.start_time).as_secs_f32();
     let elapsed = callout.attack_combo.map_or(elapsed, |combo| {
         // The milestone plays the entry once. Further orders only keep the label on screen.
-        elapsed.min(crate::app::ATTACK_COMBO_WINDOW.as_secs_f32())
+        elapsed
+            .min(crate::app::ATTACK_COMBO_WINDOW.as_secs_f32())
             .max(now.saturating_duration_since(combo.last_at).as_secs_f32())
     });
     let Some(motion) = cascade_callout_motion(
@@ -485,7 +501,9 @@ fn render_cascade_callout(
     } else {
         1.0
     };
-    let font_scale = dev.font_size_scale.max(0.1) * fb_scale * streak_scale;
+    // Longer streaks say it bigger, and burn (`push_streak_fire` below).
+    let heat = callout.kind.streak_heat(callout.chain_step);
+    let font_scale = dev.font_size_scale.max(0.1) * fb_scale * streak_scale * (1.0 + 0.18 * heat);
     let font_size = if emphatic { 17.5 } else { 14.0 } * font_scale * sf * motion.text_scale;
     let spacing = dev.font_char_spacing.max(0.1);
     let key = spacing.to_bits();
@@ -585,6 +603,27 @@ fn render_cascade_callout(
             sf,
         );
     }
+    let burning =
+        heat > 0.0 && text.remaining_instance_capacity() > required + 2 && layout.take_effects(1);
+    if burning {
+        // The clock runs from the first pop: combos restart `elapsed` with every order.
+        text.push_streak_fire(
+            center,
+            [width, measure.height.max(icon_h)],
+            [color[0], color[1], color[2], motion.alpha],
+            heat,
+            streak_fire_power(elapsed, callout.kind.duration()),
+            now.saturating_duration_since(callout.start_time)
+                .as_secs_f32(),
+            (callout.world[0] * 0.37).fract() * 11.0,
+            layout.fine_fire,
+        );
+        // A second, wider shockwave from the middle of the ladder up.
+        let t = (elapsed - 0.09) / 0.42;
+        if heat > 0.5 && (0.0..1.0).contains(&t) && layout.take_effects(1) {
+            push_feedback_ring(text, center, color, callout.ring_radius * 1.5, t, sf);
+        }
+    }
     if show_cards {
         if is_order {
             text.push_rounded_rect(
@@ -655,7 +694,10 @@ fn render_cascade_callout(
             let pop = 1.0 + flash * 0.42;
             [pop, pop, pop, motion.alpha]
         };
-        let _ = text.push_prepared_text_gradient(
+        let kind = gradient.kind_value();
+        // While it burns, a hop runs through the letters once and the heat keeps them alive.
+        let sway = if burning { heat * sf } else { 0.0 };
+        let _ = text.push_prepared_text_transformed(
             prepared,
             [
                 left + icon_w + gap,
@@ -664,7 +706,16 @@ fn render_cascade_callout(
             font_size,
             text_color,
             dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, motion.alpha]),
-            gradient,
+            |index, glyph| {
+                glyph.kind = kind;
+                if sway > 0.0 {
+                    let order = index as f32;
+                    let hop = ((elapsed - 0.06 - order * 0.02) / 0.22).clamp(0.0, 1.0);
+                    glyph.screen_pos[1] -= sway
+                        * (6.0 * (hop * std::f32::consts::PI).sin()
+                            + 0.6 * (elapsed * 11.0 + order * 0.9).sin());
+                }
+            },
         );
     }
 }
@@ -777,25 +828,24 @@ fn render_transport_targets(
                 }
                 let key = projectile.id | (1u64 << 63);
                 ui.transport_target_seen.insert(key);
-                let marker = ui
-                    .transport_target_markers
-                    .entry(key)
-                    .or_insert(TransportTargetMarker {
-                        tile_idx: projectile.dst_tile,
-                        eta_seconds: None,
-                        eta_text: String::new(),
-                        is_warship: false,
-                        is_nuke: true,
-                        start_time: now,
-                        fade_out_at: None,
-                    });
+                let marker =
+                    ui.transport_target_markers
+                        .entry(key)
+                        .or_insert(TransportTargetMarker {
+                            tile_idx: projectile.dst_tile,
+                            eta_seconds: None,
+                            eta_text: String::new(),
+                            is_warship: false,
+                            is_nuke: true,
+                            start_time: now,
+                            fade_out_at: None,
+                        });
                 let steps_left = projectile
                     .path
                     .len()
                     .saturating_sub(1)
                     .saturating_sub(projectile.path_cursor);
-                let ticks_left =
-                    steps_left.div_ceil(usize::from(projectile.steps_per_tick.max(1)));
+                let ticks_left = steps_left.div_ceil(usize::from(projectile.steps_per_tick.max(1)));
                 let eta_seconds = Some((ticks_left as f32 * tick_secs).ceil().max(1.0) as u32);
                 if marker.eta_seconds != eta_seconds {
                     marker.eta_seconds = eta_seconds;
@@ -1041,6 +1091,99 @@ fn render_troop_return_popup(
     crate::render::world::nameplates::paint_prepared_avatar(text, avatar, motion.alpha);
 }
 
+/// The PRE: the dying map plate grows until the victim is readable, then collapses into the spot
+/// where the dove row opens. One portrait quad plus the name's glyphs.
+#[allow(clippy::too_many_arguments)]
+fn render_death_pre(
+    text: &mut TextRenderer,
+    animation: &DeathNameplateAnimation,
+    elapsed: f32,
+    anchor_x: f32,
+    stack_y: f32,
+    layout: &mut FeedbackLayout,
+    dev: &DevConfig,
+    avatars: &AvatarSlots,
+) {
+    let sf = layout.sf;
+    let mut unit = dev.feedback_text_scale.clamp(0.25, 3.0) * sf;
+    if !animation.involves_local_player {
+        unit *= DEATH_PRE_WITNESS_SCALE;
+    }
+    let (avatar_units, font_units) = match animation.tier {
+        DeathTier::Hero => (DEATH_PRE_HERO_AVATAR, 18.0),
+        DeathTier::Tribe => (DEATH_PRE_TRIBE_AVATAR, 15.0),
+    };
+    let diameter = avatar_units * unit;
+    let gap = 3.0 * unit;
+    let base_font = font_units * dev.font_size_scale.max(0.1) * unit;
+    let natural_width = animation.prepared_name.measure_at(base_font).width;
+    let font_size = base_font * (layout.screen[0] * 0.72 / natural_width.max(1.0)).clamp(0.0, 1.0);
+    let measure = animation.prepared_name.measure_at(font_size);
+    if text.remaining_instance_capacity() < animation.prepared_name.instance_count() + 1 {
+        return;
+    }
+    // Reserve the reading position for the whole PRE, so the plate never jumps between slots.
+    let below = gap + measure.height;
+    let Some(center) = layout.place(
+        [anchor_x, stack_y - DEATH_PRE_LIFT * sf + below * 0.5],
+        [diameter.max(measure.width), diameter + below],
+    ) else {
+        return;
+    };
+    let motion = pre_motion(
+        elapsed,
+        animation.tier,
+        animation.verdict,
+        animation.map_avatar_px / diameter.max(1.0),
+        animation.seed,
+    );
+    let x = center[0] + motion.shake_x * sf;
+    let avatar_y = center[1] - below * 0.5 + (1.0 - motion.rise) * DEATH_PRE_LIFT * sf;
+
+    // The name hangs from the avatar, so it closes in on it while the plate is small.
+    let name_scale = motion.name.scale;
+    let name_y = avatar_y - motion.name.lift * sf
+        + (diameter * 0.5 + gap) * motion.avatar.scale[1].min(1.2)
+        + measure.height * 0.5 * name_scale[1];
+    let name_alpha = motion.name.alpha;
+    if name_alpha > 0.02 && name_scale[0].min(name_scale[1]) > 0.02 {
+        let kind = TextGradient::AutoFromColor.kind_value();
+        let _ = text.push_prepared_text_transformed(
+            &animation.prepared_name,
+            [
+                x - measure.width * 0.5,
+                feedback_baseline(&animation.prepared_name, font_size, name_y),
+            ],
+            font_size,
+            [0.95, 0.92, 0.87, name_alpha],
+            dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, name_alpha]),
+            |_, glyph| {
+                glyph.kind = kind;
+                let pivot = [x, name_y];
+                for axis in 0..2 {
+                    glyph.screen_pos[axis] =
+                        pivot[axis] + (glyph.screen_pos[axis] - pivot[axis]) * name_scale[axis];
+                    glyph.size[axis] *= name_scale[axis];
+                }
+            },
+        );
+    }
+    let avatar = crate::render::world::nameplates::prepare_death_avatar(
+        text,
+        avatars,
+        &animation.avatar,
+        [x, avatar_y - motion.avatar.lift * sf],
+        diameter * 0.5,
+    )
+    .deformed(motion.avatar.scale);
+    crate::render::world::nameplates::paint_prepared_avatar_charged(
+        text,
+        avatar,
+        motion.avatar.alpha,
+        motion.charge,
+    );
+}
+
 fn render_death_nameplate(
     text: &mut TextRenderer,
     animation: &mut DeathNameplateAnimation,
@@ -1062,10 +1205,18 @@ fn render_death_nameplate(
         .saturating_duration_since(animation.start_time)
         .as_secs_f32();
     prepare_death_nameplate_text(text, animation, dev.font_char_spacing.max(0.1));
+    if elapsed < animation.pre_secs {
+        render_death_pre(
+            text, animation, elapsed, anchor[0], stack_y, layout, dev, avatars,
+        );
+        return;
+    }
+    let elapsed = elapsed - animation.pre_secs;
     if let Some((_, eased, alpha)) = death_animation(elapsed)
         && alpha > 0.02
     {
         let status_color = match animation.icon {
+            _ if animation.verdict == DeathVerdict::Kill => GOLD_COLOR,
             NameplateStatusSprite::Radiation => GOLD_COLOR,
             NameplateStatusSprite::Boat => [0.02, 0.78, 0.96, 1.0],
             _ => animation.color.map(|channel| channel.max(0.42)),
@@ -1103,29 +1254,64 @@ fn render_death_nameplate(
                 && text.remaining_instance_capacity() > required
                 && layout.take_effects(1)
             {
-                push_feedback_ring(text, anchor, status_color, 31.0, elapsed / 0.48, sf);
+                let radius = match animation.tier {
+                    DeathTier::Hero => 46.0,
+                    DeathTier::Tribe => 31.0,
+                };
+                // Sunk ships have no PRE: their ring stays on the water.
+                let climax = if animation.pre_secs > 0.0 {
+                    [anchor[0], stack_y - DEATH_PRE_LIFT * sf]
+                } else {
+                    anchor
+                };
+                push_feedback_ring(text, climax, status_color, radius, elapsed / 0.48, sf);
             }
             if show_cards {
                 draw_feedback_card(text, center, size, status_color, alpha, sf);
             }
             let left = center[0] - width * 0.5;
-            text.push_icon(
-                animation.icon,
-                [left + icon_size * 0.5, center[1]],
-                icon_size * 0.5,
-                [1.0, 1.0, 1.0, alpha],
-                dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]),
+            let motion = death_row_motion(
+                elapsed,
+                animation.curve_direction,
+                (animation.world[0] * 0.37).fract(),
+                layout.reduced_motion,
             );
+            let outline = dev_feedback_emoji_outline(dev, sf, [0.0, 0.0, 0.0, alpha]);
+            if animation.icon == NameplateStatusSprite::Death {
+                let half = 16.0 * fb_scale * sf * DEATH_DOVE_SCALE * 0.5;
+                text.push_icon_rotated(
+                    animation.icon,
+                    [left + icon_size - half, center[1]],
+                    half * motion.dove_scale,
+                    motion.dove_angle,
+                    [1.0, 1.0, 1.0, alpha],
+                    outline,
+                );
+            } else {
+                text.push_icon(
+                    animation.icon,
+                    [left + icon_size * 0.5, center[1]],
+                    icon_size * 0.5,
+                    [1.0, 1.0, 1.0, alpha],
+                    outline,
+                );
+            }
             let avatar_x = left + icon_size + gap + avatar_size * 0.5;
             let avatar = crate::render::world::nameplates::prepare_death_avatar(
                 text,
                 avatars,
                 &animation.avatar,
                 [avatar_x, center[1]],
-                avatar_size * 0.5,
+                avatar_size * 0.5 * motion.avatar_scale,
             );
-            crate::render::world::nameplates::paint_prepared_avatar(text, avatar, alpha);
-            let name_left = avatar_x + avatar_size * 0.5 + gap;
+            crate::render::world::nameplates::paint_prepared_avatar_charged(
+                text,
+                avatar,
+                alpha * motion.avatar_alpha,
+                charge_afterglow(elapsed, animation.tier, animation.verdict),
+            );
+            let name_alpha = alpha * motion.name_alpha;
+            let name_left = avatar_x + avatar_size * 0.5 + gap - motion.name_slide_px * sf;
             let _ = text.push_prepared_text_gradient(
                 &animation.prepared_name,
                 [
@@ -1133,8 +1319,8 @@ fn render_death_nameplate(
                     feedback_baseline(&animation.prepared_name, font_size, center[1]),
                 ],
                 font_size,
-                [0.95, 0.92, 0.87, alpha],
-                dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, alpha]),
+                [0.95, 0.92, 0.87, name_alpha],
+                dev_feedback_text_style(dev, sf, [0.0, 0.0, 0.0, name_alpha]),
                 TextGradient::AutoFromColor,
             );
         }
@@ -1394,7 +1580,10 @@ fn render_click_markers(
                     1.1 * sf,
                 );
             }
-            crate::app::ClickMarkerKind::TroopOrder { target_owner, strength } => {
+            crate::app::ClickMarkerKind::TroopOrder {
+                target_owner,
+                strength,
+            } => {
                 if let Some([ox, oy]) = marker.origin_world {
                     let origin = world_to_screen(ox, oy, input, sf);
                     let origin_px = [origin[0] * sf, origin[1] * sf];

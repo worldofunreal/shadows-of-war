@@ -26,7 +26,9 @@ La misma ficha sirve, más corta, para la demolición sin nuke (bajada de nivel 
 | --- | --- | --- |
 | Antes de la onda | `overlays.rs`, `DyingBuildingPhase::PreWave` | El sprite tiembla cada vez más y se calienta de tono. Silos y campos estratégicos muestran el icono de radiación |
 | Golpe (0–0.18 del colapso) | `overlays.rs`, `Collapsing` | Squash-stretch aplastado a lo largo de `blast_dir` y abultado a lo ancho (fase 1) |
-| Colapso (620 ms) | `overlays.rs` | Trozos UV del propio sprite y hundimiento |
+| Colapso (620 ms) | `overlays.rs`, `push_building_sprite_burn` (`scorch`) | Hundimiento mientras un borde de brasa consume el sprite desde el lado que da a la explosión, y trozos UV del propio sprite. Va en el mismo sprite, sin instancias |
+| Barcos | `register_dying_ships` → `pack_dying_ships` | Transportes, comerciales y warships tiemblan, vuelcan y se hunden cuando llega la onda |
+| Carretas de comercio | `register_nuked_carts` | La que queda dentro de la onda y pierde su viaje estalla sobre el camino cuando llega el frente |
 | Trozos y polvo | `advance_dying_buildings` y `spawn_building_demolition` → `NukeFx::collapse` (kinds 42 y 43, fase 2) | Material por Era en cono y nube baja |
 | Fuego y humo | `NukeFx::collapse` → kinds 18, 19 y 20 del ataque (fase 3) | Focos que se apagan en 2.5 s y columnas finas a favor del viento; solo en caídas por nuke |
 | Quemadura | `dying_buildings_for_render` → `burn`, `push_building_sprite_burn` (fase 4) | El sprite pasa a silueta blanca 0.15 s tras la detonación (`face_dilate` en `shade_building_sprite`) |
@@ -85,7 +87,7 @@ Ningún texto mientras la ciudad cae. **Construido:** la placa de eliminación p
 - `spawn_nuke_detonation` guarda la espera en `BlastScene::nuke_text_hold`, y la alarga con cada detonación nueva (en una salva MIRV gana la hora de su nube compartida).
 - Al final de `process_tick_events`, `UiState::hold_nuke_deaths` mueve a esa hora las placas de radiación creadas en el tick, sea cual sea el orden de los eventos. `render_death_nameplate` no dibuja una placa cuyo `start_time` aún no llega.
 - El sonido de eliminación no espera.
-- Las eliminaciones sin nuke y la ovación de captura no cambian: no hay derrumbe que tapar.
+- Las eliminaciones sin nuke y la ovación de captura no cambian: no hay derrumbe que tapar. Su PRE y la fila de la paloma están en `docs/death-vfx.md`.
 
 ## Sonido
 
@@ -105,6 +107,7 @@ Una Ciudad añade un retumbo grave y largo (+0.4 s). Solo suena por los edificio
 - **Baja:** sin polvo de techo, un foco de fuego por ciudad, sin humo de ruina, ruina sin brasas y `detail = 0`. `destruction_vfx_budget` sigue mandando sobre los sprites.
 - **Movimiento reducido:** sin temblor, quemadura, trozos, fuego ni humo; la ruina sí queda (no se mueve).
 - **Niebla y pantalla:** como hoy, no se emite lo que no se ve.
+- **Miles a la vez:** caben 2048 barcos y 1024 edificios cayendo, un sprite cada uno. Con la lista llena, lo que está fuera de pantalla se descarta antes que lo visible (`make_room`). Las caídas a menos de 18 px (mínimo 4 tiles) y 0.15 s comparten un solo estallido (`pop_allowed`), y los estallidos nunca pasan de la mitad del pool, para no quitarle sitio a la detonación.
 - **Muchas ciudades a la vez (Hidrógeno o MIRV):** solo arden los primeros 4 / 8 / 12 edificios que alcanza la onda en 1.5 s (`FIRE_BUILDINGS`), que son los más cercanos al epicentro. El resto cae solo con trozos y polvo.
 
 ## Construcción por fases

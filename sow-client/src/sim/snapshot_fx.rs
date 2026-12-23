@@ -23,13 +23,9 @@ impl SowApp {
         if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts)
             && let Some(engine) = self.sim.engine.as_ref()
         {
-            self.ui.blast_scene.feed_defense(
-                engine,
-                &snap.attacks,
-                &snap.dirty_tiles,
-                my_id,
-                now,
-            );
+            self.ui
+                .blast_scene
+                .feed_defense(engine, &snap.attacks, &snap.dirty_tiles, my_id, now);
         }
         // One defense sound per snapshot: raises queued last tick are heard here too.
         if let Some(sound) = self.ui.blast_scene.take_defense_sound() {
@@ -425,6 +421,15 @@ impl SowApp {
                 self.ui.blast_scene.register_dying_ships(
                     &existing.fleets,
                     &snap.players,
+                    self.sim.map_w,
+                );
+            }
+
+            if detonated && !std::sync::Arc::ptr_eq(&existing.railway_links, &snap.railway_links) {
+                self.ui.blast_scene.register_nuked_carts(
+                    &existing.railway_links,
+                    &snap.railway_links,
+                    snap.tick,
                     self.sim.map_w,
                 );
             }

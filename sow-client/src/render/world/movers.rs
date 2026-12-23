@@ -1865,7 +1865,10 @@ impl MoverScene {
                             samples,
                             &mut arc_scratch,
                         );
-                        if self.arc_visible(&arc_scratch, world_pos, params, trail_bounds) {
+                        // No travel yet (a warhead just split off) samples no points.
+                        if !arc_scratch.is_empty()
+                            && self.arc_visible(&arc_scratch, world_pos, params, trail_bounds)
+                        {
                             let table = params.input.tabletop.as_deref();
                             let last = (arc_scratch.len() - 1).max(1) as f32;
                             let from = (progress - window).max(0.0);

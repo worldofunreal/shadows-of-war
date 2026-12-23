@@ -63,6 +63,54 @@ fn stage_activity_streak(
 }
 
 impl SowApp {
+    /// The Era whose weapon rides on `player`'s attack fire (docs/attack-themes.md).
+    pub(crate) fn weapon_era(&self, player: u16) -> sow_core::era::Era {
+        let forced = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_weapon_era) as u8;
+        if let Some(era) = forced
+            .checked_sub(1)
+            .and_then(sow_core::era::Era::from_index)
+        {
+            return era;
+        }
+        self.sim
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.eras.player(player))
+            .map_or(sow_core::era::Era::Ancient, |cards| cards.era())
+    }
+
+    /// An encirclement you made or suffered: the ring closes in fire and the pocket changes
+    /// colour as the fire crosses it (docs/annex-vfx.md).
+    fn close_ring(
+        &mut self,
+        capture: &sow_core::game::TileCaptureSummary,
+        snap: &SimSnapshot,
+        vfx_blasts: bool,
+        now: web_time::Instant,
+    ) {
+        if !vfx_blasts || self.ui.app.settings_state.reduced_motion || self.sim.map_w == 0 {
+            return;
+        }
+        let home = snap
+            .players
+            .iter()
+            .find(|p| p.id == capture.new_owner && (p.centroid_x != 0.0 || p.centroid_y != 0.0))
+            .map(|p| [p.centroid_x, p.centroid_y]);
+        let era = self.weapon_era(capture.new_owner);
+        let wave = self.ui.blast_scene.spawn_annex(
+            &snap.dirty_tiles,
+            capture.new_owner,
+            capture.last_y * self.sim.map_w + capture.last_x,
+            self.sim.map_w,
+            home,
+            era,
+            now,
+        );
+        if let Some(renderer) = self.gfx.map_renderer.as_mut() {
+            renderer.stage_capture_wave(wave);
+        }
+    }
+
     pub(crate) fn process_tick_events(
         &mut self,
         events: Vec<sow_core::game::GameEvent>,
@@ -110,6 +158,13 @@ impl SowApp {
                     captured.0 = captured.0.saturating_add(capture.tile_count);
                     captured.1 = capture.last_x as f32 + 0.5;
                     captured.2 = capture.last_y as f32 + 0.5;
+                }
+                // Only an encirclement hands over more than one tile in a single event.
+                if capture.tile_count > 1
+                    && my_id != 0
+                    && (capture.new_owner == my_id || capture.previous_owner == my_id)
+                {
+                    self.close_ring(&capture, snap, vfx_blasts, now_instant);
                 }
                 continue;
             }

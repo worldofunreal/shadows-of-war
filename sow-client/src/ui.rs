@@ -18,7 +18,6 @@ pub struct UiText {
 }
 
 impl UiText {
-
     pub fn new(key: &'static str) -> Self {
         Self {
             key,

@@ -2,13 +2,13 @@ use crate::context::RenderContext;
 use crate::text::msdf::{FontAtlas, MsdfChar};
 use crate::text::texture::{AvatarAtlasTexture, FontAtlasTexture, TextAtlasImages};
 use crate::text::types::{
-    BuildingMarkerInstance, BuildingMarkerShape, KIND_BUILDING_MARKER,
+    BuildingMarkerInstance, BuildingMarkerShape, KIND_BUILDING_GLOW, KIND_BUILDING_MARKER,
     KIND_BUILDING_OUTLINE, KIND_BUILDING_SPRITE, KIND_CROSS, KIND_DISC, KIND_GLYPH, KIND_ICON,
     KIND_LANDING_BEACON, KIND_ORDER_LINE, KIND_ORDER_PING, KIND_PROGRESS_BAR, KIND_RANGE_FIELD,
     KIND_RECT, KIND_RING, KIND_ROUNDED_RECT, KIND_ROUTE, KIND_ROUTE_JUNCTION, KIND_SELECTION_RING,
-    KIND_SPRITE, KIND_STATUS_SPRITE, KIND_TRIANGLE, NameplateStatusSprite, OrderPingStyle,
-    OutlineStyle, RangeField, TextGlobals, TextGradient, TextInstanceGpu, TextPaintStyle,
-    TextShaderData,
+    KIND_SPRITE, KIND_STATUS_SPRITE, KIND_STREAK_FIRE, KIND_TRIANGLE, NameplateStatusSprite,
+    OrderPingStyle, OutlineStyle, RangeField, TextGlobals, TextGradient, TextInstanceGpu,
+    TextPaintStyle, TextShaderData,
 };
 use blade_graphics as gpu;
 
@@ -1120,6 +1120,33 @@ impl TextRenderer {
         ));
     }
 
+    /// `push_icon` turned clockwise by `angle` radians around its center. Same single quad: the
+    /// vertex shader turns it.
+    pub fn push_icon_rotated(
+        &mut self,
+        sprite: NameplateStatusSprite,
+        screen_pos: [f32; 2],
+        half_size: f32,
+        angle: f32,
+        tint: [f32; 4],
+        outline: OutlineStyle,
+    ) {
+        let mut instance = outlined_instance_scaled(
+            sprite.uv_rect(),
+            screen_pos,
+            [half_size; 2],
+            tint,
+            outline,
+            angle,
+            KIND_ICON,
+        );
+        // `shade_icon` sizes the outline with `fwidth`, which grows by this much on a turned quad.
+        let spread = angle.cos().abs() + angle.sin().abs();
+        instance.outline_thickness /= spread;
+        instance.underlay_offset_y /= spread;
+        self.push_inst(instance);
+    }
+
     /// Push a filled, anti-aliased disc. `center`/`size` are physical pixels.
     pub fn push_disc(&mut self, center: [f32; 2], radius: f32, color: [f32; 4]) {
         self.push_inst(TextInstanceGpu {
@@ -1432,6 +1459,19 @@ impl TextRenderer {
         uv_rect: [f32; 4],
         tint: [f32; 4],
     ) {
+        self.push_sprite_charged(center, size, uv_rect, tint, 0.0);
+    }
+
+    /// `push_sprite` with a 0..1 gold charge (rim glow + flash) evaluated in the sprite shader.
+    /// Same single quad: it rides `face_dilate`, which avatar sprites never use.
+    pub fn push_sprite_charged(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        uv_rect: [f32; 4],
+        tint: [f32; 4],
+        charge: f32,
+    ) {
         self.push_inst(TextInstanceGpu {
             screen_pos: [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
             size,
@@ -1439,7 +1479,7 @@ impl TextRenderer {
             content_rect: [0.0, 0.0, 1.0, 1.0],
             color: tint,
             outline_color: [0.0; 4],
-            face_dilate: 0.0,
+            face_dilate: charge.clamp(0.0, 1.0),
             outline_thickness: 0.0,
             underlay_offset_y: 0.0,
             underlay_softness: 0.0,
@@ -1471,8 +1511,10 @@ impl TextRenderer {
         });
     }
 
-    /// A building sprite blended toward a white silhouette by `burn` (0–1): a nuke's flash
-    /// (docs/city-wipe-vfx.md § Quemadura).
+    /// A building sprite blended toward a white silhouette by `burn` (0–1), a nuke's flash, and
+    /// eaten by an ember edge by `scorch` (0–1) along the unit direction `dir`
+    /// (docs/city-wipe-vfx.md § Capas y tiempos).
+    #[allow(clippy::too_many_arguments)]
     pub fn push_building_sprite_burn(
         &mut self,
         center: [f32; 2],
@@ -1480,6 +1522,8 @@ impl TextRenderer {
         uv_rect: [f32; 4],
         tint: [f32; 4],
         burn: f32,
+        scorch: f32,
+        dir: [f32; 2],
     ) {
         let size = [size[0].max(0.0), size[1].max(0.0)];
         self.push_inst(TextInstanceGpu {
@@ -1490,9 +1534,9 @@ impl TextRenderer {
             color: tint,
             outline_color: [0.0; 4],
             face_dilate: burn.clamp(0.0, 1.0),
-            outline_thickness: 0.0,
-            underlay_offset_y: 0.0,
-            underlay_softness: 0.0,
+            outline_thickness: scorch.clamp(0.0, 1.0),
+            underlay_offset_y: dir[0],
+            underlay_softness: dir[1],
             kind: KIND_BUILDING_SPRITE,
         });
     }
@@ -1536,25 +1580,10 @@ impl TextRenderer {
 
     /// Retain the atlas geometry already queued for a visible world building.
     pub fn track_building_outline(&mut self, instance: usize, scale: f32, focused: bool) {
-        let Some(sprite) = self.upload_instances.get(instance) else {
+        let Some((half_size, blend)) = self.building_art(instance, scale) else {
             return;
         };
-        let (art_ratio, blend) = match sprite.kind {
-            KIND_BUILDING_SPRITE => (1.0, 1.0),
-            KIND_BUILDING_MARKER if sprite.content_rect[2] > 0.0 => {
-                let blend = sprite.content_rect[2];
-                let icon_fill = sprite.face_dilate;
-                (
-                    BUILDING_MARKER_ART_RATIO * (icon_fill * (1.0 - blend) + blend),
-                    blend,
-                )
-            }
-            _ => return,
-        };
-        let half_size = sprite.size.map(|px| px * scale * art_ratio * 0.5);
-        if half_size[0] <= 0.0 || half_size[1] <= 0.0 {
-            return;
-        }
+        let sprite = &self.upload_instances[instance];
         self.max_building_outline_half_width =
             self.max_building_outline_half_width.max(half_size[0]);
         self.building_outlines.push(BuildingOutline {
@@ -1565,6 +1594,124 @@ impl TextRenderer {
             half_size,
             uv_rect: sprite.uv_rect,
             opacity: sprite.color[3] * blend * if focused { 0.94 } else { 0.58 },
+        });
+    }
+
+    /// Drawn half size and sprite blend of a queued building; `None` while it has no sprite.
+    fn building_art(&self, instance: usize, scale: f32) -> Option<([f32; 2], f32)> {
+        let sprite = self.upload_instances.get(instance)?;
+        let (art_ratio, blend) = match sprite.kind {
+            KIND_BUILDING_SPRITE => (1.0, 1.0),
+            KIND_BUILDING_MARKER if sprite.content_rect[2] > 0.0 => {
+                let blend = sprite.content_rect[2];
+                let icon_fill = sprite.face_dilate;
+                (
+                    BUILDING_MARKER_ART_RATIO * (icon_fill * (1.0 - blend) + blend),
+                    blend,
+                )
+            }
+            _ => return None,
+        };
+        let half_size = sprite.size.map(|px| px * scale * art_ratio * 0.5);
+        (half_size[0] > 0.0 && half_size[1] > 0.0).then_some((half_size, blend))
+    }
+
+    /// Light the silhouette of a building already queued this frame, over its neighbours: a halo
+    /// of `color` (rgb, opacity) `reach` times its normal width, a crisp `rim`, a `breath` (0–1)
+    /// and a `shine` band crossing the sprite (`None` = no band). Returns false while the building
+    /// is still drawn as a plain marker, so the caller can fall back to a ring.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_building_glow(
+        &mut self,
+        instance: usize,
+        scale: f32,
+        px_scale: f32,
+        color: [f32; 4],
+        rim: [f32; 3],
+        reach: f32,
+        breath: f32,
+        shine: Option<f32>,
+    ) -> bool {
+        let Some((half_size, blend)) = self.building_art(instance, scale) else {
+            return false;
+        };
+        if blend < 0.5 {
+            return false;
+        }
+        let sprite = &self.upload_instances[instance];
+        let center = [
+            sprite.screen_pos[0] + sprite.size[0] * 0.5,
+            sprite.screen_pos[1] + sprite.size[1] * 0.5,
+        ];
+        let uv_rect = sprite.uv_rect;
+        let halo = (half_size[0].max(half_size[1]) * 0.3).clamp(7.0 * px_scale, 22.0 * px_scale)
+            * reach.max(0.0);
+        let size = half_size.map(|px| (px + halo) * 2.0);
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
+            size,
+            uv_rect,
+            content_rect: [
+                halo / size[0],
+                halo / size[1],
+                half_size[0] * 2.0 / size[0],
+                half_size[1] * 2.0 / size[1],
+            ],
+            color: [color[0], color[1], color[2], color[3] * blend],
+            outline_color: [rim[0], rim[1], rim[2], 1.0],
+            face_dilate: halo,
+            outline_thickness: (1.8 * px_scale).max(1.5),
+            underlay_offset_y: breath.clamp(0.0, 1.0),
+            underlay_softness: shine.unwrap_or(-1.0),
+            kind: KIND_BUILDING_GLOW,
+        });
+        true
+    }
+
+    /// Fire behind a streak label of `size` at `center`: one quad, so call it before the label.
+    /// `heat` (0–1) sets how tall, fast and white it burns; `power` is the envelope (0 = out, 1 =
+    /// burning, up to 1.3 = flare); `seconds` drives the motion. `fine` adds the second noise octave
+    /// and spark layer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_streak_fire(
+        &mut self,
+        center: [f32; 2],
+        size: [f32; 2],
+        color: [f32; 4],
+        heat: f32,
+        power: f32,
+        seconds: f32,
+        seed: f32,
+        fine: bool,
+    ) {
+        let unit = size[1];
+        if unit <= 1.0 || size[0] <= 1.0 || power <= 0.01 || color[3] <= 0.01 {
+            return;
+        }
+        let heat = heat.clamp(0.0, 1.0);
+        let side = 1.1 * unit;
+        let top = (0.55 + 1.45 * heat) * unit;
+        let quad = [size[0] + 2.0 * side, size[1] + top + 0.6 * unit];
+        self.push_inst(TextInstanceGpu {
+            screen_pos: [
+                center[0] - size[0] * 0.5 - side,
+                center[1] - size[1] * 0.5 - top,
+            ],
+            size: quad,
+            uv_rect: [seed, 0.0, 0.0, 0.0],
+            content_rect: [
+                side / quad[0],
+                top / quad[1],
+                size[0] / quad[0],
+                size[1] / quad[1],
+            ],
+            color,
+            outline_color: [0.0; 4],
+            face_dilate: heat,
+            outline_thickness: if fine { 1.0 } else { 0.0 },
+            underlay_offset_y: power.min(1.3),
+            underlay_softness: seconds.max(0.0),
+            kind: KIND_STREAK_FIRE,
         });
     }
 

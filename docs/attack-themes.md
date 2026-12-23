@@ -4,23 +4,24 @@ El motor del ataque (seguir el frente, spam, pool, reloj, instancias) está en `
 
 ## Elección
 
-`AttackTheme::pick(target_owner, era)` en `sow-client/src/render/world/blasts/attack.rs`. Se llama en `intents.rs` en el mismo tap, con la era del jugador local (`engine.eras.player(my_id).era()`, Ancient si no hay Council).
+`AttackTheme::pick(target_owner)`: **Wilderness** es siempre Forage y **un rival** es siempre Fuego. La era del atacante no cambia el tema: suma su arma encima (`blasts/attack/arms.rs`) y nunca quita una capa del fuego. Las armas tienen su propio pool (24/60/110), así que tampoco le roban partículas.
 
-- **Wilderness** (`target_owner == 0`): siempre Forage, en cualquier era. Expandirse no es quemar, es abrirse paso.
-- **Rival** (tribu, nación o humano): el tema de tu era.
+## Armas por era (construido)
 
-| Era | Tema | Estado |
-| --- | --- | --- |
-| Ancient | Fuego: cerillo, lanzallamas y humo negro | Construido |
-| Classical | Flechas encendidas | Propuesta, hoy usa Fuego |
-| Medieval | Catapulta y ollas de fuego | Propuesta, hoy usa Fuego |
-| Renaissance | Mosquetes y pólvora | Propuesta, hoy usa Fuego |
-| Industrial | Cañones | Especificado, hoy usa Fuego |
-| Atomic | Tanques | Especificado, hoy usa Fuego |
-| Modern | Drones | Especificado, hoy usa Fuego |
-| Future | Láser | Especificado, hoy usa Fuego |
+Kinds por papel, con la era en `outer_radius`: 53 disparo, 54 impacto, 55 unidad o boca de fuego. Salvas mientras el frente está vivo, y otra al cerrar un cerco (`docs/annex-vfx.md`).
 
-Para activar un tema construido basta con cambiar su brazo en el `match era` de `pick`.
+| Era | Arma | Cadencia | Por salva (baja/media/alta) |
+| --- | --- | --- | --- |
+| Ancient | Solo el fuego | | |
+| Classical | Flechas encendidas en arco | 0.5 s | 3/5/8 |
+| Medieval | Ollas de fuego en arco alto | 0.75 s | 1/2/3 |
+| Renaissance | Línea de mosquetes: fogonazo y humo blanco | 0.6 s | 3/5/7 |
+| Industrial | Cañones: fogonazo, obús e impacto | 0.6 s | 1/2/3 |
+| Atomic | Tanques que avanzan y disparan | 0.95 s | 1/2/2 |
+| Modern | Drones con misiles | 1.0 s | 2/3/4 |
+| Future | Láser que barre el frente | 0.32 s | 1/1/2 |
+
+Para revisar una sin avanzar de era: panel de desarrollo, "Attack weapon Era" (`vfx_weapon_era`).
 
 ## Contrato de un tema (`Look`)
 
@@ -45,7 +46,7 @@ Las vidas son de cada kind, en `timing()`, siempre con sesgo `mín + rango · b�
 ### Construir un tema
 
 1. Escribir su sección aquí: papel por papel, kind, vida, movimiento, material, suelo, cámara y escuela de sonido.
-2. Reservar kinds consecutivos en `sow-render/src/blast_renderer.rs`. Ocupados: Fuego 16–21 y 26, Forage 22–25 y 27, defensa 28–33 (`docs/defense-vfx.md`), reservados 34–51 para nukes, ciudades y SAM (`docs/nuke-vfx.md`, `docs/city-wipe-vfx.md`, `docs/sam-vfx.md`). El siguiente libre es 52.
+2. Reservar kinds consecutivos en `sow-render/src/blast_renderer.rs`. Ocupados: Fuego 16–21 y 26, Forage 22–25 y 27, defensa 28–33 (`docs/defense-vfx.md`), 34–51 nukes, ciudades y SAM (`docs/nuke-vfx.md`, `docs/city-wipe-vfx.md`, `docs/sam-vfx.md`), 52 rodeo y 53–55 armas. El siguiente libre es 56.
 3. Añadir sus rangos a `timing()`.
 4. En `blast.wgsl`: movimiento en `attack_offset` (o un `<tema>_offset` como `forage_offset`) y material en `shade_attack` (o un `shade_<tema>`). Revisar en `vs_main` las dos condiciones por rango de kind: las partículas fijan opacidad 1 (su `lifetime_secs` es velocidad) y todo menos la luz va vertical en pantalla.
 5. Declarar su `Look`, añadirlo a `look()` y a su brazo de `pick`.
@@ -69,82 +70,9 @@ Sin luz, quemado ni sacudida. El color territorial de las casillas nuevas ya es 
 
 **Escuela de sonido: foley de monte (construido).** Estaca clavada en tierra y tela de banderín: `renderBannerStakePcm` en `sow-web/shell/audio/wilderness_fx.ts`, con rangos en `BANNER_STAKE_RANGES`.
 
-## Fuego • Ancient (construido)
+## Fuego • todo rival (construido)
 
 Partitura completa en `docs/attack-vfx.md`. **Escuela de sonido: lumbre (construido).** `sow-web/shell/audio/fire_fx.ts`: golpe grave de brasero, llama lenta y chasquidos de leña. Una orden suelta suena a doble golpe; repetir en menos de 0.7 s aviva la misma llama con un golpe más. Tribu, nación y humano comparten la base y solo cambian un poco de tono y peso.
-
-## Industrial • Cañones (especificado)
-
-Una batería en tu frontera dispara y los obuses caen sobre el frente. Paleta: fogonazo blanco y amarillo, humo de pólvora gris claro, tierra levantada.
-
-| Papel | Qué es | Kind | Reutiliza |
-| --- | --- | --- | --- |
-| Marca | Retícula de tiro de 4 marcas que se cierran en 120 ms y un golpe de polvo | nuevo | Anillo de `forage_rustle` |
-| Rociado | Terrones | nuevo (o 25 con paleta de tierra) | `fleck_path` |
-| Ráfaga | Fogonazos de boca en el origen más humo blanco que rueda hacia atrás | nuevo | `fire_puff` con calor alto y vida 0.1–0.2 s; `attack_smoke` con paleta clara |
-| Chorro | Obuses: punto oscuro con estela que vuela del origen a una casilla del frente y explota | nuevo | `fleck_path` con apogeo alto. La velocidad se elige como distancia ÷ tiempo de vuelo (0.35–0.6 s) |
-| Lengua | Impacto: bola de fuego corta y columna de tierra | 17 + nuevo | `fire_puff`, `forage_dust` |
-| Chispa | Metralla | 19 | Brasas con paleta blanca |
-| Penacho | Humo de pólvora gris claro, más bajo que el del fuego | nuevo | `attack_smoke` |
-| Luz | Destello por impacto, 80 ms | 21 | Sí |
-| Suelo | Cráteres: anillo oscuro con centro claro que se rellena en 2 s | `attack_burn` con otro material | Ventana de quemado |
-| Cámara | 1.6–2.4 px por la ráfaga | | `shake` |
-
-**Escuela de sonido: artillería.** Estampido grave (`addSubDrop`), silbido descendente del obús y golpe sordo de tierra.
-
-## Atomic • Tanques (especificado)
-
-Columnas acorazadas ruedan hacia el frente. Sin figuras de tanques: se leen por lo que dejan. Paleta: humo diésel negro azulado, fogonazos cortos, polvo pesado.
-
-| Papel | Qué es | Reutiliza |
-| --- | --- | --- |
-| Marca | Flecha de avance estampada en el suelo que se desvanece | Matorral (22) como base |
-| Ráfaga | Tres fogonazos de cañón en fila en el origen | `fire_puff` breve |
-| Chorro | Escape diésel: bocanadas negras pequeñas a ras de suelo | `attack_smoke` con vida 0.4–1.2 s |
-| Lengua | Polvo pesado a los lados de cada casilla nueva | `forage_dust` más oscuro |
-| Chispa | Trazadoras rectas, sin arco | `fleck_path` con apogeo 0 y paleta naranja |
-| Suelo | Huellas de oruga: dos líneas paralelas alineadas al empuje en las casillas nuevas, 2 s | `attack_burn` con un material de bandas orientadas por `inner_radius` |
-| Cámara | Retumbo continuo de 0.6 px mientras hay intensidad | `shake` sostenido |
-
-**Escuela de sonido: blindados.** Rumor de motor diésel en bucle corto, golpes metálicos de oruga y disparo de cañón.
-
-## Modern • Drones (especificado)
-
-Un enjambre sale de tu frontera, busca y golpea con precisión. Paleta: puntos oscuros con LED rojo y blanco, destellos limpios, humo fino.
-
-| Papel | Qué es | Reutiliza |
-| --- | --- | --- |
-| Marca | Retícula de fijado: corchetes que se cierran y parpadean dos veces | Paleta de la retícula nuclear (kind 5) en un kind nuevo |
-| Ráfaga | 10/18/28 drones salen en abanico | Nuevo kind de punto con LED |
-| Chorro | Drones que orbitan la cabeza en espirales analíticas (`ángulo = seed + t·ω`, radio que se cierra) | Nuevo movimiento |
-| Lengua | Ataque de precisión: destello pequeño y un anillo de humo apretado | `fire_puff` pequeño, `attack_smoke` |
-| Chispa | Chispas blancas | 19 con paleta blanca |
-| Luz | Punto rojo de designador bajo la cabeza | 21 con paleta roja y radio 0.3 R |
-| Suelo | Sin marca | |
-
-**Escuela de sonido: drones.** Zumbido de rotores con batido entre dos tonos, chirrido de fijado y golpe seco.
-
-## Future • Láser (especificado)
-
-Un rayo sale de tu frontera y barre el frente. Lo que toca queda vitrificado y se enfría. Paleta: cian y blanco, ribetes magenta, todo aditivo.
-
-| Papel | Qué es | Reutiliza |
-| --- | --- | --- |
-| Marca | Anillo de carga que se contrae y se descarga en un destello | Destello del cerillo (16) con paleta cian |
-| Ráfaga | Rayo: un quad estirado entre el origen y la cabeza durante 0.3 s, con núcleo blanco y halo cian | Nuevo movimiento: `world_pos` en el origen, largo en `lifetime_secs` |
-| Chorro | Plasma: chispas cian que suben y se apagan | `fire_puff` con rampa cian |
-| Lengua | Pilares de luz de 0.2 s | Nuevo |
-| Chispa | Arcos eléctricos en zigzag | `fleck_path` + ruido |
-| Luz | Charco cian | 21 con paleta cian |
-| Suelo | Vidrio: las casillas nuevas brillan cian y se enfrían a gris en 2 s | `attack_burn` con otra rampa |
-
-**Escuela de sonido: energía.** Barrido senoidal ascendente de carga, zumbido del rayo y crujido eléctrico.
-
-## Propuestas para Classical, Medieval y Renaissance
-
-- **Classical • Flechas encendidas.** Andanadas de estelas finas en arco (`fleck_path` con apogeo alto) que encienden pequeñas lenguas donde caen. Es el puente entre el Fuego y la artillería.
-- **Medieval • Catapulta.** Rocas en arco alto (`deploy` ya tiene piedras, kind 15) y ollas de fuego que revientan en `fire_puff`. Polvo de escombro.
-- **Renaissance • Mosquetes.** Líneas de fogonazos a lo largo del frente, en salvas, y bancos de humo blanco de pólvora que se quedan (`attack_smoke` claro y de vida larga).
 
 ## Capas que pueden acompañar a cualquier tema
 

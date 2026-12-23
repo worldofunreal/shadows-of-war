@@ -158,8 +158,11 @@ impl UpgradeBurst {
         building: &BuildingSnapshot,
         input: &InputState,
     ) -> Option<([f32; 2], [f32; 2])> {
-        let world =
-            crate::render::world::overlays::building_world_center(building.kind, building.tile_idx, self.map_w);
+        let world = crate::render::world::overlays::building_world_center(
+            building.kind,
+            building.tile_idx,
+            self.map_w,
+        );
         let ([left, top], [right, bottom]) = self.bounds;
         if world[0] < left || world[0] > right || world[1] < top || world[1] > bottom {
             return None;
@@ -388,7 +391,8 @@ fn admit_toasts(
                 format!("×{}", notice.count),
             )
         };
-        let baseline_offset_unit = transport_eta_baseline_offset_unit(&text.font_atlas_desc, &label);
+        let baseline_offset_unit =
+            transport_eta_baseline_offset_unit(&text.font_atlas_desc, &label);
         feedback.showing.push(Toast {
             world: notice.world,
             icon,
@@ -659,9 +663,13 @@ fn draw_bar(
         border_px,
     );
     let fill_width = (track_size[0] - 2.0 * border_px).max(0.0) * p.ratio.clamp(0.0, 1.0);
-    if fill_width > 0.5 * sf && text.remaining_instance_capacity() > bar.label.instance_count() + 1 {
+    if fill_width > 0.5 * sf && text.remaining_instance_capacity() > bar.label.instance_count() + 1
+    {
         text.push_rounded_rect(
-            [track_center[0] - track_size[0] * 0.5 + border_px + fill_width * 0.5, track_center[1]],
+            [
+                track_center[0] - track_size[0] * 0.5 + border_px + fill_width * 0.5,
+                track_center[1],
+            ],
             [fill_width, (track_size[1] - 2.0 * border_px).max(0.0)],
             track_radius,
             [1.0, 0.56, 0.10, alpha],
@@ -714,7 +722,13 @@ pub(super) fn render(
         .find(|player| player.id == owner)
         .map(crate::render::world::nameplates::player_color)
         .unwrap_or(GOLD);
-    let lod = building_lod(zoom_scaled, input, sf, dev, ui.app.settings_state.graphics_quality);
+    let lod = building_lod(
+        zoom_scaled,
+        input,
+        sf,
+        dev,
+        ui.app.settings_state.graphics_quality,
+    );
     let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
     let show_bars = lod.shows_progress_bars();
     let max_bars = if show_bars {
@@ -867,7 +881,9 @@ pub(super) fn render(
             }
         }
     }
-    feedback.bars.retain(|bar| bar.active || bar.visibility > 0.0);
+    feedback
+        .bars
+        .retain(|bar| bar.active || bar.visibility > 0.0);
 
     for bar in &feedback.bars {
         if !bar.focused {

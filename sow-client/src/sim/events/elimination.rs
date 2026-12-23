@@ -29,11 +29,18 @@ impl SowApp {
         victim_type: sow_core::player::PlayerType,
         gender: Option<sow_data::geo_entities::Gender>,
         has_gold_reward: bool,
+        pre_secs: f32,
         now_instant: web_time::Instant,
     ) {
-        let callout =
-            self.ui
-                .record_kill_callout(wx, wy, victim_type, gender, has_gold_reward, now_instant);
+        let callout = self.ui.record_kill_callout(
+            wx,
+            wy,
+            victim_type,
+            gender,
+            has_gold_reward,
+            pre_secs,
+            now_instant,
+        );
         let streak = self.ui.combat_streaks.kill_streak(victim_type);
         self.progress.best_match_conquest_streak =
             self.progress.best_match_conquest_streak.max(streak);
@@ -114,6 +121,25 @@ impl SowApp {
         let color = victim
             .map(crate::render::world::nameplates::player_color)
             .unwrap_or([0.85, 0.85, 0.85, 1.0]);
+        let tier = if victim_type != sow_core::player::PlayerType::Bot
+            || victim.is_some_and(|p| p.is_campaign_faction)
+        {
+            crate::death_nameplate::DeathTier::Hero
+        } else {
+            crate::death_nameplate::DeathTier::Tribe
+        };
+        let pre_secs = if show_animation && !self.ui.app.settings_state.reduced_motion {
+            crate::death_nameplate::pre_secs(tier)
+        } else {
+            0.0
+        };
+        // Burst, sound and haptics land with the climax of the PRE. A nuke has its own timing, and
+        // the viewer feels their own defeat at once.
+        let climax_delay = if info.by_nuke || player_id == my_id {
+            web_time::Duration::ZERO
+        } else {
+            web_time::Duration::from_secs_f32(pre_secs)
+        };
         if crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts) {
             let map_w = self.sim.map_w.max(1);
             let map_h = self.sim.map_h.max(1);
@@ -122,9 +148,7 @@ impl SowApp {
             let tile_idx = ty.saturating_mul(map_w).saturating_add(tx);
             let death_mode = if info.by_nuke {
                 2.0
-            } else if victim_type != sow_core::player::PlayerType::Bot
-                || victim.is_some_and(|p| p.is_campaign_faction)
-            {
+            } else if tier == crate::death_nameplate::DeathTier::Hero {
                 1.0
             } else {
                 0.0
@@ -137,7 +161,7 @@ impl SowApp {
                 vis_owner,
                 [color[0], color[1], color[2]],
                 death_mode,
-                now_instant,
+                now_instant + climax_delay,
             );
         }
 
@@ -153,6 +177,20 @@ impl SowApp {
                 involves_local_player,
                 now_instant,
             );
+            let verdict = if my_id != 0 && conqueror_id == my_id {
+                crate::death_nameplate::DeathVerdict::Kill
+            } else if reward_data.is_some_and(|(_, is_assist)| is_assist) {
+                crate::death_nameplate::DeathVerdict::Assist
+            } else {
+                crate::death_nameplate::DeathVerdict::Witness
+            };
+            animation = animation.with_profile(
+                tier,
+                verdict,
+                seed,
+                pre_secs,
+                self.ui.nameplates.drawn_avatar_px(player_id),
+            );
             animation.reward = reward_data.map(|(gold, is_assist)| DeathNameplateReward {
                 amount: f64::from(gold),
                 is_assist,
@@ -166,6 +204,7 @@ impl SowApp {
                 new_receipt,
                 seed,
                 self.spatial_sound_params(wx, wy),
+                climax_delay,
             );
             if conqueror_id == my_id {
                 let leader_gender = snap
@@ -180,12 +219,16 @@ impl SowApp {
                         victim_type,
                         leader_gender,
                         reward_data.is_some(),
+                        pre_secs,
                         now_instant,
                     );
                 }
             }
             if player_id == my_id {
                 self.ui.reset_kill_streaks();
+                // Only the viewer's own defeat kicks the screen; haptics ride the elimination cue.
+                let dpr = (crate::web_canvas::device_pixel_ratio() as f32).max(1.0);
+                self.ui.blast_scene.kick_camera(6.5 * dpr, now_instant);
             }
         }
 

@@ -3,6 +3,9 @@ use sow_core::protocol::PlayerSnapshot;
 use sow_render::text::NameplateStatusSprite;
 use web_time::Instant;
 
+pub use crate::death_motion::{DeathTier, DeathVerdict, charge_afterglow, pre_motion, pre_secs};
+
+/// The dove row. It starts when the PRE (`pre_secs`) ends, and so do the delays below.
 pub const DEATH_NAMEPLATE_DURATION: f32 = 1.5;
 pub const GOLD_REWARD_DELAY: f32 = 0.5;
 pub const GOLD_REWARD_DURATION: f32 = 2.4;
@@ -72,6 +75,13 @@ pub struct DeathNameplateAnimation {
     pub prepared_casualties: Option<sow_render::text::PreparedText>,
     pub prepared_reward: Option<sow_render::text::PreparedText>,
     pub text_style_key: Option<u32>,
+    pub tier: DeathTier,
+    pub verdict: DeathVerdict,
+    pub seed: u32,
+    /// Length of the PRE; 0 skips it (reduced motion).
+    pub pre_secs: f32,
+    /// Avatar diameter of the map plate when it died, in physical pixels; 0 if it was not drawn.
+    pub map_avatar_px: f32,
 }
 
 impl DeathNameplateAnimation {
@@ -104,15 +114,37 @@ impl DeathNameplateAnimation {
             prepared_casualties: None,
             prepared_reward: None,
             text_style_key: None,
+            tier: DeathTier::Tribe,
+            verdict: DeathVerdict::Witness,
+            seed: u32::from(player_id).wrapping_mul(2_654_435_761),
+            pre_secs: 0.0,
+            map_avatar_px: 0.0,
         }
     }
 
+    pub(crate) fn with_profile(
+        mut self,
+        tier: DeathTier,
+        verdict: DeathVerdict,
+        seed: u32,
+        pre_secs: f32,
+        map_avatar_px: f32,
+    ) -> Self {
+        self.tier = tier;
+        self.verdict = verdict;
+        self.seed = seed;
+        self.pre_secs = pre_secs;
+        self.map_avatar_px = map_avatar_px;
+        self
+    }
+
     pub(crate) fn duration(&self) -> f32 {
-        if self.reward.is_some() || self.casualties.is_some() {
+        let row = if self.reward.is_some() || self.casualties.is_some() {
             GOLD_REWARD_DELAY + GOLD_REWARD_DURATION
         } else {
             DEATH_NAMEPLATE_DURATION
-        }
+        };
+        self.pre_secs + row
     }
 }
 

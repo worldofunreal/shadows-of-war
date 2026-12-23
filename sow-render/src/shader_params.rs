@@ -270,6 +270,46 @@ macro_rules! selection {
     };
 }
 
+/// Forces the weapon an attack shows, to review each Era without advancing to it.
+const WEAPON_ERAS: &[ParamOption] = &[
+    ParamOption {
+        value: 0.0,
+        label: "Player's Era",
+    },
+    ParamOption {
+        value: 1.0,
+        label: "Ancient",
+    },
+    ParamOption {
+        value: 2.0,
+        label: "Classical",
+    },
+    ParamOption {
+        value: 3.0,
+        label: "Medieval",
+    },
+    ParamOption {
+        value: 4.0,
+        label: "Renaissance",
+    },
+    ParamOption {
+        value: 5.0,
+        label: "Industrial",
+    },
+    ParamOption {
+        value: 6.0,
+        label: "Atomic",
+    },
+    ParamOption {
+        value: 7.0,
+        label: "Modern",
+    },
+    ParamOption {
+        value: 8.0,
+        label: "Future",
+    },
+];
+
 pub static PARAMS: &[ParamDef] = &[
     // Existing live controls are represented here too, so the panel and state
     // publisher share one list instead of separately maintained field tables.
@@ -466,6 +506,13 @@ pub static PARAMS: &[ParamDef] = &[
     ),
     legacy_bool!("vfx_movers", "Mover sprites", "Movers", true),
     legacy_bool!("vfx_blasts", "Nuke blasts & craters", "Movers", true),
+    selection!(
+        "vfx_weapon_era",
+        "Attack weapon Era",
+        "Movers",
+        0.0,
+        WEAPON_ERAS
+    ),
     legacy_bool!(
         "vfx_tutorial_highlight",
         "Tutorial target highlight",
@@ -3747,6 +3794,7 @@ pub const PERF_SWITCHES: &[(&str, &[&str])] = &[
         &[
             "vfx_conquer",
             "vfx_blasts",
+            "vfx_weapon_era",
             "vfx_border_breathe",
             "vfx_energy_flow",
             "vfx_heartbeat",

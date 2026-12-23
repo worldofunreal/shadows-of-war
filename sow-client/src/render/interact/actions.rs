@@ -57,10 +57,8 @@ impl SowApp {
                     auto_start_when_full,
                     password,
                 } => {
-                    self.ui
-                        .app
-                        .main_menu_state
-                        .custom_game_auto_start_when_full = auto_start_when_full;
+                    self.ui.app.main_menu_state.custom_game_auto_start_when_full =
+                        auto_start_when_full;
                     self.request_join(None, is_private, Some(config), password);
                     self.ui.app.main_menu_state.go_home();
                 }

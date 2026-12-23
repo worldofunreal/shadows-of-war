@@ -439,21 +439,15 @@ impl SowApp {
                             .find(|p| p.id == my_id && (p.centroid_x != 0.0 || p.centroid_y != 0.0))
                             .map(|p| [p.centroid_x, p.centroid_y])
                     });
-                    let era = self
-                        .sim
-                        .engine
-                        .as_ref()
-                        .and_then(|engine| engine.eras.player(my_id))
-                        .map_or(sow_core::era::Era::Ancient, |cards| cards.era());
-                    let theme = crate::render::world::blasts::AttackTheme::pick(
-                        attack.target_owner,
-                        era,
-                    );
+                    let era = self.weapon_era(my_id);
+                    let theme =
+                        crate::render::world::blasts::AttackTheme::pick(attack.target_owner);
                     self.ui.blast_scene.spawn_attack(
                         attack.target_owner,
                         [wx, wy],
                         from,
                         theme,
+                        era,
                         now,
                     );
                 }
@@ -463,9 +457,12 @@ impl SowApp {
                         start_time: now,
                         attacker_count: 1,
                     };
-                    if let Some(active) = self.ui.border_flashes.iter_mut().find(|active| {
-                        active.player_id == attack.target_owner
-                    }) {
+                    if let Some(active) = self
+                        .ui
+                        .border_flashes
+                        .iter_mut()
+                        .find(|active| active.player_id == attack.target_owner)
+                    {
                         *active = flash;
                     } else {
                         self.ui.border_flashes.push(flash);
@@ -550,7 +547,9 @@ impl SowApp {
                         .unwrap_or(self.ui.app.hud_state.my_player_id);
                     self.sim.current_snapshot.as_ref().is_some_and(|snapshot| {
                         snapshot.attacks.iter().any(|attack| {
-                            attack.id == *attack_id && attack.owner_id == my_id && !attack.retreating
+                            attack.id == *attack_id
+                                && attack.owner_id == my_id
+                                && !attack.retreating
                         })
                     })
                 }

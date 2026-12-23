@@ -49,6 +49,7 @@ struct PendingElimination {
     paid_gold: bool,
     seed: u32,
     spatial: SpatialSoundParams,
+    delay: Duration,
 }
 
 struct PendingNavalSink {
@@ -118,6 +119,8 @@ pub(crate) struct SfxDirector {
     last_error: Option<Instant>,
     last_idle_tap: Option<Instant>,
     pending_elimination: Option<PendingElimination>,
+    /// Admitted elimination waiting for the climax of its nameplate PRE.
+    due_elimination: Option<(Instant, PendingElimination)>,
     pending_naval_sink: Option<PendingNavalSink>,
     under_attack_active: bool,
     result_played: bool,
@@ -164,6 +167,7 @@ impl Default for SfxDirector {
             last_error: None,
             last_idle_tap: None,
             pending_elimination: None,
+            due_elimination: None,
             pending_naval_sink: None,
             under_attack_active: false,
             result_played: false,
@@ -227,6 +231,18 @@ impl SfxDirector {
         {
             return;
         }
+        // The PRE is shorter than `ELIMINATION_GAP`, so this slot is free by now.
+        self.due_elimination = Some((now + pending.delay, pending));
+        self.flush_due_elimination(now);
+    }
+
+    fn flush_due_elimination(&mut self, now: Instant) {
+        let Some((_, pending)) = self.due_elimination.take_if(|(due, _)| *due <= now) else {
+            return;
+        };
+        if !self.client_active || self.result_played {
+            return;
+        }
         self.push_spatial(
             AudioCue::PlayerEliminated,
             pending.player_type as u8 | (u8::from(pending.paid_gold) << 2),
@@ -241,6 +257,9 @@ impl SfxDirector {
 
     /// Flushes all queued cues for the current frame into TypeScript in one FFI call.
     pub(crate) fn flush_frame(&mut self) {
+        if self.due_elimination.is_some() {
+            self.flush_due_elimination(Instant::now());
+        }
         if let Some(sink) = self.pending_naval_sink.take() {
             self.last_naval_sink = Some(sink.time);
             self.push_spatial(
@@ -412,6 +431,7 @@ impl SfxDirector {
         paid_gold: bool,
         seed: u32,
         spatial: SpatialSoundParams,
+        delay: Duration,
     ) {
         if !self.client_active || self.result_played {
             return;
@@ -425,6 +445,7 @@ impl SfxDirector {
                 paid_gold,
                 seed,
                 spatial,
+                delay,
             });
         }
     }

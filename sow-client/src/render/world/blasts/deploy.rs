@@ -199,7 +199,13 @@ impl DeployFx {
 
         self.remote.retain(|_, deploy| {
             let age = deploy.age(p.now);
-            if age >= if p.reduced_motion { 0.36 } else { deploy.fall + 1.2 } {
+            if age
+                >= if p.reduced_motion {
+                    0.36
+                } else {
+                    deploy.fall + 1.2
+                }
+            {
                 return false;
             }
             deploy.pack(p, age, 1.0, false, true, push);

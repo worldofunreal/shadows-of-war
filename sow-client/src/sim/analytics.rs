@@ -28,10 +28,7 @@ impl MatchAnalyticsCollector {
     const SAMPLE_INTERVAL_SECONDS: u16 = 10;
     const MAX_COMBAT_ROWS: usize = 100_000;
 
-    pub(crate) fn new(
-        match_id: String,
-        engine: &sow_core::engine::SowEngine,
-    ) -> Self {
+    pub(crate) fn new(match_id: String, engine: &sow_core::engine::SowEngine) -> Self {
         let config = &engine.state.config;
         let seconds_per_tick = config.per_tick(1.0);
         let sample_interval_ticks = if seconds_per_tick.is_finite() && seconds_per_tick > 0.0 {
@@ -47,11 +44,7 @@ impl MatchAnalyticsCollector {
             .iter()
             .map(|player| MatchAnalyticsPlayer {
                 player_id: player.id,
-                name: sow_core::player::display_name(
-                    player.id,
-                    &player.name,
-                    player.player_type,
-                ),
+                name: sow_core::player::display_name(player.id, &player.name, player.player_type),
                 player_type: format!("{:?}", player.player_type),
                 leader: player.leader.art_slug().to_string(),
                 team: player.team.map(|team| format!("{team:?}")),
@@ -150,13 +143,11 @@ impl MatchAnalyticsCollector {
                 {
                     continue;
                 }
-                self.report.players[index]
-                    .era_choices
-                    .push(MatchEraChoice {
-                        tick: engine.state.tick,
-                        era,
-                        card: card.key().to_string(),
-                    });
+                self.report.players[index].era_choices.push(MatchEraChoice {
+                    tick: engine.state.tick,
+                    era,
+                    card: card.key().to_string(),
+                });
             }
         }
     }
@@ -186,7 +177,7 @@ impl MatchAnalyticsCollector {
         let elapsed = engine.state.tick as f64 * seconds_per_tick;
         let window_seconds = ((elapsed / f64::from(Self::SAMPLE_INTERVAL_SECONDS)).floor()
             * f64::from(Self::SAMPLE_INTERVAL_SECONDS))
-            .clamp(0.0, f64::from(u32::MAX)) as u32;
+        .clamp(0.0, f64::from(u32::MAX)) as u32;
         for (&(attacker_id, defender_id), sample) in &engine.match_combat_by_pair {
             let key = (window_seconds, attacker_id, defender_id);
             if !self.combat_rows.contains_key(&key)
@@ -240,28 +231,28 @@ impl MatchAnalyticsCollector {
                     .fold(0_u32, |mask, card| mask | (1_u32 << card as u8))
             });
             let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
-            self.report.players[index].snapshots.push(MatchPlayerSnapshot {
-                tick: engine.state.tick,
-                time_seconds,
-                troops: finite(player.troops),
-                gold: finite(player.gold),
-                territory_tiles: player.tile_count,
-                territory_percent: if total_land_tiles == 0 {
-                    0.0
-                } else {
-                    player.tile_count as f32 * 100.0 / total_land_tiles as f32
-                },
-                troops_per_second: finite(rates.troops_per_second),
-                gold_per_second: finite(rates.gold_per_second),
-                era_points: cards.map_or(0, |cards| cards.points),
-                era_cards_mask,
-                council_economy: cards.map(|cards| {
-                    Self::council_mode(cards, &engine.state.config).0
-                }),
-                council_attack: cards.map(|cards| {
-                    Self::council_mode(cards, &engine.state.config).1
-                }),
-            });
+            self.report.players[index]
+                .snapshots
+                .push(MatchPlayerSnapshot {
+                    tick: engine.state.tick,
+                    time_seconds,
+                    troops: finite(player.troops),
+                    gold: finite(player.gold),
+                    territory_tiles: player.tile_count,
+                    territory_percent: if total_land_tiles == 0 {
+                        0.0
+                    } else {
+                        player.tile_count as f32 * 100.0 / total_land_tiles as f32
+                    },
+                    troops_per_second: finite(rates.troops_per_second),
+                    gold_per_second: finite(rates.gold_per_second),
+                    era_points: cards.map_or(0, |cards| cards.points),
+                    era_cards_mask,
+                    council_economy: cards
+                        .map(|cards| Self::council_mode(cards, &engine.state.config).0),
+                    council_attack: cards
+                        .map(|cards| Self::council_mode(cards, &engine.state.config).1),
+                });
         }
     }
 

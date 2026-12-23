@@ -360,10 +360,8 @@ pub(crate) fn record_gpu_frame_stats(stats: GpuFrameStats) {
         state.max_gpu.nuke_trails = state.max_gpu.nuke_trails.max(stats.nuke_trails);
         state.max_gpu.blast_ground = state.max_gpu.blast_ground.max(stats.blast_ground);
         state.max_gpu.blast_air = state.max_gpu.blast_air.max(stats.blast_air);
-        state.max_gpu.map_owner_chunks =
-            state.max_gpu.map_owner_chunks.max(stats.map_owner_chunks);
-        state.max_gpu.map_clock_chunks =
-            state.max_gpu.map_clock_chunks.max(stats.map_clock_chunks);
+        state.max_gpu.map_owner_chunks = state.max_gpu.map_owner_chunks.max(stats.map_owner_chunks);
+        state.max_gpu.map_clock_chunks = state.max_gpu.map_clock_chunks.max(stats.map_clock_chunks);
         state.max_gpu.map_capture_chunks = state
             .max_gpu
             .map_capture_chunks

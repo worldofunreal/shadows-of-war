@@ -90,6 +90,8 @@ pub(crate) struct NameplateVisualState {
     text_style_key: Option<u32>,
     troop_change_at: Option<Instant>,
     troop_change_positive: bool,
+    /// Avatar diameter in the last frame, in physical pixels; 0 while the full plate is hidden.
+    drawn_avatar_px: f32,
 }
 
 impl NameplateVisualState {
@@ -366,6 +368,12 @@ fn avatar_transition_emote(expression: AvatarExpression) -> EmoteKind {
 }
 
 impl AvatarPlan {
+    /// Squash & stretch on top of the plan's own scale.
+    pub(crate) fn deformed(mut self, scale: [f32; 2]) -> Self {
+        self.scale = [self.scale[0] * scale[0], self.scale[1] * scale[1]];
+        self
+    }
+
     fn size(self) -> [f32; 2] {
         self.scale.map(|scale| self.radius * 2.0 * scale)
     }
@@ -1837,6 +1845,12 @@ impl NameplateSystem {
             })
     }
 
+    pub(crate) fn drawn_avatar_px(&self, player_id: u16) -> f32 {
+        self.visuals
+            .get(&player_id)
+            .map_or(0.0, |state| state.drawn_avatar_px)
+    }
+
     pub(crate) fn tutorial_target_contains(&self, player_id: u16, x: f64, y: f64) -> bool {
         let Some((target_id, [left, top, right, bottom])) = self.tutorial_target_hit_bounds else {
             return false;
@@ -2012,6 +2026,7 @@ pub(super) fn render_nameplates(
         let Some(state) = visuals.get_mut(&player.id) else {
             continue;
         };
+        state.drawn_avatar_px = 0.0;
         let center_world = state.to_center;
         let land_bounds = state.land_bounds;
         let mut center = ScreenPoint(world_to_screen(
@@ -2285,6 +2300,7 @@ pub(super) fn render_nameplates(
             avatar_entry_age,
             damage_flash_alpha,
         );
+        state.drawn_avatar_px = full.avatar.map_or(0.0, |avatar| avatar.radius * 2.0);
         let tutorial_hit_bounds = (tutorial_target_player == Some(player.id)).then(|| {
             let [half_width, half_height] = layout_bounds.extents_about(center);
             let half_width = half_width * fit_scale * sf;
@@ -2512,8 +2528,8 @@ pub(super) fn render_emote_bubbles(
             .campaign_emotes
             .get(&player.id)
             .filter(|cue| cue.event_id == emote.event.event_id && emote.event.scripted);
-        let campaign_prepared = campaign_cue
-            .and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared));
+        let campaign_prepared =
+            campaign_cue.and_then(|cue| cue.prepared.as_ref().map(|(_, prepared)| prepared));
         let macro_icon_mode = !is_campaign
             && (full_avatar.is_none() || avatar_diameter < EMOTE_BUBBLE_MACRO_AVATAR_PX * sf);
         let drawn = if macro_icon_mode {
@@ -2533,12 +2549,10 @@ pub(super) fn render_emote_bubbles(
             let short_fallback = &system.prepared_emotes[emote.event.kind as usize];
             let hero_line = (avatar_diameter >= EMOTE_BUBBLE_HERO_LINE_MIN_AVATAR_PX * sf)
                 .then(|| {
-                    let (kind, variant) = emote
-                        .event
-                        .annoyed_variant
-                        .map_or((emote.event.kind.id(), emote.event.variant.min(2)), |variant| {
-                            ("annoyed", variant.min(2))
-                        });
+                    let (kind, variant) = emote.event.annoyed_variant.map_or(
+                        (emote.event.kind.id(), emote.event.variant.min(2)),
+                        |variant| ("annoyed", variant.min(2)),
+                    );
                     system
                         .hero_emote_texts
                         .get(player.leader.id())
@@ -2546,7 +2560,14 @@ pub(super) fn render_emote_bubbles(
                         .and_then(|lines| lines.get(usize::from(variant)))
                         .filter(|line| !line.is_empty())
                         .cloned()
-                        .map(|line| (player.leader.id().to_owned(), kind.to_owned(), variant, line))
+                        .map(|line| {
+                            (
+                                player.leader.id().to_owned(),
+                                kind.to_owned(),
+                                variant,
+                                line,
+                            )
+                        })
                 })
                 .flatten();
             let primary_prepared = if let Some(prepared) = campaign_prepared {
@@ -2644,11 +2665,10 @@ fn sample_nameplates(
         && system.land_cache.rebuild_in_progress()
     {
         let rebuild_started_at = crate::diag::startup_perf_timer();
-        let step_result = system.land_cache.step_rebuild(
-            &engine.state.map,
-            snapshot.tick,
-            land_cache_budget,
-        );
+        let step_result =
+            system
+                .land_cache
+                .step_rebuild(&engine.state.map, snapshot.tick, land_cache_budget);
         if let Some(started_at) = rebuild_started_at {
             crate::diag::record_startup_perf(
                 crate::diag::StartupMetric::LandCacheRebuild,
@@ -2744,7 +2764,10 @@ fn sample_nameplates(
     }
     // Re-anchor after a completed background rebuild too: an in-flight rebuild may have
     // snapshotted `owner_ids` before the local player moved during deployment.
-    if let Some((tick, x, y)) = local_spawn.or(refresh_just_completed.then_some(current_local_spawn).flatten()) {
+    if let Some((tick, x, y)) = local_spawn.or(refresh_just_completed
+        .then_some(current_local_spawn)
+        .flatten())
+    {
         system
             .land_cache
             .update_spawn_anchor(&engine.state.map, my_id, x, y);
@@ -2832,12 +2855,8 @@ fn sample_nameplates(
             state.land_bounds = land_bounds;
             refresh_nameplate_text_cache(text, state, player, style_key, dev, sf);
         } else {
-            let mut state = new_nameplate_visual_state(
-                player,
-                target_center,
-                target_size,
-                land_bounds,
-            );
+            let mut state =
+                new_nameplate_visual_state(player, target_center, target_size, land_bounds);
             refresh_nameplate_text_cache(text, &mut state, player, style_key, dev, sf);
             system.visuals.insert(player.id, state);
         }
@@ -2932,6 +2951,7 @@ fn new_nameplate_visual_state(
         text_style_key: None,
         troop_change_at: None,
         troop_change_positive: false,
+        drawn_avatar_px: 0.0,
     }
 }
 
@@ -3906,6 +3926,16 @@ fn paint_prepared_nameplate(
 }
 
 pub(crate) fn paint_prepared_avatar(text: &mut TextRenderer, avatar: AvatarPlan, alpha: f32) {
+    paint_prepared_avatar_charged(text, avatar, alpha, 0.0);
+}
+
+/// `charge` (0..1) lights the portrait in the sprite shader; used for the viewer's own kills.
+pub(crate) fn paint_prepared_avatar_charged(
+    text: &mut TextRenderer,
+    avatar: AvatarPlan,
+    alpha: f32,
+    charge: f32,
+) {
     let alpha = alpha * avatar.alpha;
     let tint = [1.0, 1.0, 1.0, alpha];
     match avatar.content {
@@ -3915,7 +3945,7 @@ pub(crate) fn paint_prepared_avatar(text: &mut TextRenderer, avatar: AvatarPlan,
                 text.push_sprite(avatar.center, size, previous, [1.0, 1.0, 1.0, alpha]);
                 text.push_sprite(avatar.center, size, uv, [1.0, 1.0, 1.0, alpha * mix]);
             } else {
-                text.push_sprite(avatar.center, size, uv, tint);
+                text.push_sprite_charged(avatar.center, size, uv, tint, charge);
             }
             if avatar.flash_alpha > 0.001 {
                 text.push_sprite(
@@ -3988,12 +4018,7 @@ fn emote_bubble_base_font_size(avatar_diameter: f32, viewport_w: f32, sf: f32) -
     (avatar_diameter * EMOTE_BUBBLE_FONT_RATIO).max(min_font * sf)
 }
 
-fn emote_bubble_max_width(
-    avatar_diameter: f32,
-    screen_w: f32,
-    safe: [f32; 4],
-    sf: f32,
-) -> f32 {
+fn emote_bubble_max_width(avatar_diameter: f32, screen_w: f32, safe: [f32; 4], sf: f32) -> f32 {
     let viewport_room = (screen_w - safe[1] - safe[3] - 4.0 * sf).max(1.0);
     (avatar_diameter * EMOTE_BUBBLE_MAX_WIDTH_RATIO)
         .max(EMOTE_BUBBLE_MIN_READABLE_WIDTH_PX * sf)
@@ -4054,8 +4079,7 @@ fn size_emote_bubble_content(
         (((max_width - 2.0 * padding_x).max(1.0)) / measured_width.max(1.0)).clamp(0.0, 1.0);
     let width = (measured_width * text_scale + 2.0 * padding_x).min(max_width);
     let visual_height = (visual_bounds[3] - visual_bounds[1]).max(0.0) * text_scale;
-    let height =
-        (visual_height + 2.0 * padding_y).max(anchor_size * EMOTE_BUBBLE_MIN_HEIGHT_RATIO);
+    let height = (visual_height + 2.0 * padding_y).max(anchor_size * EMOTE_BUBBLE_MIN_HEIGHT_RATIO);
 
     Some(EmoteBubbleContent {
         font_size: base_font_size * text_scale,
@@ -4281,7 +4305,12 @@ fn paint_emote_icon_bubble(
     };
     let alpha = motion.bubble_alpha;
     paint_emote_bubble_shell(text, layout, alpha, sf);
-    text.push_status_sprite(sprite, layout.center, 17.0 * sf * motion_scale, [1.0, 1.0, 1.0, alpha]);
+    text.push_status_sprite(
+        sprite,
+        layout.center,
+        17.0 * sf * motion_scale,
+        [1.0, 1.0, 1.0, alpha],
+    );
     true
 }
 

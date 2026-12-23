@@ -1,5 +1,5 @@
 use super::{
-    MapUpdateSample, MetricRing, ROLLING_PERF, StartupMetric, perf_capture_enabled, percentiles,
+    MapUpdateSample, MetricRing, ROLLING_PERF, StartupMetric, percentiles, perf_capture_enabled,
 };
 
 #[inline]

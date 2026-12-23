@@ -163,7 +163,9 @@ fn get_cell_terrain(hex: vec2<i32>) -> u32 {
 // The decay runs here: one texture load per pixel instead of a per-frame CPU
 // pass that repacks and re-uploads every tile that is merely darkening.
 const FLASH_ABILITY_BIT: u32 = 0x80000000u;
-const FLASH_TICK_MASK: u32 = 0x7FFFFFFFu;
+// The enemy closed a ring around this tile and annexed it (docs/annex-vfx.md).
+const FLASH_ANNEX_BIT: u32 = 0x40000000u;
+const FLASH_TICK_MASK: u32 = 0x3FFFFFFFu;
 // Fog fades out over 1.5 s, matching the old CPU decay rate.
 const FADE_DURATION_TICKS: f32 = 96.0;
 // A tile already dark on the first frame: never fade it in with the map.
@@ -186,17 +188,20 @@ fn tile_flash(cell: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(clamp(1.0 - f32(age) / duration, 0.0, 1.0), ability);
 }
 
-/// Seconds since an attack-fire tile changed hands, or -1 outside the burn window.
+/// Seconds since a tile started to burn, or -1. An annexed tile always burns, whoever took it;
+/// any other only if it is the local player's and changed hands inside the attack-fire window.
 /// Mirrors BURN_SECS in sow-client/src/render/world/blasts/attack.rs.
-fn attack_burn_age(cell: vec2<i32>) -> f32 {
-    let start = textureLoad(clock_texture, cell, 0).x & FLASH_TICK_MASK;
+fn attack_burn_age(cell: vec2<i32>, mine: bool) -> f32 {
+    let packed = textureLoad(clock_texture, cell, 0).x;
+    let start = packed & FLASH_TICK_MASK;
     let now = flash_now();
     if start == 0u || start > now {
         return -1.0;
     }
     let age = f32(now - start);
     let w = globals.attack_burn;
-    if age > w.x || age < w.y || age >= 128.0 {
+    let annexed = (packed & FLASH_ANNEX_BIT) != 0u;
+    if age >= 128.0 || (!annexed && (!mine || age > w.x || age < w.y)) {
         return -1.0;
     }
     return age / 64.0;
@@ -864,6 +869,8 @@ fn frontier_owner(packed: u32) -> u32 {
 // Owner texture bit 27: a tile in this 3x3 neighborhood is still ramping in.
 const CAPTURE_NEAR_BIT: u32 = 1u << 27u;
 const CAPTURE_RAMP_UNITS: f32 = 256.0;
+// 2^16 minus a little more than CAPTURE_WAVE_MAX_UNITS in map_renderer/gpu.rs.
+const CAPTURE_WAITING_UNITS: f32 = 49152.0;
 
 fn capture_sample(cell: vec2<i32>) -> u32 {
     if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(globals.map_size)) {
@@ -877,7 +884,9 @@ fn capture_sample(cell: vec2<i32>) -> u32 {
 fn capture_growth(captures: vec4<u32>) -> vec4<f32> {
     var age = vec4<f32>(globals.capture_now) - vec4<f32>(captures >> vec4<u32>(16u));
     age = age + 65536.0 * vec4<f32>(age < vec4<f32>(0.0));
-    let grown = clamp(age / CAPTURE_RAMP_UNITS, vec4<f32>(0.0), vec4<f32>(1.0));
+    // A stamp still ahead of the clock wraps to a huge age: that tile waits for its wave.
+    let grown = clamp(age / CAPTURE_RAMP_UNITS, vec4<f32>(0.0), vec4<f32>(1.0))
+        * vec4<f32>(age < vec4<f32>(CAPTURE_WAITING_UNITS));
     return mix(grown, vec4<f32>(1.0), vec4<f32>(captures == vec4<u32>(0u)));
 }
 
@@ -1689,8 +1698,8 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
         if owner_id == local_id && deploy_rim > 0.0 {
             base_color = mix(base_color, vec3<f32>(1.0, 0.62, 0.19), 0.42 * deploy_rim);
         }
-        if globals.attack_burn.z > 0.0 && is_land && owner_id == local_id && tile_owner == local_id {
-            burn_age = attack_burn_age(pixel_coords);
+        if globals.attack_burn.z > 0.0 && is_land && owner_id == tile_owner {
+            burn_age = attack_burn_age(pixel_coords, owner_id == local_id);
         }
         if burn_age >= 0.0 {
             // Live ember, soot that clears, and cooling cracks on freshly taken ground.
@@ -1955,7 +1964,7 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
                 base_color = mix(base_color, vec3<f32>(1.0, 0.80, 0.38), border_t * deploy_rim);
             }
             // The edge the fire just took burns red-hot before it settles.
-            if border_owner == local_id && burn_age >= 0.0 {
+            if border_owner == tile_owner && burn_age >= 0.0 {
                 base_color = mix(base_color, vec3<f32>(1.0, 0.30, 0.05), border_t * 0.85 * (1.0 - smoothstep(0.0, 0.6, burn_age)));
             }
 

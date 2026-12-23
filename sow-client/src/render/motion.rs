@@ -341,6 +341,13 @@ pub(crate) fn cascade_callout_motion(
     })
 }
 
+/// Envelope of the fire behind a streak callout: it flares with the pop, burns, and dies down just
+/// before the label leaves.
+pub(crate) fn streak_fire_power(elapsed: f32, duration: f32) -> f32 {
+    let flare = 1.3 * smoothstep(elapsed / 0.10) - 0.3 * smoothstep((elapsed - 0.10) / 0.35);
+    flare * (1.0 - smoothstep((elapsed - (duration - 0.48)) / 0.44))
+}
+
 /// Coin payout drift: quick fade-in, soft scale settle, decelerating rise, smooth taper.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TradePopupMotion {
@@ -376,6 +383,53 @@ pub(crate) fn trade_popup_motion(
     })
 }
 
+/// Entrance of the death nameplate: the dove lands first, then the avatar, then the name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DeathRowMotion {
+    pub dove_scale: f32,
+    /// Clockwise turn in radians.
+    pub dove_angle: f32,
+    pub avatar_scale: f32,
+    pub avatar_alpha: f32,
+    pub name_alpha: f32,
+    /// Distance left to travel, in logical pixels.
+    pub name_slide_px: f32,
+}
+
+/// `direction` (±1) and `phase` (turns) keep doves of simultaneous deaths out of step.
+pub(crate) fn death_row_motion(
+    elapsed: f32,
+    direction: f32,
+    phase: f32,
+    reduced_motion: bool,
+) -> DeathRowMotion {
+    const STEP: f32 = 0.07;
+    const ENTER: f32 = 0.16;
+    const SWAY_SECS: f32 = 1.1;
+    if reduced_motion {
+        return DeathRowMotion {
+            dove_scale: 1.0,
+            dove_angle: 0.0,
+            avatar_scale: 1.0,
+            avatar_alpha: 1.0,
+            name_alpha: 1.0,
+            name_slide_px: 0.0,
+        };
+    }
+    let elapsed = elapsed.max(0.0);
+    let avatar = ease_out_cubic(((elapsed - STEP) / ENTER).clamp(0.0, 1.0));
+    let name = ease_out_cubic(((elapsed - 2.0 * STEP) / ENTER).clamp(0.0, 1.0));
+    let sway = 0.09 * ((elapsed / SWAY_SECS + phase) * std::f32::consts::TAU).sin();
+    DeathRowMotion {
+        dove_scale: lerp(0.5, 1.0, spring_overshoot(elapsed / 0.42)),
+        dove_angle: direction * (sway - 0.20 * (-6.0 * elapsed).exp()),
+        avatar_scale: lerp(0.7, 1.0, avatar),
+        avatar_alpha: avatar,
+        name_alpha: name,
+        name_slide_px: 6.0 * (1.0 - name),
+    }
+}
+
 /// Procedural parameters for the StarCraft-style ground selection / hover ghost ring.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SelectionRingMotion {
@@ -386,8 +440,7 @@ pub(crate) struct SelectionRingMotion {
     pub acquire: f32,
 }
 
-pub(crate) const BUILDING_SELECTION_TAP_SECS: f32 = 0.38;
-const BUILDING_SELECTION_POP_SECS: f32 = 0.12;
+const SELECTION_ACQUIRE_SECS: f32 = 0.38;
 
 /// Selected building ring: crisp lock-on snap, outward acquisition ripple, dignified rotation.
 pub(crate) fn building_selection_ring_motion(
@@ -418,8 +471,8 @@ pub(crate) fn building_selection_ring_motion(
         1.0
     };
     let alpha = 0.96 * smoothstep((elapsed / 0.07).clamp(0.0, 1.0));
-    let acquire = if elapsed < BUILDING_SELECTION_TAP_SECS {
-        let u = 1.0 - (elapsed / BUILDING_SELECTION_TAP_SECS);
+    let acquire = if elapsed < SELECTION_ACQUIRE_SECS {
+        let u = 1.0 - (elapsed / SELECTION_ACQUIRE_SECS);
         u * u
     } else {
         0.0
@@ -435,24 +488,86 @@ pub(crate) fn building_selection_ring_motion(
     }
 }
 
-/// One-shot shrink-pop and glow pulse for selecting a building.
-pub(crate) fn building_selection_tap_motion(elapsed: f32, reduced_motion: bool) -> (f32, f32) {
-    if reduced_motion
-        || !elapsed.is_finite()
-        || elapsed < 0.0
-        || elapsed >= BUILDING_SELECTION_TAP_SECS
-    {
-        return (1.0, 0.0);
+/// Tutorial target building: `(reach, breath, shine)` for `push_building_glow`. The halo lands
+/// from wide, then breathes, and a band of light crosses the building every 2.2 s.
+/// The shine runs past both sides (-0.3 to 1.65) because the band is slanted.
+pub(crate) fn building_target_glow_motion(
+    elapsed: f32,
+    reduced_motion: bool,
+) -> (f32, f32, Option<f32>) {
+    if reduced_motion || !elapsed.is_finite() {
+        return (1.0, 1.0, None);
     }
+    let elapsed = elapsed.max(0.0);
+    let settle = 1.0 - (elapsed / 0.4).clamp(0.0, 1.0);
+    let breath = 0.5 + 0.5 * (elapsed * std::f32::consts::TAU / 1.4).cos();
+    let sweep = elapsed.rem_euclid(2.2) / 0.7;
+    (
+        1.0 + 1.2 * settle * settle,
+        breath,
+        (sweep < 1.0).then_some(-0.3 + 1.95 * sweep),
+    )
+}
 
-    if elapsed < BUILDING_SELECTION_POP_SECS {
-        let t = elapsed / BUILDING_SELECTION_POP_SECS;
-        (lerp(0.86, 1.08, ease_out_cubic(t)), smoothstep(t))
+/// How a building answers the tap that selects it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct BuildingSelectMotion {
+    /// Width and height factors; the caller keeps the base planted.
+    pub scale: [f32; 2],
+    /// Height off the ground, in building heights.
+    pub lift: f32,
+    /// Ring flash: full on the press, gone when it settles.
+    pub flash: f32,
+    /// Ring ripple, fired by the landing.
+    pub ripple: f32,
+    /// One band of light crossing the building on the landing.
+    pub shine: Option<f32>,
+}
+
+/// Selecting a building: it gives under the finger, hops, lands and settles in half a second.
+/// One continuous curve (no stacked springs), so it never jumps between beats.
+pub(crate) fn building_select_motion(elapsed: f32, reduced_motion: bool) -> BuildingSelectMotion {
+    const PRESS: f32 = 0.07;
+    const LAND: f32 = 0.25;
+    const SETTLE: f32 = 0.5;
+    const SHINE_SECS: f32 = 0.5;
+    let rest = BuildingSelectMotion {
+        scale: [1.0; 2],
+        lift: 0.0,
+        flash: 0.0,
+        ripple: 0.0,
+        shine: None,
+    };
+    if reduced_motion || !elapsed.is_finite() || !(0.0..LAND + SHINE_SECS).contains(&elapsed) {
+        return rest;
+    }
+    let (height, lift) = if elapsed < PRESS {
+        (1.0 - 0.14 * smoothstep(elapsed / PRESS), 0.0)
+    } else if elapsed < LAND {
+        let t = (elapsed - PRESS) / (LAND - PRESS);
+        let arc = 4.0 * t * (1.0 - t);
+        (lerp(0.86, 0.91, t) + 0.2 * arc, 0.14 * arc)
     } else {
-        let t = (elapsed - BUILDING_SELECTION_POP_SECS)
-            / (BUILDING_SELECTION_TAP_SECS - BUILDING_SELECTION_POP_SECS);
-        let settle = smoothstep(t);
-        (lerp(1.08, 1.0, settle), 1.0 - settle)
+        let t = ((elapsed - LAND) / (SETTLE - LAND)).clamp(0.0, 1.0);
+        let fade = (1.0 - t) * (1.0 - t);
+        (
+            1.0 - 0.09 * fade * (t * std::f32::consts::PI * 2.5).cos(),
+            0.0,
+        )
+    };
+    let since_land = elapsed - LAND;
+    let ripple = if since_land >= 0.0 {
+        (1.0 - since_land / 0.36).max(0.0).powi(2)
+    } else {
+        0.0
+    };
+    BuildingSelectMotion {
+        // Volume holds: what it loses in height it gains in width.
+        scale: [1.0 + (1.0 - height) * 0.7, height],
+        lift,
+        flash: smoothstep(elapsed / 0.05) * (1.0 - smoothstep((elapsed - 0.1) / 0.4)),
+        ripple,
+        shine: (since_land >= 0.0).then(|| -0.3 + 1.95 * since_land / SHINE_SECS),
     }
 }
 

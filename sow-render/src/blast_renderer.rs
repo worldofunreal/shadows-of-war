@@ -67,6 +67,13 @@ pub const BLAST_KIND_SAM_DEBRIS: f32 = 49.0;
 pub const BLAST_KIND_SAM_SMOKE: f32 = 50.0;
 pub const BLAST_KIND_SAM_VAPOR: f32 = 51.0;
 
+// Annexation (docs/annex-vfx.md) and the attacker's Era weapon over the attack fire; the
+// weapon's Era rides in `outer_radius` (docs/attack-themes.md).
+pub const BLAST_KIND_ANNEX_PILLAR: f32 = 52.0;
+pub const BLAST_KIND_ARMS_SHOT: f32 = 53.0;
+pub const BLAST_KIND_ARMS_HIT: f32 = 54.0;
+pub const BLAST_KIND_ARMS_UNIT: f32 = 55.0;
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct BlastGlobals {

@@ -119,8 +119,7 @@ pub(crate) fn render_overlays(
             } else {
                 1.0
             },
-            (dev.vfx_blasts && !ui.app.settings_state.reduced_motion)
-                .then_some(&ui.blast_scene),
+            (dev.vfx_blasts && !ui.app.settings_state.reduced_motion).then_some(&ui.blast_scene),
             leaderboard_top_three,
             ui.tutorial_active
                 .then_some(ui.tutorial_marker_player_id)
@@ -925,6 +924,18 @@ fn render_buildings(
         }
     }
 
+    // The tutorial's target building, until its own card is open.
+    let glow_target = ui
+        .tutorial_building_glow
+        .filter(|_| ui.tutorial_active)
+        .and_then(|(id, started)| {
+            let target = snapshot.buildings.iter().find(|b| b.id == id)?;
+            Some((target.tile_idx, target.kind, started))
+        })
+        .filter(|(tile, ..)| selected_tile != Some(*tile));
+    let mut glow_instance = None;
+    let mut selected_instance = None;
+
     let mut celebration_budget = 24usize;
     let hovered_tile = next_hovered_building.map(|(tile, _)| tile);
     let pulse = if reduced_motion {
@@ -948,11 +959,13 @@ fn render_buildings(
         }
         let center = world_to_screen(building.bx, building.by, input, sf);
         let is_selected = selected_tile == Some(building.tile_idx);
+        let is_glow_target = glow_target
+            .is_some_and(|(tile, kind, _)| tile == building.tile_idx && kind == building.kind);
         let metrics = lod.metrics(
             building.kind,
             building.level,
             zoom_scaled,
-            is_selected || building.local_work,
+            is_selected || building.local_work || is_glow_target,
         );
         if !metrics.visible {
             continue;
@@ -999,23 +1012,16 @@ fn render_buildings(
                 lift_y -= 2.2 * sf * t;
                 sprite_tint = [1.08, 1.08, 1.04, alpha];
             }
-            // Queue 1: Selection — Disney squash & stretch + damped spring wobble.
+            // Queue 1: Selection — press, hop and land with the base planted.
             if let Some(menu) = selected_menu
                 && menu.tile_idx == tile_idx
             {
-                let elapsed = now.duration_since(menu.opened_at).as_secs_f32();
-                let t =
-                    (elapsed / crate::render::motion::BUILDING_SELECTION_TAP_SECS).clamp(0.0, 1.0);
-                let (tap_scale, _) =
-                    crate::render::motion::building_selection_tap_motion(elapsed, reduced_motion);
-                // Anticipation squash (t < 0.14) -> stretch & damped wobble.
-                let env = (-6.5 * t).exp();
-                let osc = (t * 22.0 - 0.6).sin();
-                let stretch = env * osc * 0.16;
-                sx *= tap_scale * (1.0 - stretch * 0.85);
-                sy *= tap_scale * (1.0 + stretch);
-                lift_y -= (stretch.max(0.0)) * building_size[1] * 0.12;
-                sprite_tint = [1.14, 1.12, 1.04, alpha];
+                let elapsed = now.saturating_duration_since(menu.opened_at).as_secs_f32();
+                let select = crate::render::motion::building_select_motion(elapsed, reduced_motion);
+                sx *= select.scale[0];
+                sy *= select.scale[1];
+                lift_y += building_size[1] * ((1.0 - select.scale[1]) * 0.5 - select.lift);
+                sprite_tint = [1.10, 1.10, 1.05, alpha];
             }
             // Queue 2: Upgrade sent — anticipation squash then upward launch impulse.
             if let Some(started) = building_action_pulses.get(&tile_idx) {
@@ -1149,6 +1155,12 @@ fn render_buildings(
                 building_scale,
                 is_selected || is_hovered,
             );
+            if is_selected {
+                selected_instance = Some((building_instance, building.under_construction));
+            }
+            if is_glow_target {
+                glow_instance = Some((building_instance, building.bx, building.by, building_size));
+            }
         }
 
         if is_pure_sprite
@@ -1197,6 +1209,57 @@ fn render_buildings(
                     celebration_budget -= count;
                 }
             }
+        }
+    }
+    // The selected building's own outline, in its ring's colour (`render_building_selection_focus`).
+    if let (Some(menu), Some((instance, under_construction))) = (selected_menu, selected_instance) {
+        let elapsed = now.saturating_duration_since(menu.opened_at).as_secs_f32();
+        let ring = crate::render::motion::building_selection_ring_motion(elapsed, reduced_motion);
+        let select = crate::render::motion::building_select_motion(elapsed, reduced_motion);
+        let (color, rim) = if under_construction {
+            ([0.28, 0.92, 0.92, 0.8 * ring.alpha], [0.90, 0.99, 1.0])
+        } else {
+            ([0.22, 0.98, 0.56, 0.8 * ring.alpha], [0.88, 1.0, 0.94])
+        };
+        text.push_building_glow(
+            instance,
+            building_scale,
+            sf,
+            color,
+            rim,
+            0.7 + 0.5 * select.flash,
+            0.35 * ring.pulse + 0.65 * select.flash,
+            select.shine,
+        );
+    }
+    // Over every building, so a neighbour never hides which one to tap.
+    if let (Some((_, _, started)), Some((instance, bx, by, size))) = (glow_target, glow_instance) {
+        let elapsed = now.saturating_duration_since(started).as_secs_f32();
+        let (reach, breath, shine) =
+            crate::render::motion::building_target_glow_motion(elapsed, reduced_motion);
+        if !text.push_building_glow(
+            instance,
+            building_scale,
+            sf,
+            [1.0, 0.72, 0.2, 1.0],
+            [1.0, 0.95, 0.72],
+            reach,
+            breath,
+            shine,
+        ) {
+            // Zoomed out to a plain marker: there is no silhouette, so a gold ring says it.
+            let (center, radius) = building_ground_ring_geometry(bx, by, size, input, sf);
+            text.push_selection_ring(
+                center,
+                radius.map(|r| r * (0.9 + 0.1 * reach)),
+                sf,
+                0.0,
+                0.0,
+                breath,
+                0.0,
+                [1.0, 0.72, 0.2, 0.95],
+                [1.0, 0.95, 0.72, 0.7 + 0.5 * breath],
+            );
         }
     }
     // Render buildings destroyed by an active nuke or demolition through pre-wave seismic tremor,
@@ -1268,7 +1331,9 @@ fn render_buildings(
                         )
                     };
                     let pre_center = [base_center[0] + jitter[0], base_center[1] + jitter[1]];
-                    text.push_building_sprite_burn(pre_center, base_size, uv_rect, tint, burn);
+                    text.push_building_sprite_burn(
+                        pre_center, base_size, uv_rect, tint, burn, 0.0, [0.0; 2],
+                    );
                     if building.kind == BuildingKind::MissileSilo
                         || (building.kind == BuildingKind::MilitaryCamp
                             && building.level >= BuildingKind::STRATEGIC_LEVEL)
@@ -1321,13 +1386,19 @@ fn render_buildings(
                             uv_rect,
                             [1.45, 1.24 - 0.22 * u, 0.92 - 0.45 * u, 1.0],
                             burn,
+                            0.0,
+                            [0.0; 2],
                         );
                     } else {
                         let p = ((ct - 0.18) / 0.82).clamp(0.0, 1.0);
                         let p_ease = 1.0 - (1.0 - p) * (1.0 - p);
-                        let core_alpha = (1.0 - p * p).clamp(0.0, 1.0);
-
-                        // Buckling foundation pancake collapse + charring from molten orange to soot.
+                        // Buckling pancake collapse while an ember edge eats it from the side that
+                        // faces the blast, on the sprite's own quad. Reduced motion: a plain fade.
+                        let (core_alpha, scorch) = if reduced_motion {
+                            ((1.0 - p * p).clamp(0.0, 1.0), 0.0)
+                        } else {
+                            (1.0, p.max(0.01))
+                        };
                         let sx = if reduced_motion {
                             1.0 - 0.25 * p
                         } else {
@@ -1353,14 +1424,14 @@ fn render_buildings(
                         } else {
                             (p * 42.0 + phase_ang).sin() * (1.0 - p) * 1.4 * sf
                         };
-                        let char_mix = (p * 1.35).clamp(0.0, 1.0);
+                        let cooled = (p * 1.35).clamp(0.0, 1.0);
                         let core_tint = [
-                            1.25 * (1.0 - char_mix) + 0.15 * char_mix,
-                            0.44 * (1.0 - char_mix) + 0.12 * char_mix,
-                            0.10 * (1.0 - char_mix) + 0.10 * char_mix,
+                            1.45 - 0.85 * cooled,
+                            1.02 - 0.50 * cooled,
+                            0.47 + 0.01 * cooled,
                             core_alpha,
                         ];
-                        text.push_building_sprite(
+                        text.push_building_sprite_burn(
                             [
                                 base_center[0] + dir[0] * drift + perp[0] * vibration,
                                 base_center[1] + dir[1] * drift + sink,
@@ -1368,6 +1439,9 @@ fn render_buildings(
                             [base_size[0] * sx, base_size[1] * sy],
                             uv_rect,
                             core_tint,
+                            0.0,
+                            scorch,
+                            dir,
                         );
 
                         // 2. Ballistic UV-split structural shatter shards (zero extra textures/passes).
@@ -1992,8 +2066,8 @@ fn render_building_selection_focus(
     let (ring_center, base_radius) =
         building_ground_ring_geometry(bx, by, building_size, input, sf);
     let elapsed = now.saturating_duration_since(menu.opened_at).as_secs_f32();
-    let (tap_scale, tap_glow) =
-        crate::render::motion::building_selection_tap_motion(elapsed, reduced_motion);
+    let select = crate::render::motion::building_select_motion(elapsed, reduced_motion);
+    let tap_glow = select.flash;
     let motion = crate::render::motion::building_selection_ring_motion(elapsed, reduced_motion);
     let (ring_color, core_glow) = if under_construction {
         (
@@ -2028,12 +2102,12 @@ fn render_building_selection_focus(
     };
     text.push_selection_ring(
         ring_center,
-        [base_radius[0] * tap_scale, base_radius[1] * tap_scale],
+        base_radius.map(|r| r * motion.scale),
         sf,
         1.0,
         motion.phase,
         motion.pulse,
-        motion.acquire,
+        select.ripple,
         ring_color,
         core_glow,
     );
