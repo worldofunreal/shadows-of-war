@@ -138,6 +138,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeStepId: string | null = null,
         hostNudgeFired = false,
         lastHostStepId: string | null = null,
+        // The pose last shown, kept across story gaps and dialogs, and what the step had asked for.
+        shownPose = { step: "", asked: "", sprite: "" },
         lastCalloutText = "",
         lastHostSprite: string | null = null,
         hostPosePendingName = "",
@@ -969,8 +971,21 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearHostState();
             return false;
         }
-        const hostSpriteName = String(context.hostSpriteOverride || hostConfig.sprite);
-        const hostIdleName = String(context.hostIdleOverride || hostConfig.idle || "breathe");
+        // Schools chain in any order, so the view guarantees it: a new step never reuses the pose on
+        // screen. She falls back to bossy pointing, or presenting when pointing was the one.
+        const asked = String(context.hostSpriteOverride || hostConfig.sprite);
+        if (shownPose.step !== step.id || shownPose.asked !== asked) {
+            const repeats = shownPose.step !== step.id && shownPose.sprite === asked;
+            shownPose = {
+                step: step.id,
+                asked,
+                sprite: !repeats ? asked : asked === "six_sky_pointing" ? "six_sky_presenting" : "six_sky_pointing",
+            };
+        }
+        const hostSpriteName = shownPose.sprite;
+        let hostIdleName = String(context.hostIdleOverride || hostConfig.idle || "breathe");
+        // The finger bob follows the art actually shown.
+        if (hostSpriteName !== asked) hostIdleName = hostSpriteName === "six_sky_pointing" ? "point_bob" : "breathe";
         const spriteSrc = options.asset("campaign/sprites/" + hostSpriteName + ".webp");
         const stepChanged = lastHostStepId !== step.id;
         const spriteChanged = lastHostSprite !== hostSpriteName;
@@ -1393,15 +1408,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     function preparePortraits(definition: CampaignDefinition) {
         if (preparedDefinitions.has(definition)) return;
         preparedDefinitions.add(definition);
-        if (definition.episode_id === "deploy_ffa") {
-            for (const spriteName of ["six_sky_pose", "six_sky_pointing", "six_sky_celebrate"]) {
-                portraitImage(
-                    options.asset("campaign/sprites/" + spriteName + ".webp"),
-                    "six_sky",
-                    "preload_" + spriteName,
-                    definition.episode_id,
-                );
-            }
+        const hostSprites = new Set<string>();
+        for (const step of definition.steps || []) {
+            const host = step.host && typeof step.host === "object" ? step.host : null;
+            if (host?.sprite) hostSprites.add(String(host.sprite));
+        }
+        for (const spriteName of hostSprites) {
+            portraitImage(
+                options.asset("campaign/sprites/" + spriteName + ".webp"),
+                "six_sky",
+                "preload_" + spriteName,
+                definition.episode_id,
+            );
         }
         const roster = typeof options.roster === "function" ? options.roster() : options.roster;
         (Object.entries(definition.speakers || {}) as [string, CampaignRecord][]).forEach(

@@ -106,7 +106,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -179,7 +179,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_camera_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_camera_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -240,9 +240,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -304,9 +304,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -336,9 +336,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -363,9 +363,9 @@
         "gesture": "tap"
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_celebrate",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "cheer",
         "side": "auto"
       },
       "pause_game": true,
@@ -415,7 +415,7 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
         "idle": "breathe",
         "side": "right"
@@ -458,7 +458,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_ratio_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_ratio_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -505,7 +505,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_reach_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_tribe_reach_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -595,7 +595,7 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_oops",
         "enter": "swap_pop",
         "idle": "breathe",
         "side": "left"
@@ -620,9 +620,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -658,9 +658,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -731,7 +731,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_return_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_tribe_return_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -758,9 +758,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -798,9 +798,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -829,7 +829,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_tribe_eaten_title",
       "body_key": "tutorial.campaign_deploy_ffa_tribe_eaten_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_thinking",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -885,7 +885,7 @@
         "seconds": 1.6
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -906,9 +906,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -940,9 +940,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -985,7 +985,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_tower_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_tower_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1039,9 +1039,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1073,7 +1073,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_city_districts_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_city_districts_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_scheming",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1091,7 +1091,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_era2_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_era2_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1150,9 +1150,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": true,
@@ -1188,9 +1188,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1233,7 +1233,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_farm_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_farm_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1287,9 +1287,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1316,7 +1316,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_ask_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_ask_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1382,9 +1382,9 @@
       "dim_outside": true,
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -1440,9 +1440,9 @@
         "value": 1
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shrug",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1482,7 +1482,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_factory_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_factory_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1536,9 +1536,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1576,7 +1576,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_trading_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_trading_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1630,9 +1630,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1670,7 +1670,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_camp_school_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_camp_school_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1724,9 +1724,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1763,7 +1763,7 @@
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -1864,9 +1864,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -1928,9 +1928,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shrug",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -1997,7 +1997,7 @@
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_shrug",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2055,9 +2055,9 @@
       "dim_outside": true,
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shrug",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -2095,7 +2095,7 @@
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_shocked",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2156,9 +2156,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2239,7 +2239,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
       "body_key": "tutorial.campaign_deploy_ffa_allies_turn_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2257,7 +2257,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_coast_city_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_coast_city_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2310,9 +2310,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2345,7 +2345,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_naval_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_naval_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2400,9 +2400,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2429,7 +2429,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_warship_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_warship_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2484,9 +2484,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2547,7 +2547,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_warship_orders_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_warship_orders_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2574,9 +2574,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": true,
@@ -2602,9 +2602,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2636,9 +2636,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2670,9 +2670,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": true,
@@ -2698,7 +2698,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_nuclear_era_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_nuclear_era_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2758,9 +2758,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -2792,7 +2792,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_nuclear_camp_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_nuclear_camp_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -2846,9 +2846,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -2922,9 +2922,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -2957,7 +2957,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_rankings_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_rankings_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -3012,9 +3012,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3060,7 +3060,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_atom_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_atom_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_scheming",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -3117,9 +3117,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -3199,9 +3199,9 @@
         "value": 1
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shocked",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -3245,9 +3245,9 @@
         "value": 1
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_oops",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -3270,7 +3270,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_nuke_warning_title",
       "body_key": "tutorial.campaign_deploy_ffa_nuke_warning_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -3360,9 +3360,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3420,9 +3420,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -3458,9 +3458,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3496,9 +3496,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -3534,9 +3534,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_thinking",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3596,9 +3596,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -3665,9 +3665,9 @@
         "gesture": "hover"
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -3686,7 +3686,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_upgrade_all_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_upgrade_all_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -3772,9 +3772,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -3793,7 +3793,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_automator_basics_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_automator_basics_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -3849,9 +3849,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3907,9 +3907,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -3953,9 +3953,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -3991,9 +3991,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -4067,9 +4067,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -4102,9 +4102,9 @@
       "title_key": "tutorial.campaign_deploy_ffa_mirv_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_mirv_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_pointing",
         "enter": "slide_left",
-        "idle": "breathe",
+        "idle": "point_bob",
         "side": "left"
       },
       "next": "deploy_ffa_mirv_select",
@@ -4129,9 +4129,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -4198,9 +4198,9 @@
         "gesture": "hover"
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shocked",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -4219,7 +4219,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_boat_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_boat_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4241,9 +4241,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -4274,9 +4274,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -4305,7 +4305,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_cross_menu_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_cross_menu_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4327,9 +4327,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -4369,7 +4369,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_cross_finish_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_cross_finish_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4391,9 +4391,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -4419,7 +4419,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_automator_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_automator_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4475,9 +4475,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": false,
@@ -4524,7 +4524,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_dominate_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_dominate_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4592,7 +4592,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_era3_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_era3_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -4651,9 +4651,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "left"
       },
       "pause_game": true,
@@ -4690,9 +4690,9 @@
       },
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -5258,7 +5258,7 @@
         "follow": false
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_oops",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -5285,9 +5285,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -5331,7 +5331,7 @@
         "follow": false
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_shocked",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -5358,9 +5358,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -5409,7 +5409,7 @@
       "title_key": "tutorial.campaign_deploy_ffa_ask_intro_title",
       "body_key": "tutorial.campaign_deploy_ffa_ask_intro_body",
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -5475,9 +5475,9 @@
       "dim_outside": true,
       "show_progress": true,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_presenting",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": true,
@@ -5533,9 +5533,9 @@
         "value": 1
       },
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_shrug",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -5568,7 +5568,7 @@
         "seconds": 2
       },
       "host": {
-        "sprite": "six_sky_pose",
+        "sprite": "six_sky_shocked",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
@@ -5629,9 +5629,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_scheming",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
@@ -5672,9 +5672,9 @@
       },
       "show_progress": false,
       "host": {
-        "sprite": "six_sky_pointing",
+        "sprite": "six_sky_pose",
         "enter": "swap_pop",
-        "idle": "point_bob",
+        "idle": "breathe",
         "side": "auto"
       },
       "pause_game": false,
