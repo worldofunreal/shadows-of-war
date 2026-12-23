@@ -519,7 +519,7 @@ export function validateSteps(context: CampaignValidationContext) {
         }
         if (own(step, "camera")) {
             const camera = step.camera;
-            knownFields(camera, ["shot", "from", "to", "seconds", "machinima", "follow"], step, "camera");
+            knownFields(camera, ["shot", "from", "to", "seconds", "machinima", "follow", "pull_out"], step, "camera");
             if (!object(camera) || !CAMERA_SHOTS.includes(camera.shot))
                 issue(step, "camera.shot", "Choose a reveal, threat or link shot.");
             if (object(camera) && own(camera, "machinima") && typeof camera.machinima !== "boolean")

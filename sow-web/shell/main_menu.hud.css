@@ -438,16 +438,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
   isolation: isolate;
 }
 
-/* Quarter marks, so the army's share of its cap reads at a glance. */
 .sow-hud__nameplate-bar::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 2;
-  background:
-    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 25% 0 / 1px 100% no-repeat,
-    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 50% 0 / 1px 100% no-repeat,
-    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 75% 0 / 1px 100% no-repeat;
   box-shadow: inset 0 2px 3px rgb(0 0 0 / 28%);
   pointer-events: none;
 }
@@ -461,7 +456,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
   width: 0;
   background: var(--sow-nameplate-troop-fill);
   border-radius: 6px;
-  border-inline-end: 1px solid rgb(240 255 205 / 88%);
   box-shadow: 0 0 6px rgb(118 219 54 / 30%);
 }
 
@@ -473,30 +467,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 [dir="rtl"] .sow-hud__nameplate-bar > #sow-hud-nameplate-fill {
   transform: translateX(calc((1 - var(--sow-fill, 0)) * 100%));
-}
-
-.sow-hud__nameplate-bar.has-pending > #sow-hud-nameplate-fill {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-  border-inline-end: 0;
-  box-shadow: none;
-}
-
-.sow-hud__nameplate-bar .sow-hud__nameplate-pending {
-  z-index: 1;
-  background:
-    repeating-linear-gradient(
-      -45deg,
-      rgb(255 255 255 / 22%) 0 4px,
-      rgb(255 255 255 / 6%) 4px 8px
-    ),
-    var(--sow-fill-pending-wash),
-    var(--sow-nameplate-troop-fill);
-  border-radius: 0;
-  border-start-end-radius: 6px;
-  border-end-end-radius: 6px;
-  border-inline-start: 1.5px solid rgb(255 255 255 / 82%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 48%);
 }
 
 .sow-hud__nameplate-bar > span {

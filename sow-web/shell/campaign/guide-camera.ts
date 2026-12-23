@@ -60,7 +60,10 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
             (vertical + 8) / Math.max(1, ey)) * scale;
         strike = Math.max(floor, clear, Math.min(strike, fit));
     }
-    const [min, max] = building ? [camera.build_zoom || 0, ceiling]
+    // `camera.pull_out`: end at most that far out from the zoom-in lesson's scale; never zooms in.
+    const pull = Number(step.camera?.pull_out) || 0;
+    const [min, max] = pull ? [0, (Number(facts?.camera_zoom_target) || 10) * pull]
+        : building ? [camera.build_zoom || 0, ceiling]
         : ship || expand ? [10, Math.max(10, opening)]
         : zoomMode === "strike" ? [strike, strike]
         : zoomMode === "territory" || zoomMode === "crossing" ? [opening, Math.max(opening, 10)]

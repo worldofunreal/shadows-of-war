@@ -966,6 +966,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (["drag", "hover"].includes(step.guide.gesture))
                     context.gestureHint = context.hintOverride;
             }
+            // Desktop only: a step may name its keyboard shortcut.
+            const keysHintKey = stepTextKey(step, "_desktop_hint");
+            if (context.zoomMode !== "pinch" && hasText(keysHintKey)) context.hintOverride = tr(keysHintKey);
             if (step.guide?.target === "deploy_timer") {
                 const secs = Number(hud?.spawn_timer_secs);
                 if (Number.isFinite(secs)) {

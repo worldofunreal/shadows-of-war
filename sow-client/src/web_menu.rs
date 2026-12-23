@@ -2661,7 +2661,10 @@ impl SowApp {
                     self.process_ui_actions(Some(UiAction::ZoomOut));
                 }
                 WebMenuCommand::CenterCamera => {
-                    self.process_ui_actions(Some(UiAction::CenterCamera));
+                    // Space reaches here from anywhere: a system camera move is not interrupted.
+                    if !self.camera_input_locked() {
+                        self.process_ui_actions(Some(UiAction::CenterCamera));
+                    }
                 }
                 WebMenuCommand::CenterRadialHome => self.center_radial_home(),
                 WebMenuCommand::ToggleDevSidebar => {

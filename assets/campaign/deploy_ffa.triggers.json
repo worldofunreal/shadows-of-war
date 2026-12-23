@@ -431,10 +431,12 @@
       "next": "deploy_ffa_expand_spread",
       "objective": "expansion",
       "hold_after_complete_ms": 1500,
+      "wait_for_camera_settle": true,
       "camera": {
         "shot": "link",
         "to": "player",
-        "seconds": 1.6
+        "seconds": 1.6,
+        "pull_out": 0.75
       }
     },
     {
