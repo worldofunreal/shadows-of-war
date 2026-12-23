@@ -603,6 +603,10 @@ export function create(
             // A state: the rankings sheet the previous step opened is closed again.
             current = facts.leaderboard_open === true ? 0 : 1;
             target = 1;
+        } else if (trigger.type === "council_closed") {
+            // A state: the X, the robot button, Escape, another panel or an Era offer all close it.
+            current = facts.council_open === true ? 0 : 1;
+            target = 1;
         } else if (trigger.type === "nuke_landed") {
             // A state, not a count: every nuke the player fired has detonated or been shot down.
             current = Number(facts.nukes_in_flight || 0) === 0 ? 1 : 0;

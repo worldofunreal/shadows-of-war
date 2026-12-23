@@ -1794,6 +1794,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         };
                     }
                 }
+                // The Automator closed before the choice was made: the robot button opens it again.
+                if (guide.target.startsWith("hud_council_")) {
+                    const robot = window.SOWCampaignView.resolveUiTarget("hud_council", document);
+                    if (robot && !robot.matches(":disabled") && robot.getClientRects().length > 0)
+                        return {
+                            ...window.SOWCampaignView.resolveUiAnchor(robot),
+                            control: robot,
+                            instruction: tr("tutorial.hand_" + (zoomMode() === "pinch" ? "tap" : "click")),
+                            hintOverride: tr("tutorial.campaign_deploy_ffa_automator_basics_open_hint"),
+                        };
+                }
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];
                 const panelBuilding = panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind]);
                 // The sheet is closed: the tap is on the building, so the labels say that, not the sheet's action.

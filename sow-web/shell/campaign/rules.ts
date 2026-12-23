@@ -85,6 +85,7 @@ export const METRICS: Record<string, string> = {
     nuke_landed: "nukes_in_flight",
     incoming_nuke_landed: "incoming_nukes_resolved",
     rankings_closed: "leaderboard_open",
+    council_closed: "council_open",
     deployment_over: "deployment_active",
     port_site: "port_site_ready",
     elapsed: "elapsed_seconds",

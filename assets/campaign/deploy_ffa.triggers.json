@@ -3940,9 +3940,8 @@
       "title_key": "tutorial.campaign_deploy_ffa_automator_basics_close_title",
       "hint_key": "tutorial.campaign_deploy_ffa_automator_basics_close_hint",
       "trigger": {
-        "type": "ui",
+        "type": "council_closed",
         "scope": "step",
-        "action": "hud_council_close",
         "value": 1
       },
       "guide": {
@@ -4537,9 +4536,8 @@
       "title_key": "tutorial.campaign_deploy_ffa_automator_close_title",
       "hint_key": "tutorial.campaign_deploy_ffa_automator_close_hint",
       "trigger": {
-        "type": "ui",
+        "type": "council_closed",
         "scope": "step",
-        "action": "hud_council_close",
         "value": 1
       },
       "guide": {
@@ -4557,7 +4555,8 @@
       "pause_game": false,
       "dim_outside": false,
       "next": "deploy_ffa_dominate_intro",
-      "objective": "automator"
+      "objective": "automator",
+      "hold_after_complete_ms": 1000
     },
     {
       "id": "deploy_ffa_dominate_intro",
