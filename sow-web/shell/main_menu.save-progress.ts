@@ -234,13 +234,6 @@ export function createSaveProgress(deps: Dependencies) {
     function renderCoach() {
         if (!tour) return;
         const stop = tour.stops[tour.index];
-        const target = stop && document.querySelector<HTMLElement>(stop.target);
-        if (!target || !target.getClientRects().length) {
-            // A stop whose control is not on screen (e.g. already logged in) is skipped.
-            nextStop();
-            return;
-        }
-        target.scrollIntoView({ block: "nearest", inline: "nearest" });
         const el = ensureCoach();
         const last = tour.index === tour.stops.length - 1;
         el.dataset.mode = "tour";
@@ -256,7 +249,8 @@ export function createSaveProgress(deps: Dependencies) {
             "<button type='button' class='sow-menu__primary sow-save-coach__next' data-save-progress='next'>" +
             esc(last ? t("menu.save_progress_got_it", "Got it") : t("menu.save_progress_next", "Next")) +
             "</button></div>";
-        el.hidden = false;
+        // follow() shows it once the control is on screen.
+        el.hidden = true;
         if (!frame) frame = window.requestAnimationFrame(follow);
     }
 
@@ -264,14 +258,23 @@ export function createSaveProgress(deps: Dependencies) {
     // changes between portrait, compact landscape and full landscape.
     function follow() {
         frame = 0;
-        if (!tour || !coach || coach.hidden || !ring) return;
+        if (!tour || !coach || !ring) return;
         const stop = tour.stops[tour.index];
         const target = document.querySelector<HTMLElement>(stop.target);
-        if (!target || !target.getClientRects().length) {
-            renderCoach();
-            return;
+        if (target && target.getClientRects().length) {
+            if (coach.hidden) target.scrollIntoView({ block: "center", inline: "nearest" });
+            coach.hidden = false;
+            place(target.getBoundingClientRect(), coach, ring);
+        } else {
+            // Settings can redraw without the control for a moment: wait for it.
+            // Once the player is logged in it is gone for good.
+            if (guestState() === false) {
+                endTour();
+                return;
+            }
+            coach.hidden = true;
+            ring.hidden = true;
         }
-        place(target.getBoundingClientRect(), coach, ring);
         frame = window.requestAnimationFrame(follow);
     }
 
@@ -288,20 +291,24 @@ export function createSaveProgress(deps: Dependencies) {
         outline.hidden = false;
         const w = el.offsetWidth;
         const h = el.offsetHeight;
-        const below = { left: rect.left + rect.width / 2 - w / 2, top: rect.bottom + pad + gap };
-        const above = { left: below.left, top: rect.top - pad - gap - h };
-        const right = { left: rect.right + pad + gap, top: rect.top + rect.height / 2 - h / 2 };
-        const left = { left: rect.left - pad - gap - w, top: right.top };
+        const clamp = (value: number, size: number, limit: number) =>
+            Math.min(Math.max(value, margin), Math.max(margin, limit - margin - size));
+        // Slide along the control's edge to stay on screen, so a control near a
+        // corner still gets a side where the bubble does not cover it.
+        const centerX = clamp(rect.left + rect.width / 2 - w / 2, w, vw);
+        const centerY = clamp(rect.top + rect.height / 2 - h / 2, h, vh);
+        const below = { left: centerX, top: rect.bottom + pad + gap };
+        const above = { left: centerX, top: rect.top - pad - gap - h };
+        const right = { left: rect.right + pad + gap, top: centerY };
+        const left = { left: rect.left - pad - gap - w, top: centerY };
         // Portrait stacks the bubble above or below; landscape keeps it beside
         // the control so it does not cover the rows the player is reading.
         const order = vh > vw ? [below, above, right, left] : [right, left, below, above];
         const fits = (p: { left: number; top: number }) =>
             p.left >= margin && p.top >= margin && p.left + w <= vw - margin && p.top + h <= vh - margin;
         const pick = order.find(fits) || order[0];
-        const x = Math.min(Math.max(pick.left, margin), Math.max(margin, vw - margin - w));
-        const y = Math.min(Math.max(pick.top, margin), Math.max(margin, vh - margin - h));
-        el.style.left = Math.round(x) + "px";
-        el.style.top = Math.round(y) + "px";
+        el.style.left = Math.round(clamp(pick.left, w, vw)) + "px";
+        el.style.top = Math.round(clamp(pick.top, h, vh)) + "px";
     }
 
     function hideCoach() {

@@ -5238,6 +5238,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   border-top-color: var(--sow-tactical-surface-accent-border);
   box-shadow: var(--sow-tactical-card-shadow);
   color: #f5f1e8;
+  font-family: var(--sow-ui-font, "Work Sans", system-ui, sans-serif);
   animation: sow-whisper-in 0.22s ease-out both;
 }
 
