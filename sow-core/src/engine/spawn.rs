@@ -256,6 +256,8 @@ impl SowEngine {
                 .state
                 .players
                 .iter()
+                // The hero the player gives up is free: with every hero on the map it is the only one.
+                .filter(|player| player.id != player_id)
                 .map(|player| player.leader.id())
                 .chain(std::iter::once(leader.id()))
                 .collect();
