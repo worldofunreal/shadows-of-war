@@ -8,6 +8,7 @@ import "./sow-profiler.ts";
 import "./sow-i18n.ts";
 import "./sow-dropdown.ts";
 import "./sow-tooltip.ts";
+import "./sow-wiki-dialog.ts";
 import "./sow-campaign.ts";
 import "./sow-campaign-view.ts";
 import "./main_menu.core.ts";

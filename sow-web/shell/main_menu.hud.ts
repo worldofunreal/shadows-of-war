@@ -46,6 +46,7 @@ import {
   renderAutoPlaceDistrictsSettingRow,
   renderGraphicsQualitySettingRow,
   renderLocaleSettingRow,
+  renderWikiSettingRow,
   resolveGraphicsQuality,
 } from "./main_menu.settings.ts";
 import { syncGpuPerfTierFromGraphicsQuality } from "./main_menu.motion.ts";
@@ -67,6 +68,7 @@ import {
 } from "./request-toast-deck.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import { SOWTooltip } from "./sow-tooltip.ts";
+import { wikiTooltipActions } from "./sow-wiki-dialog.ts";
 import {
   resolveBuildingHudHotkey,
   sortCityDistrictsForDisplay,
@@ -1136,6 +1138,17 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
 
   function hudIcon(name: string, cls?: string): string {
     return renderHudIcon(name, cls, asset);
+  }
+
+  /** The `[i]` in a card or sheet header. */
+  function wikiInfoButton(target: string): string {
+    return (
+      '<button type="button" class="sow-hud__sheet-btn sow-wiki-info" data-wiki="' +
+      escapeHudText(target) +
+      '" aria-label="' + escapeHudText(SOW_t("wiki.label")) + '">' +
+      hudIcon("info", "sow-hud__close-icon") +
+      "</button>"
+    );
   }
 
   // The menu shares the same line icons (lock, dice, settings...).
@@ -2722,6 +2735,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         "hud-settings-graphics",
       ) +
       renderAutoPlaceDistrictsSettingRow(hudState?.settings?.auto_place_districts !== false) +
+      renderWikiSettingRow() +
       "    </section>" +
       "  </div>" +
       "</aside>" +
@@ -2882,7 +2896,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       escapeHudText(SOW_t("hud.fleet_title")) +
       "      </h3>" +
       "    </div>" +
-      '    <button class="sow-hud__close-btn sow-hud__sheet-btn" type="button" data-fleet-order="clear" aria-label="' +
+      '    ' +
+      wikiInfoButton("ships") +
+      '<button class="sow-hud__close-btn sow-hud__sheet-btn" type="button" data-fleet-order="clear" aria-label="' +
       escapeHudText(SOW_t("hud.fleet_clear_selection")) +
       '">' +
       hudIcon("close", "sow-hud__close-icon") +
@@ -3844,7 +3860,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       if (warshipBtn.getAttribute("aria-label") !== label) warshipBtn.setAttribute("aria-label", label);
       if (warshipBtn.dataset.sowTooltipKey !== tip) {
         warshipBtn.dataset.sowTooltipKey = tip;
-        SOWTooltip.set(warshipBtn, { title, text: tip, tone: reason ? "danger" : "gold" });
+        SOWTooltip.set(warshipBtn, {
+          title,
+          text: tip,
+          tone: reason ? "danger" : "gold",
+          actions: wikiTooltipActions("ships#warships"),
+        });
       }
 
       const maxBtn = menu.querySelector<HTMLButtonElement>('[data-production-max="Warship"]');
@@ -3916,7 +3937,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (nukeBtn.getAttribute("aria-label") !== label) nukeBtn.setAttribute("aria-label", label);
         if (nukeBtn.dataset.sowTooltipKey !== readyText) {
           nukeBtn.dataset.sowTooltipKey = readyText;
-          SOWTooltip.set(nukeBtn, { title, text: readyText, tone: "gold" });
+          SOWTooltip.set(nukeBtn, {
+            title,
+            text: readyText,
+            tone: "gold",
+            actions: wikiTooltipActions("bombs"),
+          });
         }
       } else {
         const costText = formatHudMetric(Math.max(0, Math.ceil(Number(nuke.cost) || 0)));
@@ -3944,7 +3970,12 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         if (nukeBtn.getAttribute("aria-label") !== label) nukeBtn.setAttribute("aria-label", label);
         if (nukeBtn.dataset.sowTooltipKey !== tip) {
           nukeBtn.dataset.sowTooltipKey = tip;
-          SOWTooltip.set(nukeBtn, { title, text: tip, tone: reason ? "danger" : "gold" });
+          SOWTooltip.set(nukeBtn, {
+            title,
+            text: tip,
+            tone: reason ? "danger" : "gold",
+            actions: wikiTooltipActions("bombs"),
+          });
         }
       }
     }
@@ -4897,6 +4928,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</span>" +
           "</div>" +
           "</div>" +
+          wikiInfoButton("buildings#" + kind.toLowerCase()) +
           closeBtnHtml +
           "</div>" +
           '<div class="sow-hud__building-sheet-body">' +
@@ -5155,6 +5187,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           "</span>" +
           "</div>" +
           "</div>" +
+          wikiInfoButton("buildings#" + kind.toLowerCase()) +
           closeBtnHtml +
           "</div>" +
           '<div class="sow-hud__building-sheet-body">' +
@@ -8461,6 +8494,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         : "") +
       (wasEntering ? " is-entering" : "");
     parts.seal.innerHTML = notificationIcon(key, entry.values || {});
+    // An under-attack notice goes to the front, whichever part of it is tapped.
+    const underAttack = key === "hud.attack_incoming";
+    if (underAttack) parts.card.dataset.attackFront = "true";
+    else delete parts.card.dataset.attackFront;
     const primaryPlayerId =
       !contextual && avatars[0] && avatars[0].player_id != null
         ? Number(avatars[0].player_id)
@@ -8482,7 +8519,9 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           : "");
       const slotPlayerId =
         !contextual && presentation && presentation.player_id != null
-          ? Number(presentation.player_id)
+          ? underAttack
+            ? primaryPlayerId
+            : Number(presentation.player_id)
           : NaN;
       if (Number.isFinite(slotPlayerId)) {
         slot.wrapper.dataset.command = "focus_player";
@@ -11369,6 +11408,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             title: label,
             text: reason || costText || undefined,
             tone: reason ? "danger" : "gold",
+            actions: wikiTooltipActions("buildings#" + kind.toLowerCase()),
           });
         }
       });
@@ -11433,6 +11473,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             title: label,
             text: reason || costText || undefined,
             tone: reason ? "danger" : "gold",
+            actions: wikiTooltipActions(button.dataset.kind === "MIRV" ? "bombs#mirv" : "bombs#blast"),
           });
         }
       });
@@ -12953,7 +12994,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const playerId = btn.dataset.playerId;
         if (!playerId) return;
         const pid = parseInt(playerId, 10);
-        if (!isNaN(pid)) {
+        // Same point as the attack's row in the operations list; the attacker once it is over.
+        const front = btn.closest("[data-attack-front]")
+          ? hudState?.hud?.operations?.find(function (operation) {
+              return (
+                operation.direction === "incoming" &&
+                String(operation.player_id) === playerId &&
+                operation.focus_x != null
+              );
+            })
+          : undefined;
+        if (front) {
+          send("focus_world", { x: front.focus_x, y: front.focus_y });
+        } else if (!isNaN(pid)) {
           send("focus_player", { player_id: pid });
         }
       } else if (cmd === "locate_team") {

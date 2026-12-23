@@ -18,6 +18,7 @@ import {
     setAvatarBackground,
 } from "./avatar-presentation.ts";
 import { SOWTooltip } from "./sow-tooltip.ts";
+import { syncWikiPhase } from "./sow-wiki-dialog.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
     levelFromXp,
@@ -1176,6 +1177,9 @@ function renderTopbar() {
         "</small></span></span></button></div>" +
         "<div class='sow-menu__top-actions'>" +
         balances +
+        "<button class='sow-menu__topbar-settings sow-menu__topbar-wiki sow-control-crest' type='button' data-wiki='hub' data-sow-tooltip='" + esc(SOW_t("wiki.label")) + "' aria-label='" + esc(SOW_t("wiki.label")) + "'>" +
+        menuIcon("book") +
+        "</button>" +
         "<button class='sow-menu__topbar-settings sow-control-crest' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.settings")) +
         "'>" +
@@ -6771,6 +6775,7 @@ document.addEventListener("visibilitychange", function () {
 export function syncMenuStateView() {
     const state = menuUi.state;
     if (!state) return;
+    syncWikiPhase(state.phase);
     if (state.phase === "Playing") {
         menuViewPending = false;
         if (!root.hidden) {

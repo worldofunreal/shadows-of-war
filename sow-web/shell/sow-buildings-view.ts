@@ -32,7 +32,21 @@ export interface CityFoundationsMeta {
   maxRadius: number;
   radiusStep: number;
   citySpacing: number;
-  districtCaps: (number | null)[];
+  districtCaps: number[];
+}
+
+/** Numbers the engine computes from the site's live rules (`sow-dist/src/codex.rs`). */
+export interface GameCodex {
+  /** Trading Post carts and railways run in matches. */
+  landTrade: boolean;
+  buildingPrices: Record<string, number[]>;
+  buildingEffects: Record<string, Record<string, number>[]>;
+  buildingAlternatives: Record<string, number[]>;
+  buildingMeta: Record<string, BuildingMetaEntry>;
+  buildingDurations: Record<string, number[]>;
+  cityFoundations: CityFoundationsMeta;
+  /** Blast sizes the wiki draws. The rest of the wiki numbers are read by name from its texts. */
+  bombs: Record<"atom" | "hydrogen" | "mirv", { inner: number; outer: number }>;
 }
 
 export interface BuildingCodexParams {
@@ -41,33 +55,10 @@ export interface BuildingCodexParams {
   atlas: BuildingAtlasManifest | null;
   atlasUrl: string;
   badgeAtlasUrl: string;
-  homeHref: string;
-  playHref: string;
-  buildingPrices?: Record<string, number[]>;
-  buildingEffects?: Record<string, Record<string, number | null>[]>;
-  buildingAlternatives?: Record<string, number[]>;
-  buildingMeta?: Record<string, BuildingMetaEntry>;
-  buildingDurations?: Record<string, number[]>;
-  cityFoundations?: CityFoundationsMeta;
+  /** Links and filters of the website page. The game shows only the guide itself. */
+  site?: { homeHref: string; playHref: string };
+  codex: GameCodex;
 }
-
-const DEFAULT_META: Record<VisibleBuildingKind, BuildingMetaEntry> = {
-  City: { cartBonusPct: 100, isDistrict: false, coastalOnly: false, maxLevel: 8 },
-  Farm: { cartBonusPct: 75, isDistrict: true, coastalOnly: false, maxLevel: 8 },
-  Factory: { cartBonusPct: 150, isDistrict: true, coastalOnly: false, maxLevel: 8 },
-  TradingPost: { cartBonusPct: 150, isDistrict: true, coastalOnly: false, maxLevel: 8 },
-  Port: { cartBonusPct: 125, isDistrict: true, coastalOnly: true, maxLevel: 8 },
-  Tower: { cartBonusPct: 25, isDistrict: true, coastalOnly: false, maxLevel: 8 },
-  MilitaryCamp: { cartBonusPct: 50, isDistrict: true, coastalOnly: false, maxLevel: 8 },
-};
-
-const DEFAULT_FOUNDATIONS: CityFoundationsMeta = {
-  baseRadius: 4,
-  maxRadius: 11,
-  radiusStep: 1,
-  citySpacing: 4,
-  districtCaps: [1, 2, 3, 4],
-};
 
 const TRANSLATION_KEY_BY_KIND: Record<VisibleBuildingKind, string> = {
   City: "city",
@@ -181,35 +172,28 @@ function formatStatValue(
   }
 }
 
-function tierMilestoneTone(
-  kind: VisibleBuildingKind,
-  level: number,
-): "gold" | "cyan" | "crimson" | "emerald" | null {
-  if (kind === "TradingPost" && (level === 5 || level === 6)) return "gold";
-  if (kind === "Tower" && level === 5) return "cyan";
-  if (kind === "MilitaryCamp" && level >= 5 && level <= 7) return "crimson";
-  return null;
-}
-
 function renderFoundationsOverview(params: {
   copy: ReturnType<typeof buildingPageText>;
   foundations: CityFoundationsMeta;
-  metaMap: Record<VisibleBuildingKind, BuildingMetaEntry>;
+  metaMap: Record<string, BuildingMetaEntry>;
+  landTrade: boolean;
   badgeAtlasUrl: string;
   translate: (key: string) => string;
 }): string {
-  const { copy, foundations, metaMap, badgeAtlasUrl, translate } = params;
+  const { copy, foundations, metaMap, landTrade, badgeAtlasUrl, translate } = params;
   const tokens = {
     baseRadius: foundations.baseRadius,
     maxRadius: foundations.maxRadius,
     radiusStep: foundations.radiusStep,
     citySpacing: foundations.citySpacing,
+    capMin: Math.min(...foundations.districtCaps),
+    capMax: Math.max(...foundations.districtCaps),
   };
 
   const pillars: Array<{ icon: string; card: FoundationCardCopy }> = [
     { icon: "city", card: copy.codex.foundations.cities },
     { icon: "ring_build", card: copy.codex.foundations.districts },
-    { icon: "ring_send", card: copy.codex.foundations.trade },
+    ...(landTrade ? [{ icon: "ring_send", card: copy.codex.foundations.trade }] : []),
     { icon: "ring_upgrade", card: copy.codex.foundations.evolutions },
   ];
 
@@ -254,12 +238,14 @@ function renderFoundationsOverview(params: {
     `<section class="sow-bcodex__foundations-wrap" aria-label="${escapeAttr(copy.codex.foundationsHeading)}">` +
     `<p class="sow-bcodex__section-kicker">${renderHudIcon("ring_build", "sow-bcodex__ico sow-bcodex__ico--sm")}<span>${escapeAttr(copy.codex.foundationsHeading)}</span></p>` +
     `<div class="sow-bcodex__foundations">${pillarsHtml}</div>` +
-    `<div class="sow-bcodex__cart-meter">` +
-    `<div class="sow-bcodex__cart-meter-head">` +
-    `<span class="sow-bcodex__cart-meter-title">${renderStatusIcon("gold", "sow-bcodex__ico sow-bcodex__ico--sm", undefined, badgeAtlasUrl)}<span>${escapeAttr(copy.codex.cartStopBonus)}</span></span>` +
-    `</div>` +
-    `<div class="sow-bcodex__cart-meter-items">${cartStopsHtml}</div>` +
-    `</div>` +
+    (landTrade
+      ? `<div class="sow-bcodex__cart-meter">` +
+        `<div class="sow-bcodex__cart-meter-head">` +
+        `<span class="sow-bcodex__cart-meter-title">${renderStatusIcon("gold", "sow-bcodex__ico sow-bcodex__ico--sm", undefined, badgeAtlasUrl)}<span>${escapeAttr(copy.codex.cartStopBonus)}</span></span>` +
+        `</div>` +
+        `<div class="sow-bcodex__cart-meter-items">${cartStopsHtml}</div>` +
+        `</div>`
+      : "") +
     `</section>`
   );
 }
@@ -286,12 +272,13 @@ function directoryTagsHtml(
 function renderHierarchyDirectory(params: {
   locale: string;
   copy: ReturnType<typeof buildingPageText>;
-  metaMap: Record<VisibleBuildingKind, BuildingMetaEntry>;
+  metaMap: Record<string, BuildingMetaEntry>;
+  landTrade: boolean;
   atlas: BuildingAtlasManifest | null;
   atlasUrl: string;
   translate: (key: string) => string;
 }): string {
-  const { locale, copy, metaMap, atlas, atlasUrl, translate } = params;
+  const { locale, copy, metaMap, landTrade, atlas, atlasUrl, translate } = params;
 
   const renderDirCard = (kind: VisibleBuildingKind, isCore: boolean) => {
     const label = lineLabel(kind, translate);
@@ -304,7 +291,9 @@ function renderHierarchyDirectory(params: {
       `<span class="sow-bcodex__dir-copy">` +
       `<span class="sow-bcodex__dir-title-row">` +
       `<span class="sow-bcodex__dir-title">${roleIcon}<span>${escapeAttr(label)}</span></span>` +
-      `<span class="sow-bcodex__dir-cart" data-sow-tooltip="${escapeAttr(copy.codex.cartStopBonus + ": " + cartPct + "%")}">${cartPct}%</span>` +
+      (landTrade
+        ? `<span class="sow-bcodex__dir-cart" data-sow-tooltip="${escapeAttr(copy.codex.cartStopBonus + ": " + cartPct + "%")}">${cartPct}%</span>`
+        : "") +
       `</span>` +
       `<p class="sow-bcodex__dir-role">${escapeAttr(buildingRole(kind, locale))}</p>` +
       directoryTagsHtml(kind, copy) +
@@ -390,69 +379,80 @@ function renderStatPill(params: {
   );
 }
 
-function renderMilestoneChips(params: {
+type Milestone = { tone: "gold" | "cyan" | "crimson"; icon: string; text: string };
+
+/** What a level unlocks. Strategic unlocks follow the engine's `charges`: 1, 2 and 3. */
+function tierMilestone(params: {
   kind: VisibleBuildingKind;
   level: number;
-  current: Record<string, number | null>;
+  landTrade: boolean;
+  current: Record<string, number>;
+  previous: Record<string, number>;
   copy: ReturnType<typeof buildingPageText>;
   translate: (key: string) => string;
+  badgeAtlasUrl: string;
+}): Milestone | null {
+  const { kind, level, landTrade, current, previous, copy, translate, badgeAtlasUrl } = params;
+  const icoCls = "sow-bcodex__ico sow-bcodex__ico--sm";
+  const charges = Number(current.charges ?? 0);
+  const unlocked = charges > Number(previous.charges ?? 0) ? charges : 0;
+  if (kind === "Tower" && unlocked === 1) {
+    return {
+      tone: "cyan",
+      icon: renderUnitIcon("sam-missile", "sow-bcard__unit-ico"),
+      text: copy.codex.samUnlock,
+    };
+  }
+  const bomb = (
+    [
+      ["atom-bomb", "hud.nuclear_atombomb"],
+      ["hydrogen-bomb", "hud.nuclear_hydrogenbomb"],
+      ["mirv", "hud.nuclear_mirv"],
+    ] as const
+  )[unlocked - 1];
+  if (kind === "MilitaryCamp" && bomb) {
+    return {
+      tone: "crimson",
+      icon: renderUnitIcon(bomb[0], "sow-bcard__unit-ico"),
+      text: translate(bomb[1]),
+    };
+  }
+  if (landTrade && kind === "TradingPost" && level === 1) {
+    return { tone: "gold", icon: renderHudIcon("trading_post", icoCls), text: copy.route };
+  }
+  if (landTrade && kind === "TradingPost" && level === 6) {
+    return {
+      tone: "gold",
+      icon: renderStatusIcon("speed", icoCls, undefined, badgeAtlasUrl),
+      text: copy.railway,
+    };
+  }
+  return null;
+}
+
+function renderMilestoneChips(params: {
+  milestone: Milestone | null;
+  current: Record<string, number>;
+  copy: ReturnType<typeof buildingPageText>;
   format: Intl.NumberFormat;
   badgeAtlasUrl: string;
 }): string {
-  const { kind, level, current, copy, translate, format, badgeAtlasUrl } = params;
+  const { milestone, current, copy, format, badgeAtlasUrl } = params;
   const chips: string[] = [];
-  const icoCls = "sow-bcodex__ico sow-bcodex__ico--sm";
 
   const reinforcement = Number(current.reinforcements ?? 0);
   if (reinforcement > 0) {
     chips.push(
       `<span class="sow-bcard__milestone">` +
-        `${renderStatusIcon("troops", icoCls, undefined, badgeAtlasUrl)}` +
+        `${renderStatusIcon("troops", "sow-bcodex__ico sow-bcodex__ico--sm", undefined, badgeAtlasUrl)}` +
         `<span>+${escapeAttr(format.format(reinforcement))} ${escapeAttr(copy.immediate)}</span>` +
         `</span>`,
     );
   }
-
-  if (kind === "TradingPost" && level === 1) {
+  if (milestone) {
     chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--gold">` +
-        `${renderHudIcon("trading_post", icoCls)}` +
-        `<span>${escapeAttr(copy.route)}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "TradingPost" && level === 6) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--gold">` +
-        `${renderStatusIcon("speed", icoCls, undefined, badgeAtlasUrl)}` +
-        `<span>${escapeAttr(copy.railway)}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "Tower" && level === 5) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--cyan">` +
-        `${renderUnitIcon("sam-missile", "sow-bcard__unit-ico")}` +
-        `<span>${escapeAttr(copy.codex.samUnlock)}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "MilitaryCamp" && level === 5) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--crimson">` +
-        `${renderUnitIcon("atom-bomb", "sow-bcard__unit-ico")}` +
-        `<span>${escapeAttr(translate("hud.nuclear_atombomb"))}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "MilitaryCamp" && level === 6) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--crimson">` +
-        `${renderUnitIcon("hydrogen-bomb", "sow-bcard__unit-ico")}` +
-        `<span>${escapeAttr(translate("hud.nuclear_hydrogenbomb"))}</span>` +
-        `</span>`,
-    );
-  } else if (kind === "MilitaryCamp" && level === 7) {
-    chips.push(
-      `<span class="sow-bcard__milestone sow-bcard__milestone--crimson">` +
-        `${renderUnitIcon("mirv", "sow-bcard__unit-ico")}` +
-        `<span>${escapeAttr(translate("hud.nuclear_mirv"))}</span>` +
+      `<span class="sow-bcard__milestone sow-bcard__milestone--${milestone.tone}">` +
+        `${milestone.icon}<span>${escapeAttr(milestone.text)}</span>` +
         `</span>`,
     );
   }
@@ -469,8 +469,9 @@ function renderBuildingTierCard(params: {
   cumulativePrice: number;
   alternativeCount: number;
   durationSec: number;
-  current: Record<string, number | null>;
-  previous: Record<string, number | null>;
+  current: Record<string, number>;
+  previous: Record<string, number>;
+  landTrade: boolean;
   atlas: BuildingAtlasManifest | null;
   atlasUrl: string;
   badgeAtlasUrl: string;
@@ -489,6 +490,7 @@ function renderBuildingTierCard(params: {
     durationSec,
     current,
     previous,
+    landTrade,
     atlas,
     atlasUrl,
     badgeAtlasUrl,
@@ -497,8 +499,19 @@ function renderBuildingTierCard(params: {
     format,
   } = params;
 
-  const tone = tierMilestoneTone(kind, level);
-  const milestoneAttrs = tone ? ` data-milestone="true" data-milestone-tone="${tone}"` : "";
+  const milestone = tierMilestone({
+    kind,
+    level,
+    landTrade,
+    current,
+    previous,
+    copy,
+    translate,
+    badgeAtlasUrl,
+  });
+  const milestoneAttrs = milestone
+    ? ` data-milestone="true" data-milestone-tone="${milestone.tone}"`
+    : "";
   const spriteHtml = renderBuildingAtlasSprite(kind, level, atlas, atlasUrl, "sow-bcard__sprite");
   const actionLabel = level === 1 ? copy.build : copy.upgrade;
   const actionGlyph = renderHudIcon(level === 1 ? "ring_build" : "ring_upgrade", "sow-bcodex__ico sow-bcodex__ico--sm");
@@ -535,11 +548,9 @@ function renderBuildingTierCard(params: {
     : "";
 
   const milestonesHtml = renderMilestoneChips({
-    kind,
-    level,
+    milestone,
     current,
     copy,
-    translate,
     format,
     badgeAtlasUrl,
   });
@@ -585,7 +596,7 @@ function renderBuildingLineSection(params: {
   format: Intl.NumberFormat;
 }): string {
   const { kind, meta, codexParams, copy, format } = params;
-  const { locale, translate, atlas, atlasUrl, badgeAtlasUrl } = codexParams;
+  const { locale, translate, atlas, atlasUrl, badgeAtlasUrl, codex } = codexParams;
   const tiers = buildingLine(kind, locale);
   const lineName = lineLabel(kind, translate);
   const idSlug = kind.toLowerCase();
@@ -594,7 +605,7 @@ function renderBuildingLineSection(params: {
   const cardsHtml = tiers
     .map(({ name, era }, index) => {
       const level = index + 1;
-      const stepPrice = codexParams.buildingPrices?.[kind]?.[index] ?? 0;
+      const stepPrice = codex.buildingPrices[kind][index];
       cumulativePrice += stepPrice;
       return renderBuildingTierCard({
         kind,
@@ -603,10 +614,11 @@ function renderBuildingLineSection(params: {
         era,
         stepPrice,
         cumulativePrice,
-        alternativeCount: codexParams.buildingAlternatives?.[kind]?.[index] ?? 0,
-        durationSec: codexParams.buildingDurations?.[kind]?.[index] ?? 0,
-        current: codexParams.buildingEffects?.[kind]?.[index] ?? {},
-        previous: codexParams.buildingEffects?.[kind]?.[index - 1] ?? {},
+        alternativeCount: codex.buildingAlternatives[kind][index],
+        durationSec: codex.buildingDurations[kind][index],
+        current: codex.buildingEffects[kind][index],
+        previous: codex.buildingEffects[kind][index - 1] ?? {},
+        landTrade: codex.landTrade,
         atlas,
         atlasUrl,
         badgeAtlasUrl,
@@ -621,7 +633,7 @@ function renderBuildingLineSection(params: {
   const categoryTone = meta.isDistrict ? "gold" : "emerald";
   const placementRule = !meta.isDistrict
     ? interpolateTokens(copy.codex.placementCity, {
-        citySpacing: (codexParams.cityFoundations ?? DEFAULT_FOUNDATIONS).citySpacing,
+        citySpacing: codex.cityFoundations.citySpacing,
       })
     : meta.coastalOnly
       ? copy.codex.placementCoastal
@@ -642,7 +654,9 @@ function renderBuildingLineSection(params: {
     `</div>` +
     `</div>` +
     `<div class="sow-bcodex__line-meta">` +
-    `<span class="sow-bcodex__rule-pill sow-bcodex__rule-pill--cart">${renderStatusIcon("gold", "sow-bcodex__ico sow-bcodex__ico--sm", undefined, badgeAtlasUrl)}<span>${escapeAttr(copy.codex.cartStopBonus)}: ${meta.cartBonusPct}%</span></span>` +
+    (codex.landTrade
+      ? `<span class="sow-bcodex__rule-pill sow-bcodex__rule-pill--cart">${renderStatusIcon("gold", "sow-bcodex__ico sow-bcodex__ico--sm", undefined, badgeAtlasUrl)}<span>${escapeAttr(copy.codex.cartStopBonus)}: ${meta.cartBonusPct}%</span></span>`
+      : "") +
     `<span class="sow-bcodex__rule-pill">${escapeAttr(placementRule)}</span>` +
     `<span class="sow-bcodex__rule-pill">${escapeAttr(copy.codex.maxLevel)}</span>` +
     `</div>` +
@@ -653,23 +667,15 @@ function renderBuildingLineSection(params: {
 }
 
 export function renderBuildingCodex(codexParams: BuildingCodexParams): string {
-  const { locale, translate, atlas, atlasUrl, badgeAtlasUrl, homeHref, playHref } = codexParams;
+  const { locale, translate, atlas, atlasUrl, badgeAtlasUrl, site, codex } = codexParams;
   const copy = buildingPageText(locale);
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  const metaMap = {
-    City: codexParams.buildingMeta?.City ?? DEFAULT_META.City,
-    Farm: codexParams.buildingMeta?.Farm ?? DEFAULT_META.Farm,
-    Factory: codexParams.buildingMeta?.Factory ?? DEFAULT_META.Factory,
-    TradingPost: codexParams.buildingMeta?.TradingPost ?? DEFAULT_META.TradingPost,
-    Port: codexParams.buildingMeta?.Port ?? DEFAULT_META.Port,
-    Tower: codexParams.buildingMeta?.Tower ?? DEFAULT_META.Tower,
-    MilitaryCamp: codexParams.buildingMeta?.MilitaryCamp ?? DEFAULT_META.MilitaryCamp,
-  };
-  const foundations = codexParams.cityFoundations ?? DEFAULT_FOUNDATIONS;
+  const { landTrade, buildingMeta: metaMap } = codex;
 
-  const breadcrumbs =
-    `<nav class="guide-breadcrumbs" aria-label="Breadcrumb">` +
-    `<a href="${escapeAttr(homeHref)}">${escapeAttr(translate("site.nav_home"))}</a>` +
+  const breadcrumbs = !site
+    ? ""
+    : `<nav class="guide-breadcrumbs" aria-label="Breadcrumb">` +
+    `<a href="${escapeAttr(site.homeHref)}">${escapeAttr(translate("site.nav_home"))}</a>` +
     `<span aria-hidden="true">/</span>` +
     `<span aria-current="page">${escapeAttr(translate("site.buildings"))}</span>` +
     `</nav>`;
@@ -681,16 +687,19 @@ export function renderBuildingCodex(codexParams: BuildingCodexParams): string {
     `<h1>${escapeAttr(translate("site.buildings"))}</h1>` +
     `<p class="sow-bcodex__lede">${escapeAttr(copy.intro)}</p>` +
     `</div>` +
-    `<a class="sow-bcodex__cta" href="${escapeAttr(playHref)}">` +
-    `${renderHudIcon("ring_attack", "sow-bcodex__ico sow-bcodex__ico--sm")}` +
-    `<span>${escapeAttr(translate("site.play_now"))}</span>` +
-    `</a>` +
+    (site
+      ? `<a class="sow-bcodex__cta" href="${escapeAttr(site.playHref)}">` +
+        `${renderHudIcon("ring_attack", "sow-bcodex__ico sow-bcodex__ico--sm")}` +
+        `<span>${escapeAttr(translate("site.play_now"))}</span>` +
+        `</a>`
+      : "") +
     `</header>`;
 
   const foundationsHtml = renderFoundationsOverview({
     copy,
-    foundations,
+    foundations: codex.cityFoundations,
     metaMap,
+    landTrade,
     badgeAtlasUrl,
     translate,
   });
@@ -699,12 +708,13 @@ export function renderBuildingCodex(codexParams: BuildingCodexParams): string {
     locale,
     copy,
     metaMap,
+    landTrade,
     atlas,
     atlasUrl,
     translate,
   });
 
-  const filterBarHtml = renderFilterBar(copy, translate);
+  const filterBarHtml = site ? renderFilterBar(copy, translate) : "";
 
   const linesHtml = VISIBLE_BUILDING_KINDS.map((kind) =>
     renderBuildingLineSection({

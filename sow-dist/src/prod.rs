@@ -56,6 +56,15 @@ fn validate_site_server_config_text(path: &Path, text: &str) -> Result<()> {
         .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
 }
 
+/// The rules this site's servers run: engine defaults with the site's config file on top.
+pub(crate) fn site_game_config(paths: &Paths) -> Result<sow_core::game_config::GameConfig> {
+    let path = site_server_config_path(&paths.root, site::current());
+    let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    validate_site_server_config_text(&path, &text)?;
+    sow_core::game_config::GameConfig::with_overrides(&text)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
 fn audit_site_server_configs(paths: &Paths) -> Result<()> {
     let active_site = site::current();
     let active_path = site_server_config_path(&paths.root, active_site);

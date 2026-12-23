@@ -1,6 +1,7 @@
 import { hapticsSupported } from "./audio/index.ts";
 import { esc, menuUi } from "./main_menu.core.ts";
 import { skinName } from "./main_menu.skins.ts";
+import { renderHudIcon } from "./sow-icons.ts";
 
 export function renderMusicSpectrum() {
     return "<canvas class='sow-menu__music-spectrum' data-menu-music-spectrum data-patch-preserve='music-spectrum' aria-hidden='true' hidden></canvas>";
@@ -153,6 +154,16 @@ export function renderSkinSettingRow() {
             ],
         }) +
         "</div>"
+    );
+}
+
+/** Opens the game wiki. On narrow phones this is the menu's only way in. */
+export function renderWikiSettingRow() {
+    return (
+        "<button type='button' class='sow-hud__setting-row sow-menu__settings-switch-row sow-wiki-row' data-wiki='hub'>" +
+        "<span class='sow-menu__settings-row-label'>" +
+        renderHudIcon("book", "sow-menu__settings-row-icon") +
+        "<span>" + esc(SOW_t("wiki.label")) + "</span></span><span aria-hidden='true'>›</span></button>"
     );
 }
 

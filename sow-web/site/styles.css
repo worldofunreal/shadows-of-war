@@ -3382,6 +3382,16 @@ html[dir="rtl"] .leader-arrow {
   color: var(--text-bright);
 }
 
+.wiki-section {
+  padding-block: 0 clamp(48px, 7vw, 88px);
+}
+.wiki-section .guide-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 26px;
+}
+
 .leader-encyclopedia {
   padding-bottom: 80px;
 }

@@ -251,6 +251,9 @@ function ensurePortal(): HTMLDivElement {
             scheduleHide(HIDE_DELAY_MS);
         }
     });
+    // The HUD closes its cards on a press outside them, and the tooltip is outside. Without this
+    // the card and its tooltip would be gone before the click reaches the button.
+    node.addEventListener("pointerdown", (event) => event.stopPropagation());
     node.addEventListener("click", handleTooltipActionClick);
     document.body.appendChild(node);
     portal = node;

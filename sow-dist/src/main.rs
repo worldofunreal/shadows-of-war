@@ -12,6 +12,7 @@ use std::{
     env, fs, thread,
 };
 
+mod codex;
 mod prod;
 mod site;
 
@@ -1005,6 +1006,9 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
     if path.starts_with("gameplay/icons/abilities/") {
         return Some("ability_icon");
     }
+    if path.starts_with("shell/policies/") {
+        return Some("ability_icon");
+    }
     if path.starts_with("gameplay/currency/")
         || path.starts_with("gameplay/store/")
         || path.starts_with("shell/mobile-nav/")
@@ -1018,7 +1022,7 @@ fn profile_for_distribution_path(path: &Path) -> Option<&'static str> {
         return Some("ui_icon_256");
     }
     if path.starts_with("gameplay/atlas/") {
-        return Some(if name.starts_with("abilities-") {
+        return Some(if name.starts_with("abilities-") || name.starts_with("policies-") {
             "ability_atlas"
         } else {
             "avatar_atlas"
@@ -1181,6 +1185,23 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
         let entry = entry?;
         if entry.file_type().is_file() && entry.path().extension().is_some_and(|ext| ext == "svg") {
             push_preview_asset(&mut assets, entry.path().to_path_buf(), "svg", None);
+        }
+    }
+    for entry in walkdir::WalkDir::new(root.join("assets/campaign/sprites")).sort_by_file_name() {
+        let entry = entry?;
+        if entry.file_type().is_file()
+            && entry
+                .path()
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| DISTRIBUTION_RASTER_EXTENSIONS.contains(&ext))
+        {
+            push_preview_asset(
+                &mut assets,
+                entry.path().to_path_buf(),
+                "campaign_sprite",
+                None,
+            );
         }
     }
     for (dir, stem, _, profile) in ART_ICONS {
@@ -2217,13 +2238,16 @@ fn avatar_region_groups() -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// Loose sprite folders under `assets/`. Packages other than CrazyGames ship these files as they are.
-const LOOSE_SPRITE_DIRS: [&str; 2] = ["gameplay/avatars", "gameplay/icons/abilities"];
+/// Loose sprite folders under `assets/`; only CrazyGames packs them to stay under its file cap.
+const LOOSE_SPRITE_DIRS: [&str; 3] = [
+    "gameplay/avatars",
+    "gameplay/icons/abilities",
+    "shell/policies",
+];
 
-/// Packs the loose avatars and ability icons of a package's `assets` folder into shared sheets under
-/// `gameplay/atlas`, writes the index and removes the loose files. Only CrazyGames needs this, to stay
-/// under its file cap; everywhere else a 256 px file per portrait downloads and decodes far cheaper
-/// than a 2048 px sheet.
+/// Packs loose avatars, ability icons and policy icons into shared sheets under `gameplay/atlas`,
+/// writes the index and removes the loose files. Other targets keep the small individual images so
+/// lazy loading only downloads the visible assets instead of a shared sheet.
 fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
     let regions = avatar_region_groups();
     let heroes = sow_core::player::Leader::all()
@@ -2249,6 +2273,8 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
         let stem = file_stem(&file);
         let group = if key.starts_with("gameplay/icons/abilities/") {
             "abilities".to_owned()
+        } else if key.starts_with("shell/policies/") {
+            "policies".to_owned()
         } else if key.starts_with("gameplay/avatars/") {
             if key.starts_with("gameplay/avatars/expressions/") || heroes.contains(&stem) {
                 "heroes".to_owned()
@@ -2259,11 +2285,16 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
                     .unwrap_or_else(|| "other".to_owned())
             }
         } else {
-            bail!("unexpected sprite {key}: only avatars and ability icons are packed");
+            bail!(
+                "unexpected sprite {key}: only avatars, ability icons and policy icons are packed"
+            );
         };
         let (width, height) = image::image_dimensions(&file)
             .with_context(|| format!("read sprite {}", file.display()))?;
         if width != height {
+            if group == "policies" {
+                continue; // Legacy 16:9 policy placeholders are not runtime sprite art.
+            }
             bail!(
                 "sprite {} must be square, not {width}x{height}",
                 file.display()
@@ -2313,7 +2344,7 @@ fn pack_sprite_atlas(assets: &Path, pipeline: &ArtPipeline) -> Result<()> {
                 .save(&raw)
                 .with_context(|| format!("write sprite sheet {}", sheet.path))?;
         }
-        let profile = if sheet.group == "abilities" {
+        let profile = if sheet.group == "abilities" || sheet.group == "policies" {
             "ability_atlas"
         } else {
             "avatar_atlas"
@@ -3784,6 +3815,7 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
         "sow-ranked.css",
         "sow-profile.css",
         "sow-buildings.css",
+        "sow-wiki.css",
         "main_menu.base.css",
         "main_menu.layout.css",
         "main_menu.lobbies.css",
@@ -3829,8 +3861,9 @@ fn build_index(paths: &Paths, out: &Path, build: IndexBuild<'_>) -> Result<()> {
         Err(error) => return Err(error),
     };
     let building_manifest_js = format!(
-        "window.SOW_BUILDING_ART = {};\n",
-        serde_json::to_string(&building_manifest)?
+        "window.SOW_BUILDING_ART = {};\nwindow.SOW_GAME_CODEX = {};\n",
+        serde_json::to_string(&building_manifest)?,
+        serde_json::to_string(&codex::game_codex(&prod::site_game_config(paths)?))?
     );
     // Only CrazyGames packs sprites (see `pack_sprite_atlas`); every other shell loads loose files.
     let sprite_atlas_js = if cg {
@@ -4054,6 +4087,10 @@ fn copy_shell(paths: &Paths, out: &Path, target: WebTarget) -> Result<()> {
             paths.shell.join("sow-buildings.css"),
             out.join("sow-buildings.css"),
         )?;
+        fs::copy(
+            paths.shell.join("sow-wiki.css"),
+            out.join("sow-wiki.css"),
+        )?;
     }
     fs::create_dir_all(out.join("sdk"))?;
     for bridge in ["store_portals", "poki_portals", "jest_portals"] {
@@ -4079,7 +4116,7 @@ fn copy_shell(paths: &Paths, out: &Path, target: WebTarget) -> Result<()> {
     Ok(())
 }
 
-const PUBLIC_SITE_PAGES: [&str; 15] = [
+const PUBLIC_SITE_PAGES: [&str; 16] = [
     "index.html",
     "maps/index.html",
     "buildings/index.html",
@@ -4095,6 +4132,7 @@ const PUBLIC_SITE_PAGES: [&str; 15] = [
     "games-like-ikariam/index.html",
     "multiplayer-territory-control-game/index.html",
     "about/index.html",
+    "wiki/index.html",
 ];
 
 /// Long-tail landing pages that ship in English only. They answer English
@@ -4141,181 +4179,10 @@ fn expand_public_site_header(paths: &Paths, out: &Path) -> Result<()> {
         .collect::<Vec<_>>();
     let biographies = public_leader_biographies(&paths.root)?;
     let mut metadata = tempfile::NamedTempFile::new()?;
-    let config = sow_core::game_config::GameConfig::default();
-    let building_prices = sow_core::game::BuildingKind::ALL
-        .into_iter()
-        .map(|kind| {
-            let prices = (1..=kind.max_level())
-                .map(|level| {
-                    if level == 1 {
-                        sow_core::building::structure_build_cost_gold(kind, 0, &config)
-                    } else {
-                        sow_core::building::structure_upgrade_cost_gold(kind, level)
-                    }
-                })
-                .collect::<Vec<_>>();
-            (kind.as_str(), prices)
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let building_alternatives = sow_core::game::BuildingKind::ALL
-        .into_iter()
-        .map(|kind| {
-            let alternatives = (1..=kind.max_level())
-                .map(|level| {
-                    if level == 1 {
-                        return 0;
-                    }
-                    let mut remaining =
-                        sow_core::building::structure_upgrade_cost_gold(kind, level);
-                    // New structures priced as if the player owns only the one being upgraded.
-                    let mut owned = 1u32;
-                    let mut count = 0;
-                    loop {
-                        let cost =
-                            sow_core::building::structure_build_cost_gold(kind, owned, &config);
-                        if cost > remaining + 1e-9 {
-                            break;
-                        }
-                        remaining -= cost;
-                        owned = owned.saturating_add(1);
-                        count += 1;
-                    }
-                    count
-                })
-                .collect::<Vec<_>>();
-            (kind.as_str(), alternatives)
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    use sow_core::{building, game::BuildingKind};
-    let credited_rate = |contribution: f64| contribution * config.global_speed_multiplier;
-    let building_effects = BuildingKind::ALL.into_iter().map(|kind| {
-        let tiers = (1..=kind.max_level()).map(|level| {
-            let troop_capacity = if kind.grants_building_troop_capacity() {
-                config.district_max_troops
-                    * building::district_capacity_weight_for_kind(kind, level)
-            } else {
-                0.0
-            };
-            match kind {
-                BuildingKind::City => serde_json::json!({
-                    "reserve": config.city_max_troops * building::city_capacity_level_weight(level),
-                    "troops": credited_rate(config.city_troop_income * building::city_income_level_weight(level)),
-                    "gold": credited_rate(config.city_gold_income * building::city_gold_level_weight(level)),
-                    "radius": building::city_construction_radius(level, &config),
-                    "district_limit": match building::city_district_kind_limit(level) {
-                        u32::MAX => serde_json::Value::Null,
-                        cap => serde_json::json!(cap),
-                    },
-                    "reinforcements": building::city_upgrade_reinforcements(level, config.city_max_troops),
-                }),
-                BuildingKind::MilitaryCamp => serde_json::json!({
-                    "troops": credited_rate(config.military_camp_troop_income * building::military_camp_troop_level_weight(level)),
-                    "gold": credited_rate(config.military_camp_gold_income * building::military_camp_gold_level_weight(level)),
-                    "capture": (building::camp_conquest_multiplier(config.camp_capture_base_points.max(0.0) * building::camp_capture_level_weight(level)) - 1.0) * 100.0,
-                    "charges": if level >= 5 { level.saturating_sub(4) } else { 0 },
-                    "reserve": troop_capacity,
-                }),
-                BuildingKind::Farm => serde_json::json!({
-                    "troops": credited_rate(config.farm_troop_income * building::farm_troop_level_weight(level)),
-                    "reserve": config.city_max_troops * building::city_capacity_level_weight(level) * building::FARM_CITY_CAPACITY_SHARE,
-                }),
-                BuildingKind::Factory => serde_json::json!({
-                    "gold": credited_rate(config.factory_gold_income * building::gold_building_level_weight(level)),
-                }),
-                BuildingKind::TradingPost => serde_json::json!({
-                    "travel": building::trading_post_speed_multiplier(level),
-                    "gold": credited_rate(config.trading_post_gold_income * building::gold_building_level_weight(level)),
-                    "reserve": troop_capacity,
-                }),
-                BuildingKind::Tower => serde_json::json!({
-                    "range": building::tower_range_for_level(level, &config, 1.0),
-                    "resistance": building::tower_capture_weight(level),
-                    "defense": (building::tower_defense_weight(level, &config) * config.tower_strength).clamp(0.0, 0.50) * 100.0,
-                    "charges": if level >= 5 { level.saturating_sub(4) } else { 0 },
-                    "reserve": troop_capacity,
-                }),
-                BuildingKind::Port => serde_json::json!({
-                    "fleet": building::port_fleet_slots(level),
-                    "docks": building::port_dock_capacity(level),
-                    "repair": building::port_repair_per_second(level),
-                    "speed": building::boat_speed_bonus_from_port_levels(u32::from(level)) * 100.0,
-                    "gold": credited_rate(config.port_gold_income * building::port_income_level_weight(level)),
-                    "troops": credited_rate(config.port_troop_income * building::port_income_level_weight(level)),
-                    "reserve": troop_capacity,
-                }),
-                BuildingKind::SAM => {
-                    let mut effects = serde_json::json!({
-                        "range": sow_core::execution::sam::sam_range(level),
-                        "charges": sow_core::execution::sam::sam_salvo_size(level),
-                        "reserve": troop_capacity,
-                    });
-                    if config.progressive_defense_upgrades {
-                        let cooldown = sow_core::execution::sam::sam_cooldown_ticks(level, &config);
-                        effects["fire_rate"] = serde_json::json!(
-                            60_000.0 / (f64::from(cooldown) * f64::from(config.tick_rate_ms))
-                        );
-                    }
-                    effects
-                }
-                BuildingKind::MissileSilo => serde_json::json!({ "charges": level }),
-            }
-        }).collect::<Vec<_>>();
-        (kind.as_str(), tiers)
-    }).collect::<std::collections::BTreeMap<_, _>>();
-    let building_meta = BuildingKind::ALL
-        .into_iter()
-        .map(|kind| {
-            let meta = serde_json::json!({
-                "cartBonusPct": (building::cart_stop_multiplier(kind) * 100.0).round(),
-                "isDistrict": matches!(
-                    kind,
-                    BuildingKind::Farm
-                        | BuildingKind::Factory
-                        | BuildingKind::TradingPost
-                        | BuildingKind::Port
-                        | BuildingKind::Tower
-                        | BuildingKind::MilitaryCamp
-                ),
-                "coastalOnly": kind == BuildingKind::Port,
-                "maxLevel": kind.max_level(),
-            });
-            (kind.as_str(), meta)
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let building_durations = BuildingKind::ALL
-        .into_iter()
-        .map(|kind| {
-            let durations = (1..=kind.max_level())
-                .map(|level| {
-                    let ticks = if level == 1 {
-                        building::structure_build_duration_ticks(kind)
-                    } else {
-                        building::structure_upgrade_duration_ticks(kind, level)
-                    };
-                    ((f64::from(ticks) * f64::from(config.tick_rate_ms) / 1000.0) * 10.0).round()
-                        / 10.0
-                })
-                .collect::<Vec<_>>();
-            (kind.as_str(), durations)
-        })
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let district_caps: Vec<serde_json::Value> = [1u8, 3, 5, 7]
-        .into_iter()
-        .map(|level| match building::city_district_kind_limit(level) {
-            u32::MAX => serde_json::Value::Null,
-            cap => serde_json::json!(cap),
-        })
-        .collect();
-    let city_foundations = serde_json::json!({
-        "baseRadius": building::city_construction_radius(1, &config),
-        "maxRadius": building::city_construction_radius(8, &config),
-        "radiusStep": config.city_radius_per_level,
-        "citySpacing": building::CITY_MIN_SPACING,
-        "districtCaps": district_caps,
-    });
+    let codex = codex::game_codex(&prod::site_game_config(paths)?);
     serde_json::to_writer(
         &mut metadata,
-        &serde_json::json!({ "origin": site::current().origin(), "leaders": leaders, "pages": PUBLIC_SITE_PAGES, "englishOnly": ENGLISH_ONLY_PAGES, "biographies": biographies, "mapExplorer": map_explorer, "buildingPrices": building_prices, "buildingEffects": building_effects, "buildingAlternatives": building_alternatives, "buildingMeta": building_meta, "buildingDurations": building_durations, "cityFoundations": city_foundations, "localPreview": paths.is_local_preview() }),
+        &serde_json::json!({ "origin": site::current().origin(), "leaders": leaders, "pages": PUBLIC_SITE_PAGES, "englishOnly": ENGLISH_ONLY_PAGES, "biographies": biographies, "mapExplorer": map_explorer, "codex": codex, "localPreview": paths.is_local_preview() }),
     )?;
     run(
         "bun",

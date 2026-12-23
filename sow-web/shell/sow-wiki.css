@@ -1,0 +1,702 @@
+/* ==========================================================================
+   Game wiki. Drawn by sow-wiki-view.ts for the website and the game shell, on
+   sow-controls.css tokens. The layout follows the width of the wiki itself
+   (container queries), so it also fits inside a game panel.
+   ========================================================================== */
+
+.sow-wiki {
+  --sow-wiki-gold: var(--sow-tactical-accent, #f5c542);
+  --sow-wiki-gold-bright: var(--sow-tactical-accent-bright, #fde047);
+  --sow-wiki-ink: #fff9ec;
+  --sow-wiki-text: rgba(235, 231, 220, 0.88);
+  --sow-wiki-muted: rgba(235, 231, 220, 0.64);
+  --sow-wiki-line: var(--sow-tactical-surface-border, rgba(255, 255, 255, 0.09));
+  --sow-wiki-anchor-offset: 96px;
+  container: sow-wiki / inline-size;
+  color: var(--sow-wiki-text);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.sow-wiki::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+
+/* Icon primitives, so the wiki does not depend on main_menu.hud.css. */
+.sow-wiki .sow-hud__glyph-ink {
+  stroke: var(--sow-text-ink, #0d0e12);
+  stroke-width: 5;
+}
+
+.sow-wiki .sow-hud__glyph-face {
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+
+.sow-wiki .is-pixel-art {
+  display: inline-block;
+  image-rendering: pixelated;
+}
+
+.sow-wiki :is(h1, h2, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+
+.sow-wiki :is(h1, h2) {
+  color: var(--sow-wiki-ink);
+  font-family: var(--font-display, inherit);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.sow-wiki h1 {
+  font-size: clamp(1.9rem, 3.4vw, 2.75rem);
+  letter-spacing: -0.01em;
+}
+
+.sow-wiki h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sow-tactical-surface-accent-border-soft, var(--sow-wiki-line));
+  font-size: 1.4rem;
+}
+
+.sow-wiki section[id],
+.sow-wiki li[id] {
+  scroll-margin-top: var(--sow-wiki-anchor-offset);
+}
+
+.sow-wiki :is(p, dd, li, td, summary) a {
+  color: var(--sow-wiki-gold);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--sow-wiki-gold) 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.sow-wiki :is(p, dd, li, td) a:hover {
+  color: var(--sow-wiki-gold-bright);
+  text-decoration-color: currentColor;
+}
+
+.sow-wiki strong {
+  color: var(--sow-wiki-ink);
+}
+
+.sow-wiki__head {
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--sow-wiki-line);
+}
+
+.sow-wiki__lede {
+  max-width: 46rem;
+  padding-top: 10px;
+  font-size: 1.08rem;
+}
+
+/* Article body. The infobox floats, so text wraps around it as in an encyclopedia. */
+.sow-wiki__body > * + * {
+  margin-top: 30px;
+}
+
+.sow-wiki__body > section > * + *,
+.sow-wiki__lead > * + * {
+  margin-top: 14px;
+}
+
+.sow-wiki__body :is(p, ul):not([class]) {
+  max-width: 46rem;
+}
+
+.sow-wiki__body ul:not([class]) {
+  padding-inline-start: 1.3em;
+  list-style: disc;
+}
+
+.sow-wiki__body ul:not([class]) > li + li {
+  margin-top: 7px;
+}
+
+.sow-wiki__body ul:not([class]) > li::marker {
+  color: var(--sow-wiki-gold);
+}
+
+.sow-wiki__lead {
+  font-size: 1.06rem;
+}
+
+.sow-wiki__heading-sprite {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  color: var(--sow-wiki-gold);
+}
+
+.sow-wiki__ref {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.sow-wiki .sow-wiki__ref a {
+  text-decoration: none;
+}
+
+.sow-wiki__note {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--sow-wiki-gold);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* Infobox */
+.sow-wiki__infobox {
+  float: inline-end;
+  width: 300px;
+  margin: 0 0 22px;
+  margin-inline-start: 30px;
+  overflow: hidden;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft, var(--sow-wiki-line));
+  border-radius: var(--sow-tactical-surface-radius, 12px);
+  background: var(--sow-tactical-surface-card-bg, #111216);
+  box-shadow: var(--sow-tactical-card-shadow, none);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.sow-wiki__infobox-title {
+  padding: 10px 14px;
+  background: var(--sow-button-primary-bg, var(--sow-wiki-gold));
+  color: var(--sow-button-primary-text, #0d0e12);
+  font-weight: 850;
+  text-align: center;
+}
+
+.sow-wiki__sprites {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-bottom: 1px solid var(--sow-wiki-line);
+  background: radial-gradient(
+    circle at 50% 40%,
+    color-mix(in srgb, var(--sow-wiki-gold) 16%, transparent),
+    transparent 70%
+  );
+  list-style: none;
+}
+
+.sow-wiki__sprites li {
+  display: grid;
+  flex: 1 1 0;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sow-wiki-muted);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.sow-wiki__sprite {
+  width: 72px;
+  height: 72px;
+  color: var(--sow-wiki-gold);
+}
+
+.sow-wiki__infobox dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+.sow-wiki__infobox dl > div + div {
+  border-top: 1px solid var(--sow-wiki-line);
+}
+
+.sow-wiki__infobox dt {
+  color: var(--sow-wiki-muted);
+}
+
+.sow-wiki__infobox dd {
+  color: var(--sow-wiki-ink);
+  font-weight: 700;
+}
+
+/* Contents */
+.sow-wiki__toc {
+  width: fit-content;
+  max-width: 100%;
+  padding: 14px 20px 14px 18px;
+  border: 1px solid var(--sow-wiki-line);
+  border-radius: var(--sow-tactical-surface-radius-compact, 8px);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 0.92rem;
+}
+
+.sow-wiki__toc > p {
+  padding-bottom: 6px;
+  color: var(--sow-wiki-ink);
+  font-weight: 800;
+}
+
+.sow-wiki__toc ol {
+  padding-inline-start: 1.6em;
+}
+
+.sow-wiki__toc li {
+  padding: 2px 0;
+}
+
+.sow-wiki__toc li::marker {
+  color: var(--sow-wiki-muted);
+}
+
+.sow-wiki .sow-wiki__toc a {
+  text-decoration: none;
+}
+
+/* Tables. Beside the infobox a table takes the free width, or drops below it. */
+.sow-wiki__table-wrap {
+  max-width: 46rem;
+  overflow-x: auto;
+  border: 1px solid var(--sow-wiki-line);
+  border-radius: var(--sow-tactical-surface-radius-compact, 8px);
+}
+
+.sow-wiki__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.sow-wiki__table caption {
+  padding: 10px 14px;
+  color: var(--sow-wiki-ink);
+  font-weight: 700;
+  text-align: start;
+}
+
+.sow-wiki__table :is(th, td) {
+  padding: 8px 14px;
+  border-top: 1px solid var(--sow-wiki-line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.sow-wiki__table thead th {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--sow-wiki-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.sow-wiki__table tbody th {
+  color: var(--sow-wiki-ink);
+  font-weight: 700;
+}
+
+.sow-wiki__table tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* Blast figure */
+.sow-wiki__figure {
+  max-width: 34rem;
+}
+
+.sow-wiki__figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sow-wiki__figure text {
+  fill: var(--sow-wiki-text);
+  font-size: 7px;
+  text-anchor: middle;
+}
+
+.sow-wiki__figure figcaption {
+  padding-top: 8px;
+  color: var(--sow-wiki-muted);
+  font-size: 0.86rem;
+}
+
+.sow-wiki__blast-ring {
+  fill: rgba(251, 146, 60, 0.2);
+  stroke: #fb923c;
+  stroke-width: 0.8;
+  stroke-dasharray: 2.4 1.8;
+}
+
+.sow-wiki__blast-core {
+  fill: #fde047;
+}
+
+/* Policies */
+.sow-wiki__policies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.sow-wiki__policies li {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--sow-wiki-line);
+  border-radius: var(--sow-tactical-surface-radius-compact, 8px);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sow-wiki__policies img {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+}
+
+.sow-wiki__policies p {
+  color: var(--sow-wiki-muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+/* Links to other articles: the hub, and "See also" */
+.sow-wiki__entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.sow-wiki--hub > section {
+  margin-top: 34px;
+}
+
+.sow-wiki--hub > section > h2 {
+  margin-bottom: 14px;
+}
+
+.sow-wiki .sow-wiki__entry {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: 14px;
+  border: 1px solid var(--sow-wiki-line);
+  border-radius: var(--sow-tactical-surface-radius, 12px);
+  background: var(--sow-tactical-surface-card-bg, #111216);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 150ms ease;
+}
+
+.sow-wiki .sow-wiki__entry:is(:hover, :focus-visible) {
+  border-color: var(--sow-wiki-gold);
+  color: inherit;
+}
+
+.sow-wiki__entry-art {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  color: var(--sow-wiki-gold);
+}
+
+.sow-wiki__entry-sprite {
+  width: 48px;
+  height: 48px;
+}
+
+svg.sow-wiki__entry-sprite {
+  width: 34px;
+  height: 34px;
+}
+
+.sow-wiki__entry-copy {
+  display: grid;
+  gap: 3px;
+  color: var(--sow-wiki-muted);
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+
+.sow-wiki__entry-copy strong {
+  font-size: 1.04rem;
+}
+
+.sow-wiki__references {
+  font-size: 0.9rem;
+}
+
+.sow-wiki__references ol {
+  padding-inline-start: 1.6em;
+}
+
+.sow-wiki__references code {
+  overflow-wrap: anywhere;
+}
+
+.sow-wiki__references li:target {
+  background: color-mix(in srgb, var(--sow-wiki-gold) 14%, transparent);
+}
+
+/* Box with every article, at the foot of each page */
+.sow-wiki__navbox {
+  clear: both;
+  margin-top: 40px;
+  overflow: hidden;
+  border: 1px solid var(--sow-wiki-line);
+  border-radius: var(--sow-tactical-surface-radius-compact, 8px);
+  font-size: 0.9rem;
+}
+
+.sow-wiki__navbox > p {
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--sow-wiki-gold) 12%, transparent);
+  font-weight: 800;
+  text-align: center;
+}
+
+.sow-wiki__navbox dl > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  border-top: 1px solid var(--sow-wiki-line);
+}
+
+.sow-wiki__navbox :is(dt, dd) {
+  padding: 8px 14px;
+}
+
+.sow-wiki__navbox dt {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--sow-wiki-ink);
+  font-weight: 700;
+}
+
+.sow-wiki__navbox ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 0;
+  list-style: none;
+}
+
+@container sow-wiki (max-width: 720px) {
+  .sow-wiki__infobox {
+    float: none;
+    width: auto;
+    margin-inline-start: 0;
+  }
+
+  .sow-wiki__table :is(th, td) {
+    padding: 8px 10px;
+  }
+}
+
+/* ==========================================================================
+   Window that holds the wiki in the game (sow-wiki-dialog.ts), its [i] button
+   and its row in Settings.
+   ========================================================================== */
+
+.sow-wiki-dialog {
+  width: min(1220px, 100vw - 24px);
+  max-width: none;
+  height: min(900px, 100dvh - 24px);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sow-tactical-surface-accent-border-soft, rgba(245, 197, 66, 0.34));
+  border-radius: var(--sow-tactical-surface-radius, 12px);
+  background: var(--sow-tactical-panel-base, #090a0d);
+  color: #f5f1e8;
+  font-family: var(--sow-ui-font, "Work Sans", system-ui, sans-serif);
+  line-height: 1.5;
+}
+
+.sow-wiki-dialog::backdrop {
+  background: rgb(0 0 0 / 66%);
+}
+
+.sow-wiki-dialog * {
+  box-sizing: border-box;
+}
+
+/* The pages were drawn on top of the website's reset. */
+.sow-wiki-dialog :where(h1, h2, h3, h4, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+
+.sow-wiki-dialog :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sow-wiki-dialog :where(a, button, [tabindex="0"]):focus-visible {
+  outline: var(--sow-tactical-focus-outline, 2px solid #fde047);
+  outline-offset: var(--sow-tactical-focus-offset, 2px);
+}
+
+.sow-wiki-dialog__frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.sow-wiki-dialog__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sow-tactical-surface-border, rgba(255, 255, 255, 0.09));
+}
+
+.sow-wiki-dialog__bar nav {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sow-wiki-dialog__bar nav a {
+  flex: none;
+  padding: 9px 13px;
+  border-radius: var(--sow-tactical-surface-radius-compact, 8px);
+  color: rgba(235, 231, 220, 0.72);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.sow-wiki-dialog__bar nav a:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff9ec;
+}
+
+.sow-wiki-dialog__bar nav a[aria-current="page"] {
+  background: color-mix(in srgb, var(--sow-tactical-accent, #f5c542) 16%, transparent);
+  color: var(--sow-tactical-accent-bright, #fde047);
+}
+
+.sow-wiki-dialog__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--sow-button-dark-border, rgba(255, 255, 255, 0.16));
+  border-radius: 9px;
+  background: var(--sow-button-dark-bg, rgba(255, 255, 255, 0.07));
+  color: var(--sow-button-dark-text, #f5f1e8);
+  cursor: pointer;
+}
+
+.sow-wiki-dialog__close-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.sow-wiki-dialog .sow-hud__glyph-ink {
+  stroke: var(--sow-text-ink, #0d0e12);
+  stroke-width: 5;
+}
+
+.sow-wiki-dialog .sow-hud__glyph-face {
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+
+.sow-wiki-dialog__body {
+  flex: 1;
+  min-height: 0;
+  padding: 24px clamp(16px, 2.4vw, 32px) 32px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.sow-wiki-dialog .sow-wiki {
+  --sow-wiki-anchor-offset: 16px;
+}
+
+.sow-wiki-dialog [data-codex-section] {
+  scroll-margin-top: 16px;
+}
+
+.sow-wiki-dialog .eyebrow {
+  color: var(--sow-tactical-accent, #f5c542);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sow-hud__sheet-btn.sow-wiki-info {
+  color: var(--sow-tactical-accent, #f5c542);
+}
+
+.sow-hud__building-card-head .sow-wiki-info {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+}
+
+@media (pointer: coarse) {
+  .sow-hud__building-card-head .sow-wiki-info {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+.sow-wiki-row {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sow-hud__settings .sow-wiki-row {
+  border: 0;
+  background: none;
+}
+
+/* The narrowest phones have no room beside the balances; there the wiki opens from Settings. */
+@media (max-width: 399px) {
+  #sow-menu .sow-menu__topbar-wiki {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .sow-wiki-dialog {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sow-wiki-dialog__bar {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  }
+
+  .sow-wiki-dialog__body {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+}

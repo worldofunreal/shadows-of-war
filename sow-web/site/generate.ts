@@ -1,9 +1,7 @@
 import { buildingPageText } from "../shell/building-lines.ts";
-import {
-  renderBuildingCodex,
-  type BuildingMetaEntry,
-  type CityFoundationsMeta,
-} from "../shell/sow-buildings-view.ts";
+import { renderBuildingCodex, type GameCodex } from "../shell/sow-buildings-view.ts";
+import { renderWikiArticle, renderWikiHub, wikiMeta } from "../shell/sow-wiki-view.ts";
+import { WIKI_ARTICLE_IDS } from "../shell/wiki-articles.ts";
 // Public-site publisher. Bun's native HTML rewriter keeps translation and URL
 // changes on parsed elements; all pages use the game's exported catalogs.
 import { createHash } from "node:crypto";
@@ -76,12 +74,7 @@ export async function publish(
     origin: string;
     biographies: { leaders: Record<string, Record<string, any>> };
     mapExplorer: string;
-    buildingPrices?: Record<string, number[]>;
-    buildingEffects?: Record<string, Record<string, number | null>[]>;
-    buildingAlternatives?: Record<string, number[]>;
-    buildingMeta?: Record<string, BuildingMetaEntry>;
-    buildingDurations?: Record<string, number[]>;
-    cityFoundations?: CityFoundationsMeta;
+    codex: GameCodex;
   },
   source = import.meta.dir,
 ) {
@@ -100,7 +93,14 @@ export async function publish(
   await mkdir(join(out, ".well-known"), { recursive: true });
   await writeFile(join(out, ".well-known/security.txt"), publicOrigin(await read(join(source, ".well-known/security.txt"))));
   const languages: { code: string; name: string }[] = registry.languages;
-  const routes = [...bases, "leaders/", ...leaders.map((h) => `leaders/${h.id}/`)];
+  // One template serves the wiki hub and every article.
+  const wikiArticles = bases.includes("wiki/") ? WIKI_ARTICLE_IDS : [];
+  const routes = [
+    ...bases,
+    "leaders/",
+    ...leaders.map((h) => `leaders/${h.id}/`),
+    ...wikiArticles.map((id) => `wiki/${id}/`),
+  ];
   // Long-tail pages that answer English search intent ship unprefixed only; other
   // languages link to their home page instead of a translated duplicate.
   const englishOnly = new Set((input.englishOnly ?? []).map((page) => page.slice(0, -"index.html".length)));
@@ -153,6 +153,7 @@ export async function publish(
     "sow-ranked.css",
     "sow-profile.css",
     "sow-buildings.css",
+    "sow-wiki.css",
     "leaderboards.js",
     "player-profile.js",
     "buildings.js",
@@ -264,6 +265,7 @@ export async function publish(
     for (const route of routes) {
       if (code !== "en" && englishOnly.has(route)) continue;
       const leader = leaders.find((h) => route === `leaders/${h.id}/`);
+      const wikiArticle = wikiArticles.find((id) => route === `wiki/${id}/`);
       const art = leader ? leaderArt.get(leader.id) : undefined;
       let html: string, title: string, description: string;
       const image = leader
@@ -355,18 +357,44 @@ export async function publish(
           atlas: buildingAtlas,
           atlasUrl: `/assets/gameplay/buildings/atlas.webp${atlasVersion ? `?v=${atlasVersion}` : ""}`,
           badgeAtlasUrl: `/assets/gameplay/icons/nameplate_status_atlas.webp${badgeAtlasVersion ? `?v=${badgeAtlasVersion}` : ""}`,
-          homeHref: path(code, ""),
-          playHref: "/play/",
-          buildingPrices: input.buildingPrices,
-          buildingEffects: input.buildingEffects,
-          buildingAlternatives: input.buildingAlternatives,
-          buildingMeta: input.buildingMeta,
-          buildingDurations: input.buildingDurations,
-          cityFoundations: input.cityFoundations,
+          site: { homeHref: path(code, ""), playHref: "/play/" },
+          codex: input.codex,
         });
         html = templates.get(route)!
           .replace('<div class="container" data-building-guide></div>', `<div class="container">${codexHtml}</div>`)
           .replace("<!-- BUILDINGS_FOOTER -->", footer);
+      } else if (route === "wiki/" || wikiArticle) {
+        const meta = wikiMeta(wikiArticle ?? "hub", t);
+        title = meta.seoTitle;
+        description = meta.description;
+        const params = {
+          locale: code,
+          translate: t,
+          codex: input.codex,
+          assetUrl: (file: string) => `/assets/${file}`,
+          href: (target: string) =>
+            path(
+              code,
+              target === "hub"
+                ? "wiki/"
+                : (wikiArticles as readonly string[]).includes(target)
+                  ? `wiki/${target}/`
+                  : `${target}/`,
+            ),
+          sourceHref: (file: string) =>
+            `https://github.com/worldofunreal/shadows-of-war/blob/master/${file}`,
+        };
+        const crumbs =
+          `<nav class="guide-breadcrumbs" aria-label="Breadcrumb"><a href="/">${escape(t("site.nav_home"))}</a><span aria-hidden="true">/</span>` +
+          (wikiArticle
+            ? `<a href="${path(code, "wiki/")}">${escape(t("wiki.label"))}</a><span aria-hidden="true">/</span><span aria-current="page">${escape(meta.title)}</span>`
+            : `<span aria-current="page">${escape(t("wiki.label"))}</span>`) +
+          `</nav>`;
+        const body = wikiArticle ? renderWikiArticle(wikiArticle, params) : renderWikiHub(params);
+        html = templates
+          .get("wiki/")!
+          .replace("<!-- WIKI_CONTENT -->", () => `<div class="container">${crumbs}${body}</div>`)
+          .replace("<!-- WIKI_FOOTER -->", () => footer);
       } else if (route === "ages/") {
         title = t("site.ages_title");
         description = t("site.ages_description");
@@ -510,11 +538,13 @@ export async function publish(
                     item: origin + path(code, "leaders/"),
                   },
                 ]
-              : []),
+              : wikiArticle
+                ? [{ "@type": "ListItem", position: 2, name: t("wiki.label"), item: origin + path(code, "wiki/") }]
+                : []),
             {
               "@type": "ListItem",
-              position: leader ? 3 : 2,
-              name: leader ? fields(leader).name : title,
+              position: leader || wikiArticle ? 3 : 2,
+              name: leader ? fields(leader).name : wikiArticle ? wikiMeta(wikiArticle, t).title : title,
               item: url,
             },
           ],
@@ -523,7 +553,8 @@ export async function publish(
       const routeForLink = (raw: string, asset = false) => {
         if (!raw || raw.startsWith("#") || /^(?:[a-z]+:|\/\/)/i.test(raw)) return raw;
         const u = new URL(raw, origin + "/" + (bases.includes(route) ? route : ""));
-        if (!asset && routes.includes(u.pathname.slice(1))) u.pathname = path(code, u.pathname.slice(1));
+        const linked = u.pathname.slice(1);
+        if (!asset && routes.includes(linked) && !englishOnly.has(linked)) u.pathname = path(code, linked);
         if (fingerprints.has(u.pathname)) u.search = `?v=${fingerprints.get(u.pathname)}`;
         return u.pathname + u.search + u.hash;
       };
@@ -686,7 +717,8 @@ export async function publish(
           html.includes("<!-- SOW_SPRITE_") ||
           html.includes("<!-- LEADER_") ||
           html.includes("<!-- LEADERBOARDS_") ||
-          html.includes("<!-- PLAYERS_")
+          html.includes("<!-- PLAYERS_") ||
+          html.includes("<!-- WIKI_")
         )
           throw Error(`Unexpanded page ${url}`);
       }

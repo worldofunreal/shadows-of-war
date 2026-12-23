@@ -764,6 +764,11 @@
         emitAuthStateChange();
         androidPending("signout");
         window.location.href = "sow://playgames/signout";
+        // The native screen closes at once, so the page may never see itself hidden and resume.
+        window.setTimeout(function () {
+            androidPending(null);
+            window.location.reload();
+        }, 1000);
         return true;
     };
 

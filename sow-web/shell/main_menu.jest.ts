@@ -25,6 +25,7 @@ import { renderDirectiveCard } from "./main_menu.missions.ts";
 import { render, renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
+    renderWikiSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
     renderHapticsSettingRow,
@@ -368,6 +369,7 @@ export function renderSettings() {
         renderHapticsSettingRow() +
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
+        renderWikiSettingRow() +
         renderMatchClockSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +
         "</div></section>" +
@@ -388,6 +390,11 @@ export function renderSettings() {
         "</section>" +
         "</div>"
     );
+}
+
+/** Portal builds carry no community links. */
+export function renderCommunityLinks(_className: string) {
+    return "";
 }
 
 export function renderMenuAttribution() {

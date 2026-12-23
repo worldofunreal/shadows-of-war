@@ -98,6 +98,8 @@ declare global {
         };
         SOW_PLATFORM_IDENTITY: SowPlatformIdentity | null;
         SOW_BUILDING_ART: SowBuildingArt;
+        /** Engine numbers for the game wiki; the same table the website prints. */
+        SOW_GAME_CODEX: import("./sow-buildings-view.ts").GameCodex;
         SOW_BLOCKED_IDS?: string[];
         SOW_onStateUpdate: (state: unknown) => void;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -17,6 +17,7 @@ Key facts:
 - [Home](https://shadowsofwar.io/): what the game is, how matches work, leader roster, maps in rotation, FAQ.
 - [Leaders](https://shadowsofwar.io/leaders/): the playable-leader catalog, with an individual page for each leader.
 - [Play](https://shadowsofwar.io/play/): the game client itself.
+- [Wiki](https://shadowsofwar.io/wiki/): exact rules and numbers for [conquest](https://shadowsofwar.io/wiki/conquest/), [ships](https://shadowsofwar.io/wiki/ships/) and [nuclear bombs](https://shadowsofwar.io/wiki/bombs/), read from the rules the game servers run.
 - [Free browser strategy game](https://shadowsofwar.io/free-browser-strategy-game/): what "no download, no account" means in practice, plus a first-match walkthrough.
 - [Multiplayer territory control](https://shadowsofwar.io/multiplayer-territory-control-game/): the claim / convert / defend / break-through loop, modes and maps.
 - [Games like Travian](https://shadowsofwar.io/games-like-travian/): honest comparison for players arriving from Travian.
@@ -38,4 +39,4 @@ Key facts:
 - Five editorial pages — /about/, /free-browser-strategy-game/, /multiplayer-territory-control-game/, /games-like-travian/ and /games-like-ikariam/ — are English-only, declaratively marked with `<link rel="alternate" hreflang="en">` and no other language alternates. Their language menu points to each language's home page instead of a translated duplicate.
 - The game stays at https://shadowsofwar.io/play/ and selects its interface language separately.
 - There is no paywalled, gated, or login-only content behind the pages listed above.
-- When quoting mechanics, prefer the FAQ section on the home page; when quoting availability, check the home page, since alpha builds change.
+- When quoting mechanics, prefer the wiki; when quoting availability, check the home page, since alpha builds change.

@@ -145,7 +145,7 @@
 
 .sow-bcodex__foundations {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
 
@@ -1047,9 +1047,6 @@
 
 /* Responsive Breakpoints */
 @media (max-width: 1220px) {
-  .sow-bcodex__foundations {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .sow-bcodex__cart-meter-items {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

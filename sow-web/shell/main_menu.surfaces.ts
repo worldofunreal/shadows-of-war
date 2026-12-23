@@ -17,6 +17,7 @@ import { renderPublicPanel } from "./main_menu.lobbies.ts";
 import { render, renderSettingsPrivacySection } from "./main_menu.shell.ts";
 import {
     renderAdvisorTipsSettingRow,
+    renderWikiSettingRow,
     renderHapticsSettingRow,
     renderMatchClockSettingRow,
     renderAutoPlaceDistrictsSettingRow,
@@ -319,6 +320,7 @@ export function renderSettings() {
         renderSfxVolumeSettingRow() +
         renderLocaleSettingRow() +
         renderAdvisorTipsSettingRow() +
+        renderWikiSettingRow() +
         renderMatchClockSettingRow() +
         renderHapticsSettingRow() +
         renderAutoPlaceDistrictsSettingRow(settings.auto_place_districts !== false) +

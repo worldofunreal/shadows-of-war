@@ -39,7 +39,7 @@ const MAX_CACHED_AVATAR_IMAGES = 256;
 let initialLoaderHasFinished = false;
 let initialLoaderReady: Promise<void> | null = null;
 
-/** Portrait sheets are optional during the first loader; start them once the tutorial is interactive. */
+/** Sprite sheets are optional during the first loader; start them once the tutorial is interactive. */
 function waitForInitialLoader(): Promise<void> {
     if (typeof window === "undefined" || typeof document === "undefined") return Promise.resolve();
     if (typeof document.getElementById !== "function" || typeof window.addEventListener !== "function")
@@ -70,7 +70,7 @@ function waitForInitialLoader(): Promise<void> {
 export function avatarAtlasCell(source: string): AvatarCell | null {
     const atlas = typeof window !== "undefined" ? window.SOW_SPRITE_ATLAS : undefined;
     if (!atlas) return null;
-    const match = source.match(/(?:^|\/)(gameplay\/[^?#]+\.webp)(?:[?#]|$)/);
+    const match = source.match(/(?:^|\/)((?:gameplay|shell\/policies)\/[^?#]+\.webp)(?:[?#]|$)/);
     const cell = match ? atlas.cells[match[1]] : undefined;
     if (!cell) return null;
     const [sheet, x, y, side] = cell;
@@ -365,7 +365,7 @@ export function fillAvatarMarkup(root: ParentNode): void {
     }
 }
 
-/** The `src` attribute for an avatar inside an HTML string. Packed cells use `data-avatar`, filled once inserted. */
+/** The `src` attribute for a sprite image inside an HTML string. Packed cells use `data-avatar`, filled once inserted. */
 export function avatarImageAttribute(source: string): string {
     if (!avatarAtlasCell(source)) return "src='" + escapeAttribute(source) + "'";
     watchAvatarMarkup();
