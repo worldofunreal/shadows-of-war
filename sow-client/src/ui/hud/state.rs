@@ -76,8 +76,8 @@ pub struct HudState {
     pub safe_area_bottom: f32,
     pub selected_tile: Option<SelectedTileInfo>,
     pub show_alliance_inbox: bool,
-    pub show_betrayal_warning: Option<(u16, sow_core::protocol::GameplayIntent)>,
-    pub betrayal_warning_cached: Option<(u16, sow_core::protocol::GameplayIntent)>,
+    pub show_betrayal_warning: Option<u16>,
+    pub betrayal_warning_cached: Option<u16>,
     pub building_placement: Option<BuildingPlacement>,
     /// Automatic placement and the simulation tick at which its reply expires.
     pub automatic_district_order: Option<(BuildingPlacement, u64)>,

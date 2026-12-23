@@ -38,6 +38,8 @@ pub(crate) enum MapMenuAction {
     Emote,
     Spawn,
     Attack,
+    /// Declares war on an ally or teammate: the only way to attack them afterwards.
+    Betray,
     Fleet,
     Airdrop,
     Send,
@@ -80,6 +82,7 @@ impl MapMenuAction {
             Self::Emote => "emote",
             Self::Spawn => "spawn",
             Self::Attack => "attack",
+            Self::Betray => "betray",
             Self::Fleet => "fleet",
             Self::Airdrop => "airdrop",
             Self::Send => "send",
@@ -243,14 +246,18 @@ impl MapTarget {
         if self.is_friendly() {
             actions.push(MapMenuAction::Send);
             actions.push(MapMenuAction::Request);
-            if (self.can_betray_teammate() || (self.is_allied && !self.is_teammate))
-                && self.is_land
-                && can_attack
-            {
-                actions.push(MapMenuAction::Attack);
-            }
-            if can_betray_fleet || (!self.is_teammate && can_fleet) {
-                actions.push(MapMenuAction::Fleet);
+            if self.needs_betrayal_confirmation() {
+                // Declared from anywhere: breaking the pact needs no shared border.
+                if !self.is_teammate || self.can_betray_teammate() {
+                    actions.push(MapMenuAction::Betray);
+                }
+            } else if self.can_betray_teammate() {
+                if self.is_land && can_attack {
+                    actions.push(MapMenuAction::Attack);
+                }
+                if can_betray_fleet {
+                    actions.push(MapMenuAction::Fleet);
+                }
             }
         } else {
             if self.is_land && can_attack {
@@ -863,7 +870,7 @@ impl SowApp {
                         .is_ok()));
         let can_betray_fleet = !spawning
             && !campaign_fleet
-            && (target.can_betray_teammate() || (target.is_allied && !target.is_teammate))
+            && target.can_betray_teammate()
             && self.has_fleet_capacity(target.my_id)
             && attack_troops_meet_minimum(
                 self.ui.app.hud_state.troops * self.ui.app.hud_state.attack_ratio as f64,
@@ -1204,6 +1211,11 @@ impl SowApp {
             }
             MapMenuAction::Attack => {
                 self.attack_from_tile(tile_idx);
+            }
+            MapMenuAction::Betray => {
+                if let Some(target) = self.map_target(tile_idx) {
+                    self.ui.app.hud_state.show_betrayal_warning = Some(target.owner);
+                }
             }
             MapMenuAction::Fleet => {
                 self.launch_fleet_from_tile(tile_idx);
@@ -2051,7 +2063,7 @@ impl SowApp {
             return false;
         }
         if target.needs_betrayal_confirmation() {
-            self.ui.app.hud_state.show_betrayal_warning = Some((target.owner, intent));
+            self.ui.app.hud_state.show_betrayal_warning = Some(target.owner);
             return true;
         }
         self.send_intent(intent)
@@ -2125,7 +2137,7 @@ impl SowApp {
             troops: Some(troops),
         };
         if target.needs_betrayal_confirmation() {
-            self.ui.app.hud_state.show_betrayal_warning = Some((target.owner, intent));
+            self.ui.app.hud_state.show_betrayal_warning = Some(target.owner);
             true
         } else {
             self.send_intent(intent)

@@ -140,4 +140,4 @@ Each step is small, reuses an owner above, and ends with `cd sow-web && bunx tsc
 
 ### Aid and betrayal
 
-The Inbox decision requires Send or Ignore. Ignore turns the requester against the player. Send keeps the requester friendly and provokes the other ally if still allied. The threat shot introduces the traitor, then the hand follows that faction until elimination. Tower and Farm precede the player’s own request to the remaining ally. Skip that lesson if neither ally remains.
+The Inbox decision requires Send or Ignore. Ignore turns the requester against the player. Send keeps the requester friendly and provokes the other ally if still allied. The threat shot introduces the traitor, then the hand follows that faction until elimination. Betraying an ally is declared first (radial Betray, border or not): the camera then shows the player’s traitor badge at home, and only after that the hand opens the way to the border and counts the attacks. Tower and Farm precede the player’s own request to the remaining ally. Skip that lesson if neither ally remains.

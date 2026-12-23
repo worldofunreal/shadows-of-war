@@ -2138,7 +2138,7 @@
       "marker": {
         "target": "offering_ally"
       },
-      "next": "deploy_ffa_betrayal_hits",
+      "next": "deploy_ffa_allies_turn_offering",
       "objective": "diplomacy"
     },
     {
@@ -2214,7 +2214,7 @@
         "gesture": "tap"
       },
       "hold_after_complete_ms": 1500,
-      "next": "deploy_ffa_allies_turn_offering",
+      "next": "br_city_lv3",
       "objective": "diplomacy",
       "focus": "diplomacy"
     },
@@ -2238,13 +2238,41 @@
       "pause_game": true,
       "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
       "body_key": "tutorial.campaign_deploy_ffa_allies_turn_body",
+      "camera": {
+        "shot": "link",
+        "to": "player",
+        "seconds": 1.5
+      },
       "host": {
         "sprite": "six_sky_presenting",
         "enter": "slide_left",
         "idle": "breathe",
         "side": "left"
       },
-      "next": "br_city_lv3",
+      "next": "deploy_ffa_betrayal_hits",
+      "objective": "diplomacy"
+    },
+    {
+      "id": "deploy_ffa_allies_turn_requested",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_allies_turn_title",
+      "body_key": "tutorial.campaign_deploy_ffa_allies_turn_body",
+      "camera": {
+        "shot": "link",
+        "to": "player",
+        "seconds": 1.5
+      },
+      "host": {
+        "sprite": "six_sky_presenting",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      },
+      "next": "deploy_ffa_betrayal_requested_hits",
       "objective": "diplomacy"
     },
     {
@@ -5611,7 +5639,7 @@
       "marker": {
         "target": "requested_ally"
       },
-      "next": "deploy_ffa_betrayal_requested_hits",
+      "next": "deploy_ffa_allies_turn_requested",
       "objective": "diplomacy"
     },
     {
@@ -5687,7 +5715,7 @@
         "gesture": "tap"
       },
       "hold_after_complete_ms": 1500,
-      "next": "deploy_ffa_allies_turn_offering",
+      "next": "br_city_lv3",
       "objective": "diplomacy",
       "focus": "diplomacy"
     },
@@ -6320,6 +6348,10 @@
     "deploy_ffa_allies_turn_offering": {
       "x": 5640,
       "y": 2060
+    },
+    "deploy_ffa_allies_turn_requested": {
+      "x": 8240,
+      "y": 2300
     },
     "deploy_ffa_dominate_intro": {
       "x": 60,

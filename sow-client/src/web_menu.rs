@@ -2486,15 +2486,14 @@ impl SowApp {
                         .app
                         .hud_state
                         .show_betrayal_warning
-                        .clone()
-                        .or_else(|| self.ui.app.hud_state.betrayal_warning_cached.clone());
-                    if let Some((ally_id, intent)) = warning {
-                        if self.send_intent(sow_core::protocol::GameplayIntent::BreakAlliance {
+                        .or(self.ui.app.hud_state.betrayal_warning_cached);
+                    // Only declares it: attacking is the player's next order.
+                    if let Some(ally_id) = warning
+                        && self.send_intent(sow_core::protocol::GameplayIntent::BreakAlliance {
                             target_player: ally_id,
-                        }) {
-                            self.sfx.play_betrayal(false);
-                            self.send_intent(intent);
-                        }
+                        })
+                    {
+                        self.sfx.play_betrayal(false);
                     }
                     self.ui.app.hud_state.show_betrayal_warning = None;
                     self.ui.app.hud_state.betrayal_warning_cached = None;
@@ -2570,8 +2569,7 @@ impl SowApp {
                         });
                     if let Some((intent, allied)) = counter_attack {
                         if allied {
-                            self.ui.app.hud_state.show_betrayal_warning =
-                                Some((target_player_id, intent));
+                            self.ui.app.hud_state.show_betrayal_warning = Some(target_player_id);
                         } else if self.send_intent(intent) {
                             self.sfx.play_counter_attack();
                         }
@@ -9364,23 +9362,18 @@ fn append_player_dialog_payloads(
             "mode": hud.transfer_mode.map(crate::ui::hud::state::TransferMode::as_str),
         });
     }
-    if let Some((ally_id, intent)) = hud
-        .show_betrayal_warning
-        .as_ref()
-        .or(hud.betrayal_warning_cached.as_ref())
-    {
+    if let Some(ally_id) = hud.show_betrayal_warning.or(hud.betrayal_warning_cached) {
         let is_teammate = team_betrayal_enabled
             && players
                 .iter()
                 .find(|player| player.id == my_pid)
-                .zip(players.iter().find(|player| player.id == *ally_id))
+                .zip(players.iter().find(|player| player.id == ally_id))
                 .is_some_and(|(me, target)| me.team.is_some() && me.team == target.team);
         payload["betrayal"] = serde_json::json!({
             "ally_id": ally_id,
-            "ally_name": players.iter().find(|player| player.id == *ally_id).map(|player| player.name.as_str()).unwrap_or_default(),
-            "ally_avatar": sow_core::player::avatar_identity_for_player_id(players, *ally_id),
+            "ally_name": players.iter().find(|player| player.id == ally_id).map(|player| player.name.as_str()).unwrap_or_default(),
+            "ally_avatar": sow_core::player::avatar_identity_for_player_id(players, ally_id),
             "is_teammate": is_teammate,
-            "is_fleet": matches!(intent, sow_core::protocol::GameplayIntent::LaunchFleet { .. }),
         });
     }
 }

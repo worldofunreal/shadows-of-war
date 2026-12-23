@@ -2998,7 +2998,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '</button><button class="sow-hud__betrayal-confirm" id="sow-hud-betrayal-confirm" type="button" data-command="confirm_betrayal">' +
       statusIcon("traitor", "sow-hud__inline-icon") +
       '<span id="sow-hud-betrayal-confirm-label">' +
-      SOW_t("hud.map_action_attack") +
+      SOW_t("hud.betray") +
       "</span>" +
       "</button></div>" +
       "  </section>" +
@@ -3586,6 +3586,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     emote: { icon: "ring_emote", key: "hud.map_action_emote" },
     spawn: { icon: "ring_spawn", key: "hud.map_action_deploy" },
     attack: { icon: "ring_attack", key: "hud.map_action_attack" },
+    betray: { icon: "traitor", key: "hud.betray" },
     fleet: { icon: "ring_fleet", key: "hud.map_action_fleet" },
     airdrop: { icon: "ring_spawn", key: "hud.map_action_airdrop" },
     send: { icon: "ring_send", key: "hud.map_action_send" },
@@ -5569,6 +5570,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   const RING_ICON_RADIUS = 34.5;
   const RING_ROOT_SLOTS: Record<string, number> = {
     attack: 0,
+    betray: 0,
     spawn: 0,
     upgrade_structure: 0,
     build: 0,
@@ -5600,6 +5602,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   };
   const RING_ACCENTS: Record<string, string> = {
     attack: "red",
+    betray: "red",
     nuke: "red",
     airdrop: "red",
     spawn: "green",
@@ -5867,8 +5870,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         );
       title.innerHTML =
         building ||
-        (icon === "request"
-          ? renderStatusIcon("request", "sow-hud__ring-icon")
+        (icon === "request" || icon === "traitor"
+          ? renderStatusIcon(icon, "sow-hud__ring-icon")
           : hudIcon(icon, "sow-hud__ring-icon"));
     }
     return title;
@@ -11799,9 +11802,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         hudRefs!.betrayalCancel.textContent = SOW_t(
           betrayal.is_teammate ? "endgame.cancel" : "hud.keep_alliance",
         );
-        hudRefs!.betrayalConfirmLabel.textContent = SOW_t(
-          betrayal.is_fleet ? "hud.map_action_fleet" : "hud.betray",
-        );
+        hudRefs!.betrayalConfirmLabel.textContent = SOW_t("hud.betray");
         renderPlayerIdentity(
           hudRefs!.betrayalIdentity,
           betrayal.ally_name,

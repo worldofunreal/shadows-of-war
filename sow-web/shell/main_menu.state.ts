@@ -1012,7 +1012,6 @@ export interface MenuHudPayload {
         ally_name: string;
         ally_avatar: HudAvatarIdentity;
         is_teammate?: boolean;
-        is_fleet?: boolean;
     } | null;
     sync?: { [key: string]: string | number | boolean | null } | null;
     hovered?:

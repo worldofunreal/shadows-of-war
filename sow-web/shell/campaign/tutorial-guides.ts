@@ -1326,18 +1326,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (targetIsAlly) {
                 const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
                 if (targetMapMenuOpen(step, hud)) {
-                    const attackBtn = document.querySelector<HTMLElement>(
-                        '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="attack"]:not(:disabled)',
+                    const betrayBtn = document.querySelector<HTMLElement>(
+                        '#sow-hud-map-menu:not(.hidden):not(.is-closing) [data-map-action="betray"]:not(:disabled)',
                     );
                     if (
-                        attackBtn &&
-                        attackBtn.getClientRects().length > 0 &&
+                        betrayBtn &&
+                        betrayBtn.getClientRects().length > 0 &&
                         window.SOWCampaignView &&
                         typeof window.SOWCampaignView.resolveUiAnchor === "function"
                     ) {
                         return {
-                            ...window.SOWCampaignView.resolveUiAnchor(attackBtn),
-                            control: attackBtn,
+                            ...window.SOWCampaignView.resolveUiAnchor(betrayBtn),
+                            control: betrayBtn,
                             gesture: "tap",
                             instruction: tr("tutorial.campaign_deploy_ffa_betrayal_attack_title"),
                         };
