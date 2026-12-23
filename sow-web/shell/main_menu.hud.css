@@ -5934,208 +5934,285 @@ html[dir="rtl"] .sow-hud__dev-play::before {
 }
 
 
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="victory"],
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="podium"],
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="placement"] {
-  animation: sow-endgame-card-victory 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+/* Result and exit choreography (layer-motion.ts). One stage for the result panel and the campaign
+   defeat card: the room darkens, the panel arrives, the crest lands, the verdict follows its
+   impact, then the numbers and the buttons. Only opacity and transforms move. */
+#sow-hud-endgame-modal {
+  --sow-rays-rest: 0.28;
+  --sow-rays-turn: 35deg;
 }
-
-#sow-hud-endgame-modal.is-entering
+#sow-hud-endgame-modal:has(> .sow-hud__endgame-card[data-result="defeat"]) {
+  --sow-rays-rest: 0.12;
+  --sow-rays-turn: 0deg;
+}
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering {
+  animation-duration: 340ms;
+}
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering .sow-hud__endgame-card {
+  --sow-impact: 3px;
+  animation:
+    sow-endgame-fade 240ms ease-out 80ms both,
+    sow-endgame-card-in 620ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both,
+    sow-endgame-impact 300ms ease-out 560ms;
+}
+/* Defeat comes down instead of up, and lands heavier. */
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
   .sow-hud__endgame-card[data-result="defeat"] {
-  animation: sow-endgame-card-defeat 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --sow-impact: 6px;
+  animation-name: sow-endgame-fade, sow-endgame-card-fall, sow-endgame-impact;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="victory"]
-  .sow-hud__endgame-rays,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="podium"]
-  .sow-hud__endgame-rays,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="placement"]
-  .sow-hud__endgame-rays {
-  animation: sow-endgame-rays 2200ms ease-out 60ms both;
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
+  .sow-hud__endgame-card::before {
+  animation: sow-endgame-art 1900ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="defeat"]
-  .sow-hud__endgame-rays {
-  animation: sow-endgame-rays-defeat 1400ms ease-out 60ms both;
+#sow-hud-endgame-modal.is-entering .sow-hud__endgame-rays {
+  animation: sow-endgame-rays 2200ms ease-out 500ms both;
 }
-
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-shockwave {
-  animation: sow-endgame-shockwave 640ms cubic-bezier(0.12, 0.85, 0.25, 1) 40ms
-    both;
+  animation: sow-endgame-shockwave 760ms cubic-bezier(0.12, 0.85, 0.25, 1) 540ms both;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="victory"]
-  .sow-hud__endgame-emblem.is-victory,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="podium"]
-  .sow-hud__endgame-emblem.is-victory,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="placement"]
-  .sow-hud__endgame-emblem.is-victory {
-  animation: sow-endgame-crest-victory 540ms cubic-bezier(0.16, 1, 0.3, 1) 40ms
-    both;
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering .sow-hud__endgame-emblem {
+  animation: sow-endgame-crest-in 520ms cubic-bezier(0.3, 0, 0.2, 1) 280ms both;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="defeat"]
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
   .sow-hud__endgame-emblem.is-defeat {
-  animation: sow-endgame-crest-defeat 560ms cubic-bezier(0.22, 1, 0.36, 1) 40ms
-    both;
+  animation-name: sow-endgame-crest-fall;
 }
-
-#sow-hud-endgame-modal.is-entering .sow-hud__endgame-ribbon {
-  animation: sow-endgame-ribbon-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 140ms
-    both;
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering .sow-hud__endgame-ribbon {
+  transform-origin: right center;
+  animation: sow-endgame-ribbon-in 520ms cubic-bezier(0.16, 1, 0.3, 1) 580ms both;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="victory"]
-  .sow-hud__endgame-banner,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="podium"]
-  .sow-hud__endgame-banner,
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="placement"]
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
+  .sow-hud__endgame-ribbon.is-right {
+  transform-origin: left center;
+}
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
+  .sow-hud__endgame-portrait-wrap {
+  animation: sow-endgame-rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) 440ms both;
+}
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-entering
+  .sow-hud__endgame-portrait {
+  animation: sow-endgame-portrait-in 1000ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both;
+}
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering .sow-hud__endgame-banner {
+  transform-origin: left center;
+  animation: sow-endgame-banner-in 560ms cubic-bezier(0.16, 1, 0.3, 1) 580ms both;
+}
+html[dir="rtl"]
+  :is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-entering
   .sow-hud__endgame-banner {
-  animation: sow-endgame-banner-victory 520ms cubic-bezier(0.16, 1, 0.3, 1) 90ms
-    both;
+  transform-origin: right center;
 }
-
-#sow-hud-endgame-modal.is-entering
-  .sow-hud__endgame-card[data-result="defeat"]
-  .sow-hud__endgame-banner {
-  animation: sow-endgame-banner-defeat 540ms cubic-bezier(0.22, 1, 0.36, 1) 90ms
-    both;
+#sow-hud-endgame-modal.is-entering .sow-hud__endgame-reason {
+  animation: sow-endgame-rise-in 440ms cubic-bezier(0.16, 1, 0.3, 1) 740ms both;
 }
-
-#sow-hud-endgame-modal.is-entering .sow-hud__endgame-portrait-wrap {
-  animation: sow-endgame-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both;
-}
-
+/* The number rollup in startEndgameStatRollup starts with this cascade. */
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat {
-  animation: sow-endgame-rise-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-#sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat:nth-child(1) {
-  animation-delay: 250ms;
+  animation: sow-endgame-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 820ms both;
 }
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat:nth-child(2) {
-  animation-delay: 295ms;
+  animation-delay: 880ms;
 }
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat:nth-child(3) {
-  animation-delay: 340ms;
+  animation-delay: 940ms;
 }
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat:nth-child(4) {
-  animation-delay: 385ms;
+  animation-delay: 1000ms;
 }
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-stat:nth-child(5) {
-  animation-delay: 430ms;
+  animation-delay: 1060ms;
 }
-
+#sow-hud-endgame-modal.is-entering .sow-hud__endgame-analytics-toggle {
+  animation: sow-endgame-fade 360ms ease-out 1080ms both;
+}
 #sow-hud-endgame-modal.is-entering .sow-hud__endgame-actions {
-  animation: sow-endgame-rise-in 360ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
+  animation: sow-endgame-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 1080ms both;
+}
+.sow-story__defeat-backdrop.is-entering .sow-hud__endgame-actions {
+  animation: sow-endgame-rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 780ms both;
 }
 
-@keyframes sow-endgame-card-victory {
-  0% {
+/* Light crosses the panel once, behind the text; embers rise on a win, ash falls on a loss. */
+#sow-hud-endgame-modal.is-entering .sow-hud__endgame-fx::after,
+#sow-hud-surrender-modal.is-entering .sow-hud__exit-card::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent, rgb(255 242 208 / 17%), transparent);
+  animation: sow-endgame-sheen 820ms cubic-bezier(0.35, 0, 0.25, 1) 660ms both;
+}
+#sow-hud-surrender-modal.is-entering .sow-hud__exit-card::after {
+  animation-duration: 680ms;
+  animation-delay: 160ms;
+}
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="defeat"]
+  .sow-hud__endgame-fx::after {
+  background: linear-gradient(100deg, transparent, rgb(248 113 113 / 12%), transparent);
+}
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card:not([data-result="placement"])
+  .sow-hud__endgame-fx::before {
+  --sow-ember: #ffe3a1;
+  --sow-ember-from: 56px;
+  --sow-ember-to: -72px;
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 9% 82%, var(--sow-ember) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 21% 58%, var(--sow-ember) 0 1px, transparent 2px),
+    radial-gradient(circle at 34% 91%, var(--sow-ember) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 48% 70%, var(--sow-ember) 0 1px, transparent 2px),
+    radial-gradient(circle at 63% 88%, var(--sow-ember) 0 2px, transparent 3px),
+    radial-gradient(circle at 74% 49%, var(--sow-ember) 0 1px, transparent 2px),
+    radial-gradient(circle at 86% 76%, var(--sow-ember) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 94% 60%, var(--sow-ember) 0 1px, transparent 2px);
+  animation: sow-endgame-embers 2400ms cubic-bezier(0.2, 0.6, 0.4, 1) 560ms both;
+}
+#sow-hud-endgame-modal.is-entering
+  .sow-hud__endgame-card[data-result="defeat"]
+  .sow-hud__endgame-fx::before {
+  --sow-ember: rgb(214 190 188 / 60%);
+  --sow-ember-from: -64px;
+  --sow-ember-to: 40px;
+}
+
+/* Leave panel: a quick question, so it arrives like the story dialog. */
+#sow-hud-surrender-modal.is-entering .sow-hud__exit-card {
+  transform-origin: 50% 100%;
+  animation:
+    sow-endgame-fade 200ms ease-out both,
+    sow-endgame-card-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#sow-hud-surrender-modal.is-entering .sow-hud__endgame-portrait {
+  animation-delay: 0ms;
+  animation-duration: 760ms;
+}
+#sow-hud-surrender-modal.is-entering
+  :is(.sow-hud__endgame-banner, .sow-hud__exit-place-wrap, .sow-hud__endgame-stats, .sow-hud__endgame-actions) {
+  animation: sow-endgame-rise-in 380ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+#sow-hud-surrender-modal.is-entering .sow-hud__exit-place-wrap {
+  animation-delay: 170ms;
+}
+#sow-hud-surrender-modal.is-entering .sow-hud__endgame-stats {
+  animation-delay: 220ms;
+}
+#sow-hud-surrender-modal.is-entering .sow-hud__endgame-actions {
+  animation-delay: 280ms;
+}
+
+/* Back to the match: the words go first, then the panel sinks. */
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-closing {
+  animation-duration: 260ms;
+}
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-closing
+  .sow-hud__endgame-card {
+  transform-origin: 50% 100%;
+  animation: sow-endgame-card-out 250ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-closing
+  :is(.sow-hud__endgame-crest, .sow-hud__endgame-hero-copy, .sow-hud__endgame-stats, .sow-hud__endgame-actions) {
+  animation: sow-endgame-fade 150ms ease-out reverse forwards;
+}
+#sow-hud-endgame-modal.is-closing .sow-hud__endgame-rays {
+  animation: sow-endgame-rays-out 180ms ease-out both;
+}
+
+/* Leaving for the menu: the panel goes forward into the dark while the curtain closes over the
+   match. These are the resting styles, so it stays dark until the loader or menu takes over. */
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-leaving {
+  background: rgb(4 9 12);
+  animation: sow-endgame-curtain 280ms ease-out;
+}
+:is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop).is-leaving
+  .sow-hud__endgame-card {
+  opacity: 0;
+  animation: sow-endgame-card-leave 240ms cubic-bezier(0.4, 0, 1, 1) !important;
+}
+/* The campaign defeat card lives over the menu too: there the curtain lifts. */
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-leaving.is-closing {
+  animation: sow-layer-out 260ms ease-out forwards;
+}
+:is(#sow-hud-endgame-modal, .sow-story__defeat-backdrop).is-leaving.is-closing
+  .sow-hud__endgame-card {
+  animation: none !important;
+}
+
+@keyframes sow-endgame-fade {
+  from {
     opacity: 0;
-    transform: translateY(20px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sow-endgame-card-in {
+  from {
+    transform: translateY(30px) scale(0.95);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sow-endgame-card-fall {
+  from {
+    transform: translateY(-36px) scale(1.03);
+  }
+  to {
+    transform: none;
+  }
+}
+/* `translate`, so it adds to the arrival instead of replacing it. */
+@keyframes sow-endgame-impact {
+  25% {
+    translate: 0 var(--sow-impact);
   }
   60% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.015);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    translate: 0 calc(var(--sow-impact) * -0.35);
   }
 }
-
-@keyframes sow-endgame-card-defeat {
-  0% {
+@keyframes sow-endgame-art {
+  from {
     opacity: 0;
-    transform: translateY(-22px) scale(0.95);
+    transform: scale(1.14);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sow-endgame-crest-in {
+  from {
+    opacity: 0;
+    transform: scale(2.5);
   }
   55% {
     opacity: 1;
-    transform: translateY(3px) scale(1);
+    transform: scale(0.9);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
-
-@keyframes sow-endgame-crest-victory {
-  0% {
+@keyframes sow-endgame-crest-fall {
+  from {
     opacity: 0;
-    transform: scale(1.65) translateY(-6px);
+    transform: translateY(-46px) rotate(-10deg) scale(1.5);
   }
-  65% {
+  55% {
     opacity: 1;
-    transform: scale(0.94) translateY(0);
+    transform: translateY(4px) rotate(4deg) scale(0.96);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: scale(1);
+    transform: none;
   }
 }
-
-@keyframes sow-endgame-crest-defeat {
-  0% {
-    opacity: 0;
-    transform: translateY(-18px) scale(1.35);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(2px) scale(0.97);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes sow-endgame-banner-victory {
-  0% {
-    opacity: 0;
-    transform: scale(1.38);
-    letter-spacing: 0.16em;
-  }
-  70% {
-    opacity: 1;
-    transform: scale(0.98);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-    letter-spacing: 0.07em;
-  }
-}
-
-@keyframes sow-endgame-banner-defeat {
-  0% {
-    opacity: 0;
-    transform: translateY(-14px) scale(1.18);
-  }
-  65% {
-    opacity: 1;
-    transform: translateY(2px) scale(0.99);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @keyframes sow-endgame-ribbon-in {
   from {
     opacity: 0;
@@ -6143,162 +6220,137 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
   to {
     opacity: 1;
-    transform: scaleX(1);
+    transform: none;
   }
 }
-
-@keyframes sow-endgame-rays {
-  0% {
+@keyframes sow-endgame-portrait-in {
+  from {
+    transform: scale(1.16);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sow-endgame-banner-in {
+  from {
     opacity: 0;
-    transform: rotate(-20deg) scale(0.55);
+    transform: scale(1.24);
   }
-  25% {
-    opacity: 0.95;
+  45% {
+    opacity: 1;
   }
-  100% {
-    opacity: 0.28;
-    transform: rotate(35deg) scale(1.1);
-  }
-}
-
-@keyframes sow-endgame-rays-defeat {
-  0% {
-    opacity: 0;
-    transform: scale(0.65);
-  }
-  30% {
-    opacity: 0.65;
-  }
-  100% {
-    opacity: 0.12;
-    transform: scale(1);
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
-
-@keyframes sow-endgame-shockwave {
-  0% {
-    opacity: 0.95;
-    transform: scale(0.25);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(3.4);
-  }
-}
-
 @keyframes sow-endgame-rise-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
-
-#sow-hud-endgame-modal.is-closing .sow-hud__endgame-card {
-  animation: sow-endgame-card-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
-@keyframes sow-endgame-card-out {
-  from {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.95) translateY(10px);
-  }
-}
-
-#sow-hud-surrender-modal.is-entering .sow-hud__exit-card {
-  animation: sow-surrender-card-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-#sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--sow-gold-bright, #fde68a) 75%, #fff),
-    transparent
-  );
-  animation: sow-hud-rim-sweep 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-#sow-hud-surrender-modal.is-closing .sow-hud__exit-card {
-  animation: sow-surrender-card-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-
-@keyframes sow-surrender-card-in {
+@keyframes sow-endgame-rays {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.95);
+    transform: rotate(-20deg) scale(0.5);
+  }
+  25% {
+    opacity: calc(var(--sow-rays-rest) * 3.4);
   }
   to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    opacity: var(--sow-rays-rest);
+    transform: rotate(var(--sow-rays-turn)) scale(1.1);
   }
 }
-
-@keyframes sow-surrender-card-out {
+@keyframes sow-endgame-rays-out {
   from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    opacity: var(--sow-rays-rest);
+    transform: rotate(var(--sow-rays-turn)) scale(1.1);
   }
   to {
     opacity: 0;
-    transform: translateY(8px) scale(0.96);
+    transform: rotate(var(--sow-rays-turn)) scale(1.1);
   }
 }
-
-@keyframes sow-hud-rim-sweep {
-  0% {
+@keyframes sow-endgame-shockwave {
+  from {
     opacity: 0;
-    transform: scaleX(0.15) translateX(-45%);
+    transform: scale(0.25);
   }
-  45% {
+  8% {
+    opacity: 0.95;
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.6);
+  }
+}
+@keyframes sow-endgame-sheen {
+  from {
+    opacity: 0;
+    transform: none;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(138%);
+  }
+}
+@keyframes sow-endgame-embers {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sow-ember-from));
+  }
+  30% {
     opacity: 0.9;
   }
-  100% {
+  to {
     opacity: 0;
-    transform: scaleX(0.4) translateX(65%);
+    transform: translateY(var(--sow-ember-to));
+  }
+}
+@keyframes sow-endgame-card-out {
+  to {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+@keyframes sow-endgame-card-leave {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+@keyframes sow-endgame-curtain {
+  from {
+    background-color: rgb(4 9 12 / 78%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #sow-hud-endgame-modal.is-entering,
-  #sow-hud-endgame-modal.is-entering *,
-  #sow-hud-endgame-modal.is-closing,
-  #sow-hud-endgame-modal.is-closing *,
-  #sow-hud-surrender-modal.is-entering,
-  #sow-hud-surrender-modal.is-entering *,
-  #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before,
-  #sow-hud-surrender-modal.is-closing,
-  #sow-hud-surrender-modal.is-closing * {
+  :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop),
+  :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop) *,
+  :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop) *::before,
+  :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal, .sow-story__defeat-backdrop) *::after {
     animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
   }
 }
-
-#sow-hud.is-reduced-motion #sow-hud-endgame-modal.is-entering,
-#sow-hud.is-reduced-motion #sow-hud-endgame-modal.is-entering *,
-#sow-hud.is-reduced-motion #sow-hud-endgame-modal.is-closing,
-#sow-hud.is-reduced-motion #sow-hud-endgame-modal.is-closing *,
-#sow-hud.is-reduced-motion #sow-hud-surrender-modal.is-entering,
-#sow-hud.is-reduced-motion #sow-hud-surrender-modal.is-entering *,
-#sow-hud.is-reduced-motion #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before,
-#sow-hud.is-reduced-motion #sow-hud-surrender-modal.is-closing,
-#sow-hud.is-reduced-motion #sow-hud-surrender-modal.is-closing * {
+#sow-hud.is-reduced-motion :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal),
+#sow-hud.is-reduced-motion :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal) *,
+#sow-hud.is-reduced-motion :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal) *::before,
+#sow-hud.is-reduced-motion :is(#sow-hud-endgame-modal, #sow-hud-surrender-modal) *::after {
   animation: none !important;
-  opacity: 1 !important;
-  transform: none !important;
 }
 
 .sow-hud__exit-card {
@@ -11944,7 +11996,9 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__trail,
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__ring.is-outer,
 :root[data-sow-gpu-tier="low"] .sow-era-delivery__spark,
-:root[data-sow-gpu-tier="low"] #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before {
+:root[data-sow-gpu-tier="low"] #sow-hud-endgame-modal.is-entering .sow-hud__endgame-card .sow-hud__endgame-fx::before,
+:root[data-sow-gpu-tier="low"] #sow-hud-endgame-modal.is-entering .sow-hud__endgame-fx::after,
+:root[data-sow-gpu-tier="low"] #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::after {
   display: none;
   animation: none;
 }
@@ -11974,8 +12028,7 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   .sow-era__card.is-locked-in::after,
   .sow-era-delivery__trail,
   .sow-era-delivery__ring.is-outer,
-  .sow-era-delivery__spark,
-  #sow-hud-surrender-modal.is-entering .sow-hud__exit-card::before {
+  .sow-era-delivery__spark {
     display: none;
     animation: none;
   }

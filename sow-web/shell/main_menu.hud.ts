@@ -531,6 +531,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
   let lastSurrenderExitTotal = 0;
   let surrenderShiftTimer = 0;
   let wasEndgameOpen = false;
+  let leaveTimer = 0;
   let mapMenuCloseTimer = 0;
   let mapMenuAnimTimer = 0;
   let lastBuildingCardSession = "";
@@ -1595,9 +1596,10 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       renderEndgameStats(refs, safeStats);
       return;
     }
-    const baseDelayMs = 200;
-    const staggerMs = 45;
-    const durationMs = 280;
+    // Same beat as the .sow-hud__endgame-stat cascade.
+    const baseDelayMs = 820;
+    const staggerMs = 60;
+    const durationMs = 560;
     const totalMs = baseDelayMs + (targets.length - 1) * staggerMs + durationMs;
     const started = performance.now();
     let frameId = 0;
@@ -10815,6 +10817,31 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     }
   }
 
+  // The curtain closes over the match (.is-leaving) before the menu replaces it.
+  function leaveMatch(layer: HTMLElement): void {
+    if (leaveTimer) return;
+    layer.classList.add("is-leaving");
+    layer.inert = true;
+    leaveTimer = window.setTimeout(
+      function () {
+        send("return_to_menu");
+        // If the match is somehow still here, give the panel back.
+        leaveTimer = window.setTimeout(settleLeave, 4000);
+      },
+      isHudMotionReduced() ? 0 : 280,
+    );
+  }
+
+  function settleLeave(): void {
+    window.clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    [hudRefs?.surrender, hudRefs?.endgame].forEach(function (layer) {
+      if (!layer?.classList.contains("is-leaving")) return;
+      layer.classList.remove("is-leaving");
+      layer.inert = false;
+    });
+  }
+
   function renderHud(forceNotifications = false): void {
     const hudPerfStart = profilerActive() ? performance.now() : 0;
     let hudSubMs = 0;
@@ -10822,6 +10849,16 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
     if (!hudState || hudState.phase !== "Playing" || !hudState.hud) {
       closeLeaderboard();
       hudRoot.hidden = true;
+      settleLeave();
+      surrenderModalOpen = false;
+      wasSurrenderModalOpen = false;
+      wasEndgameOpen = false;
+      endgameRollupCancel?.();
+      if (hudRefs) {
+        // Off screen they settle at once, so the next match does not open on their exit.
+        closeLayer(hudRefs.surrender);
+        closeLayer(hudRefs.endgame);
+      }
       if (hudDevLayer) hudDevLayer.hidden = true;
       clearCompactHudDensity();
       activeHudPanel = null;
@@ -12937,9 +12974,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         surrenderModalOpen = false;
         renderHud();
       } else if (cmd === "confirm_surrender") {
-        surrenderModalOpen = false;
-        send("return_to_menu");
-        renderHud();
+        leaveMatch(hudRefs!.surrender);
       } else if (cmd === "zoom_in") {
         send("zoom_in");
       } else if (cmd === "zoom_out") {
@@ -12972,7 +13007,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       } else if (cmd === "select_next_city") {
         send("select_next_city", { reverse: false });
       } else if (cmd === "confirm_endgame_leave") {
-        send("return_to_menu");
+        leaveMatch(hudRefs!.endgame);
       } else if (cmd === "continue_observing") {
         send("continue_observing");
       }

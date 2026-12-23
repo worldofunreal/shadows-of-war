@@ -421,8 +421,16 @@ interface TutorialRuntime {
                 restartEpisodeInPlace();
             } else if (action === "exit") {
                 if (streak >= 1) send("reset_conquest_streak");
-                removeDefeatModal();
-                send("leave_lobby");
+                // The curtain closes over the match, then lifts over the menu.
+                backdrop.classList.add("is-leaving");
+                backdrop.inert = true;
+                window.setTimeout(
+                    function () {
+                        send("leave_lobby");
+                        window.setTimeout(removeDefeatModal, 300);
+                    },
+                    root.classList.contains("is-reduced") ? 0 : 280,
+                );
             }
         });
 

@@ -103,6 +103,9 @@ export function compactStatusLabel(
     if (context.statusLabel) return context.statusLabel;
     return translate(step.hint_key || step.body_key || step.title_key);
 }
+function isModalStep(step: CampaignRecord): boolean {
+    return ["scene", "choice", "end"].includes(step.type);
+}
 export function mount(root: HTMLElement, options: CampaignViewOptions): CampaignView {
     const doc = root.ownerDocument;
     const uid = "sow-story-" + ++instance;
@@ -1902,10 +1905,31 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                   : dialog;
         (target || dialog).focus({ preventScroll: true });
     }
+    function dialogLeft() {
+        dialog.hidden = true;
+        wasModal = false;
+        // If the owner hid the story meanwhile, only an ending still needs its cleanup.
+        if (!destroyed && (!model || !root.hidden)) render(model, lastRenderContext);
+    }
     function render(next: CampaignMachineView | null, context: CampaignRecord | null = null) {
         context = context || {};
         lastRenderContext = context;
         model = next;
+        // Off screen the dialog settles at once, so it comes back with its entrance.
+        if (root.hidden) closeLayer(dialog);
+        const leaving = dialog.classList.contains("is-closing");
+        if (model && !model.done && isModalStep(model.step)) {
+            if (leaving) wasModal = false;
+        } else if (wasModal && !root.hidden) {
+            // The dialog leaves with its own words and layout; the next step is drawn once it is gone.
+            if (!leaving) {
+                clearNudge();
+                closeLayer(shade);
+                closeLayer(dialog, dialogLeft);
+                releaseFocus();
+            }
+            return;
+        }
         renderedWidth = root.clientWidth;
         renderedHeight = root.clientHeight;
         compactViewport = isCompactViewport(root, renderedWidth, renderedHeight);
@@ -1952,10 +1976,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         root.dir = context.direction || doc.documentElement.dir || "ltr";
         root.dataset.localeScript =
             context.localeScript || doc.documentElement.dataset.localeScript || "latin";
-        const modal = ["scene", "choice", "end"].includes(step.type);
-        dialog.hidden = !modal;
-        if (modal) openLayer(shade);
-        else closeLayer(shade);
+        const modal = isModalStep(step);
+        if (modal) {
+            openLayer(shade);
+            openLayer(dialog);
+        } else {
+            closeLayer(shade);
+            dialog.hidden = true;
+        }
         root.classList.toggle("is-chapter", step.presentation === "chapter");
         // Authored titles stay visible unless explicitly hidden; chapter cards keep theirs.
         const showTitle =
@@ -2149,7 +2177,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 });
             }
             if (modal && (focusModal || beatChanged)) focusAction();
-            if (beatChanged && !reducedMotion) {
+            // The entrance already brings the words in.
+            if (beatChanged && !focusModal && !reducedMotion) {
                 [title, body, image, choices].forEach((node) => {
                     if (!node.hidden && node.animate)
                         node.animate(
@@ -2584,7 +2613,11 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         event.preventDefault();
         if (event.timeStamp - lastAction < 220) return;
         lastAction = event.timeStamp;
-        if (button.hasAttribute("data-story-choice")) options.onChoice(button.dataset.storyChoice);
+        if (button.hasAttribute("data-story-choice")) {
+            choices.querySelector(".is-chosen")?.classList.remove("is-chosen");
+            button.classList.add("is-chosen");
+            options.onChoice(button.dataset.storyChoice);
+        }
         else if (button.hasAttribute("data-story-continue")) {
             const nextEpisodeId = model.step && model.step.type === "end" ? model.step.next_episode_id : null;
             if (nextEpisodeId && options.onContinueNext) options.onContinueNext(String(nextEpisodeId));

@@ -78,8 +78,117 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   overflow: hidden;
-  animation: story-enter 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
   pointer-events: auto;
+}
+/* Entrance and exit (layer-motion.ts): the card rises, its gold rule draws from the center,
+   light crosses it once and the words follow. It leaves faster than it came. Only opacity,
+   translate and scale move, so `transform` stays free for the layout. */
+.sow-story__dialog.is-entering {
+  --story-stagger: 230ms;
+  transform-origin: 50% 100%;
+  animation:
+    story-fade 200ms ease-out backwards,
+    story-dialog-in 480ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+/* With a skin equipped, ::before is the skin's pattern, which stays put. */
+html:not([data-sow-skin]) .sow-story__dialog.is-entering::before {
+  animation: story-rule-in 620ms cubic-bezier(0.16, 1, 0.3, 1) 120ms backwards;
+}
+.sow-story:not(.is-celebration) .sow-story__dialog.is-entering::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(100deg, transparent, rgb(255 242 208 / 15%), transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: story-dialog-sheen 680ms cubic-bezier(0.35, 0, 0.25, 1) 160ms;
+}
+.sow-story__dialog.is-entering .sow-story__portrait img {
+  animation: story-portrait-in 760ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.sow-story__dialog.is-entering :is(.sow-story__lines, .sow-story__title) {
+  animation: story-copy-in 380ms cubic-bezier(0.16, 1, 0.3, 1) 110ms backwards;
+}
+.sow-story__dialog.is-entering .sow-story__body {
+  animation: story-copy-in 420ms cubic-bezier(0.16, 1, 0.3, 1) 180ms backwards;
+}
+.sow-story__dialog.is-entering .sow-story__continue {
+  animation: story-copy-in 380ms cubic-bezier(0.16, 1, 0.3, 1) 280ms backwards;
+}
+.sow-story__dialog.is-closing {
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  animation: story-dialog-out 230ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+/* The picked answer stays lit for a beat while the others go. */
+.sow-story__dialog.is-closing:has(.is-chosen) {
+  animation-delay: 90ms;
+}
+html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
+  animation: story-rule-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.sow-story__dialog.is-closing :is(.sow-story__title, .sow-story__body, .sow-story__continue) {
+  animation: story-fade 140ms ease-out reverse forwards;
+}
+:root[data-sow-gpu-tier="low"] .sow-story .sow-story__dialog.is-entering::after {
+  display: none;
+}
+@keyframes story-dialog-in {
+  from {
+    translate: 0 28px;
+    scale: 0.955;
+  }
+}
+@keyframes story-dialog-out {
+  to {
+    opacity: 0;
+    translate: 0 16px;
+    scale: 0.97;
+  }
+}
+@keyframes story-rule-in {
+  from {
+    opacity: 0;
+    scale: 0 1;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes story-rule-out {
+  to {
+    opacity: 0;
+    scale: 0 1;
+  }
+}
+/* Travels inside the card (62% of its width), so it never adds a scrollbar. */
+@keyframes story-dialog-sheen {
+  from {
+    opacity: 0;
+    translate: 0 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 163% 0;
+  }
+}
+@keyframes story-portrait-in {
+  from {
+    opacity: 0;
+    scale: 1.14;
+  }
+}
+@keyframes story-copy-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
 }
 .sow-story__dialog:has(.sow-story__choices:not(:empty)) {
   width: min(100% - 48px, 820px);
@@ -378,17 +487,25 @@
     box-shadow 160ms;
 }
 .sow-story.is-modal .sow-story__choice {
-  animation: story-choice-enter 240ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: story-choice-enter 240ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--story-stagger, 0ms) both;
 }
 .sow-story.is-modal .sow-story__choice:nth-child(2) {
-  animation-delay: 45ms;
+  animation-delay: calc(var(--story-stagger, 0ms) + 45ms);
 }
 .sow-story.is-modal .sow-story__choice:nth-child(3) {
-  animation-delay: 90ms;
+  animation-delay: calc(var(--story-stagger, 0ms) + 90ms);
 }
 .sow-story.is-modal .sow-story__choice:nth-child(4) {
-  animation-delay: 135ms;
+  animation-delay: calc(var(--story-stagger, 0ms) + 135ms);
 }
+.sow-story.is-modal .sow-story__dialog.is-closing .sow-story__choice:not(.is-chosen) {
+  animation: story-fade 140ms ease-out reverse forwards;
+}
+/* At rest already: without this, dropping the waiting pulse would replay its entrance. */
+.sow-story.is-modal .sow-story__dialog.is-closing .sow-story__choice.is-chosen {
+  animation: none;
+}
+.sow-story__dialog.is-closing .sow-story__choice.is-chosen,
 .sow-story__choice:hover,
 .sow-story__choice:focus-visible {
   border-color: var(--story-accent);
@@ -455,7 +572,6 @@
 .sow-story.is-chapter .sow-story__dialog {
   bottom: 50%;
   transform: translateY(50%);
-  animation: story-fade 320ms ease-out both;
 }
 .sow-story.is-chapter .sow-story__title {
   font-size: clamp(22px, 3.2cqw, 34px);
@@ -487,6 +603,10 @@
   transform-origin: bottom;
   background: linear-gradient(0deg, #090a0d, rgb(9 10 13 / 82%) 72%, transparent);
   animation: story-letterbox-in 360ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.sow-story.is-chapter:has(> .sow-story__dialog.is-closing)::before,
+.sow-story.is-chapter:has(> .sow-story__dialog.is-closing)::after {
+  animation: story-letterbox-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .sow-story.is-chapter .sow-story__dialog {
   z-index: 2;
@@ -1168,6 +1288,11 @@
   to {
     opacity: 1;
     translate: 0 0;
+  }
+}
+@keyframes story-letterbox-out {
+  to {
+    transform: scaleY(0);
   }
 }
 @keyframes story-letterbox-in {
@@ -1879,7 +2004,7 @@
     var(--sow-tactical-modal-shadow),
     0 0 42px rgba(220, 38, 38, 0.18),
     inset 0 1px 0 rgba(254, 202, 202, 0.12);
-  animation: story-enter 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  /* Enters and leaves with the result panel's choreography (main_menu.hud.css). */
 }
 
 .sow-story__defeat-card::before {
