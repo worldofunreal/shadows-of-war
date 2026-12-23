@@ -11,10 +11,10 @@ interface FlowPresentation {
     screen?: string;
 }
 
-// Store purchases have a "purchase:" receipt and no match, so a settling exit does not hold them.
-function isStorePurchaseReceipt(receipt: unknown): boolean {
+// Store purchases and operator gifts have no match, so a settling exit does not hold them.
+function isMatchlessReceipt(receipt: unknown): boolean {
     const id = (receipt as { id?: unknown } | null)?.id;
-    return typeof id === "string" && id.indexOf("purchase:") === 0;
+    return typeof id === "string" && /^(purchase|gift):/.test(id);
 }
 
 function create() {
@@ -68,7 +68,7 @@ function create() {
             phase = "waiting";
         } else if (!confirmed) {
             // Exit still settling: only store purchases, which carry no match, may present.
-            const purchased = (presentation.receipts || []).some(isStorePurchaseReceipt);
+            const purchased = (presentation.receipts || []).some(isMatchlessReceipt);
             phase = context && purchased ? "rewards" : "waiting";
         } else if (presentation.running || (presentation.receipts || []).length) {
             phase = "rewards";
@@ -92,7 +92,7 @@ function create() {
             return phase === "rewards";
         },
         presentable: function <T>(receipts: T[]): T[] {
-            return exitConfirmed ? receipts : receipts.filter(isStorePurchaseReceipt);
+            return exitConfirmed ? receipts : receipts.filter(isMatchlessReceipt);
         },
         canPresentRanked: function () {
             return phase === "ranked";

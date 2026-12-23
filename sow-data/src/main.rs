@@ -344,6 +344,9 @@ struct ManualGemGrantRequest {
     account_id: String,
     gems: u64,
     request_id: String,
+    /// Show the player a one-time thank-you with these gems.
+    #[serde(default)]
+    thank_you: bool,
 }
 
 #[derive(Serialize)]
@@ -1796,7 +1799,12 @@ async fn handle_internal_profile_grant_gems(
     }
     match state
         .db
-        .grant_manual_gems(&payload.account_id, payload.gems, &payload.request_id)
+        .grant_manual_gems(
+            &payload.account_id,
+            payload.gems,
+            &payload.request_id,
+            payload.thank_you,
+        )
         .await
     {
         Ok((account, granted)) => {

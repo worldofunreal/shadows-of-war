@@ -137,6 +137,13 @@ function renderSettingsLink(
     );
 }
 
+export function renderCommunityLinks(className: string) {
+    return (
+        renderSettingsLink("https://discord.gg/4mBM6zJyG", "menu.discord", className, "discord") +
+        renderSettingsLink("https://t.me/shadowsofwario", "menu.telegram", className, "telegram")
+    );
+}
+
 function renderSettingsLinks() {
     const sourceUrl = typeof window.SOW_SOURCE_URL === "string" ? window.SOW_SOURCE_URL : "";
     const licenseUrl = sourceUrl ? sourceUrl.replace("/tree/", "/blob/") + "/LICENSE" : "";
@@ -150,18 +157,7 @@ function renderSettingsLinks() {
             : "";
     const socialButtons =
         "<div class='sow-menu__settings-social-row'>" +
-        renderSettingsLink(
-            "https://discord.gg/4mBM6zJyG",
-            "menu.discord",
-            "sow-menu__settings-link--social social-icon-link",
-            "discord",
-        ) +
-        renderSettingsLink(
-            "https://t.me/shadowsofwario",
-            "menu.telegram",
-            "sow-menu__settings-link--social social-icon-link",
-            "telegram",
-        ) +
+        renderCommunityLinks("sow-menu__settings-link--social social-icon-link") +
         renderSettingsLink(
             sourceUrl,
             "menu.source_code",

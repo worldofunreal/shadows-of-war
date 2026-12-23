@@ -45,7 +45,24 @@ export interface LeagueCelebrationSpec {
     ladder?: RankedLadder | null;
 }
 
-export type CelebrationSpec = AchievementCelebrationSpec | LeagueCelebrationSpec;
+/** Operator thank-you: its receipt id starts with "gift:" and the gems are already applied. */
+export interface GiftCelebrationSpec {
+    kind: "gift";
+    gems: number;
+    /** Community links, rendered by the shell so platform link handling stays in one place. */
+    linksMarkup: string;
+}
+
+export type CelebrationSpec = AchievementCelebrationSpec | LeagueCelebrationSpec | GiftCelebrationSpec;
+
+export function giftCelebrationSpecs(
+    receipts: readonly MenuRewardReceipt[],
+    linksMarkup: string,
+): GiftCelebrationSpec[] {
+    return receipts
+        .filter((receipt) => receipt.id.indexOf("gift:") === 0)
+        .map((receipt) => ({ kind: "gift", gems: Number(receipt.gems) || 0, linksMarkup }));
+}
 
 /**
  * Drop-in art slot: map an achievement id (or "league:<tier>") to a served asset URL
@@ -377,6 +394,7 @@ function leagueInfoMarkup(result: RankedResult, ladder?: RankedLadder | null): s
 
 /** Builds the celebration card contents; the shell wraps this in the stage layer. */
 export function buildCelebrationCardMarkup(spec: CelebrationSpec): string {
+    if (spec.kind === "gift") return giftCardMarkup(spec);
     const isLeague = spec.kind === "league";
     const tierAttr = isLeague
         ? " data-tier='" + esc(rankTier(spec.result.tier_after || "Nomad")) + "'"
@@ -420,8 +438,63 @@ export function buildCelebrationCardMarkup(spec: CelebrationSpec): string {
                   : tSafe("endgame.reward_continue", "CONTINUE"),
           ) +
           "</span>" + chevronIcon + "</button>";
+    return celebrationCardFrame({
+        cardClass: isLeague ? " sow-celebration__card--league" : "",
+        tierAttr,
+        queue,
+        kicker,
+        medallion,
+        title,
+        description,
+        info,
+        actions,
+    });
+}
+
+function giftCardMarkup(spec: GiftCelebrationSpec): string {
+    const gem = esc(currencyAssetUrl("gem"));
+    return celebrationCardFrame({
+        cardClass: "",
+        tierAttr: " data-ach-tier='mythic'",
+        queue: "",
+        kicker: tSafe("endgame.gift_kicker", "From the development team"),
+        medallion:
+            "<div class='sow-celebration__medallion'>" +
+            "<div class='sow-celebration__medallion-glow'></div>" +
+            laurelWreathSvg() +
+            "<div class='sow-celebration__medallion-ring'></div>" +
+            "<div class='sow-celebration__medallion-core'><img src='" + gem + "' alt=''></div>" +
+            "</div>",
+        title: tSafe("endgame.gift_title", "Thank you, top player!"),
+        description: tSafe(
+            "endgame.gift_body",
+            "You are one of our most dedicated players. These gems are yours. Come talk to us on Discord or Telegram.",
+        ),
+        info:
+            "<div class='sow-celebration__rewards'><span class='sow-celebration__reward'><img src='" + gem +
+            "' alt='' width='20' height='20'><b>+" + esc(spec.gems) + "</b></span></div>" +
+            "<div class='sow-celebration__links'>" + spec.linksMarkup + "</div>",
+        actions:
+            "<button type='button' class='sow-menu__primary' data-celebration-continue><span>" +
+            esc(tSafe("endgame.reward_continue", "CONTINUE")) +
+            "</span></button>",
+    });
+}
+
+function celebrationCardFrame(parts: {
+    cardClass: string;
+    tierAttr: string;
+    queue: string;
+    kicker: string;
+    medallion: string;
+    title: string;
+    description: string;
+    info: string;
+    actions: string;
+}): string {
+    const { cardClass, tierAttr, queue, kicker, medallion, title, description, info, actions } = parts;
     return (
-        "<div class='sow-celebration__card" + (isLeague ? " sow-celebration__card--league" : "") + "'" + tierAttr + ">" +
+        "<div class='sow-celebration__card" + cardClass + "'" + tierAttr + ">" +
         "<div class='sow-celebration__fx' aria-hidden='true'>" +
         "<div class='sow-celebration__aura'></div>" +
         "<div class='sow-celebration__rays'></div>" +
@@ -510,9 +583,12 @@ export function animateCelebration(
             );
         }
     }
+    const theme = achievementCelebrationTheme(spec.kind === "achievement" ? spec.achievement.tierLevel : "mythic");
     const finalTitle = spec.kind === "league"
         ? rankName(spec.result.tier_after || "Nomad", spec.result.division_after)
-        : spec.achievement.localizedTitle;
+        : spec.kind === "gift"
+          ? tSafe("endgame.gift_title", "Thank you, top player!")
+          : spec.achievement.localizedTitle;
     const hasExtra = spec.kind === "achievement" && Boolean(achievementExtraMarkup(spec.achievement));
 
     function later(fn: () => void, ms: number) {
@@ -535,7 +611,7 @@ export function animateCelebration(
                 "#fff4dc",
             ];
         }
-        return achievementCelebrationTheme(spec.achievement.tierLevel).confetti;
+        return theme.confetti;
     }
 
     function burst(count: number, seed: number, spreadPx: number) {
@@ -595,7 +671,7 @@ export function animateCelebration(
         impactFired = true;
         card.classList.add("is-impact");
         burst(
-            spec.kind === "league" ? 46 : achievementCelebrationTheme(spec.achievement.tierLevel).burstCount,
+            spec.kind === "league" ? 46 : theme.burstCount,
             spec.kind === "league" ? 777 : 1234,
             250,
         );

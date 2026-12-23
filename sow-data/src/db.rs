@@ -4485,6 +4485,7 @@ impl PlayerDb {
         account_id: &str,
         gems: u64,
         request_id: &str,
+        thank_you: bool,
     ) -> Result<(PlayerAccount, bool), Box<dyn std::error::Error + Send + Sync>> {
         let account_id = account_id.trim();
         if !is_valid_account_id(account_id) {
@@ -4503,15 +4504,23 @@ impl PlayerDb {
             .as_secs();
         let mut granted = false;
         let mut grant_error = None;
+        let gift_id = format!("gift:{request_id}");
         let account = self
             .update_account_atomic(
                 account_id,
-                &[&format!("operator_gem_grant:{request_id}")],
+                &[&format!("operator_gem_grant:{request_id}"), &gift_id],
                 |account| {
                     granted = false;
                     grant_error = None;
                     match Self::apply_manual_gem_grant(account, gems, request_id, now) {
-                        Ok(applied) => granted = applied,
+                        Ok(applied) => {
+                            granted = applied;
+                            // Also added when replaying a grant made without it, so a
+                            // thank-you can follow the gems without paying twice.
+                            if thank_you {
+                                Self::add_gift_receipt(account, &gift_id, gems, now);
+                            }
+                        }
                         Err(error) => grant_error = Some(error),
                     }
                 },
@@ -4521,6 +4530,38 @@ impl PlayerDb {
             return Err(error.into());
         }
         Ok((account, granted))
+    }
+
+    /// Presentation-only receipt: the client shows the thank-you until it is acknowledged.
+    fn add_gift_receipt(account: &mut PlayerAccount, gift_id: &str, gems: u64, now: u64) {
+        if account.profile.reward_receipts.contains_key(gift_id) {
+            return;
+        }
+        account.profile.reward_receipts.insert(
+            gift_id.to_string(),
+            crate::profile::RewardReceipt {
+                id: gift_id.to_string(),
+                match_id: gift_id.to_string(),
+                xp: 0,
+                leader_xp: 0,
+                crowns: 0,
+                laurels: 0,
+                gems,
+                unlocked_leaders: Vec::new(),
+                unlocked_skin: None,
+                unlocked_achievements: Vec::new(),
+                goal_advances: Vec::new(),
+                level_before: Some(account.profile.level),
+                level_after: Some(account.profile.level),
+                personal_closure_turn: None,
+                created_at: now,
+                status: crate::profile::RewardSettlementStatus::Applied,
+                presented_at: None,
+                verification_status: None,
+                verified_result_sha256: None,
+            },
+        );
+        account.updated_at = now;
     }
 
     fn apply_manual_gem_grant(

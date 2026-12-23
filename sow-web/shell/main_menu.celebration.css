@@ -999,3 +999,31 @@
     gap: 8px;
   }
 }
+
+/* Operator thank-you: community links under the gem reward. */
+.sow-celebration__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+#sow-menu .sow-celebration__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--cel-light);
+  border-radius: 12px;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.35);
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+#sow-menu .sow-celebration__link img {
+  width: 20px;
+  height: 20px;
+}

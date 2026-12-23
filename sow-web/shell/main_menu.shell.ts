@@ -125,6 +125,7 @@ import {
     animateCelebration,
     buildCelebrationCardMarkup,
     celebrationAchievementSpecs,
+    giftCelebrationSpecs,
     isLeaguePromotion,
     type AchievementCelebrationSpec,
     type CelebrationSpec,
@@ -177,6 +178,7 @@ import {
     openOfferPurchase,
     openSkinPurchase,
     renderAuthModal,
+    renderCommunityLinks,
     renderMainNav,
     renderMenuAttribution,
     renderPurchaseModal,
@@ -1966,6 +1968,12 @@ function pendingRewardReceipts(): MenuRewardReceipt[] {
             typeof receipt.id === "string" &&
             receipt.id.indexOf("purchase:") === 0 &&
             receipt.match_id === receipt.id;
+        // Operator thank-you gifts are presentation-only too.
+        const giftApplied =
+            receipt &&
+            typeof receipt.id === "string" &&
+            receipt.id.indexOf("gift:") === 0 &&
+            receipt.match_id === receipt.id;
         return (
             receipt &&
             receipt.id &&
@@ -1974,6 +1982,7 @@ function pendingRewardReceipts(): MenuRewardReceipt[] {
             (tutorialApplied ||
                 campaignApplied ||
                 purchaseApplied ||
+                giftApplied ||
                 receipt.verification_status === "verified" ||
                 receipt.verification_status === "rejected")
         );
@@ -3237,7 +3246,10 @@ function runRewardPresentation(receipts: MenuRewardReceipt[]) {
     });
     // Achievements no longer ride the currency cards: every unlock gets the
     // full-screen celebration after the reward choreography settles.
-    const celebrationSpecs = celebrationAchievementSpecs(receipts);
+    const celebrationSpecs = [
+        ...celebrationAchievementSpecs(receipts),
+        ...giftCelebrationSpecs(receipts, renderCommunityLinks("sow-celebration__link")),
+    ];
     const celebratedMatchIds = Array.from(
         new Set(
             receipts
@@ -3365,7 +3377,9 @@ function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers
         "aria-label",
         spec.kind === "league"
             ? SOW_t("ranked.league_up")
-            : SOW_t("endgame.achievement_unlocked"),
+            : spec.kind === "gift"
+              ? SOW_t("endgame.gift_title")
+              : SOW_t("endgame.achievement_unlocked"),
     );
     layer.innerHTML = buildCelebrationCardMarkup(spec);
     const card = layer.querySelector<HTMLElement>(".sow-celebration__card")!;
@@ -3418,6 +3432,7 @@ function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers
         }
         if (
             (event.key === " " || event.key === "Enter") &&
+            !(event.target instanceof HTMLAnchorElement) &&
             event.target !== continueBtn &&
             event.target !== againBtn
         ) {
@@ -3430,7 +3445,7 @@ function presentCelebration(spec: CelebrationSpec, handlers: CelebrationHandlers
 
 /** Sequential unlock celebrations; the reward flow stays "running" until the queue settles. */
 function runCelebrationQueue(
-    specs: AchievementCelebrationSpec[],
+    specs: CelebrationSpec[],
     matchIds: string[],
     accountId: string | null,
     token: number,

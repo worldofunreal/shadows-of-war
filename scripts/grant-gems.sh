@@ -10,11 +10,15 @@ if [[ -f "$env_file" ]]; then
 fi
 
 usage() {
-    echo "usage: $0 <account_id> <gems> [request_id]" >&2
+    echo "usage: $0 <account_id> <gems> [request_id] [thanks]" >&2
+    echo "  thanks: also show the player a one-time thank-you (safe to add by repeating a request_id)" >&2
     exit 64
 }
 
-[[ $# -ge 2 && $# -le 3 ]] || usage
+[[ $# -ge 2 && $# -le 4 ]] || usage
+[[ $# -lt 4 || "$4" == thanks ]] || usage
+thank_you=false
+[[ $# -eq 4 ]] && thank_you=true
 account_id="$1"
 gems="$2"
 if [[ ! "$account_id" =~ ^([[:xdigit:]]{32}|[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12})$ ]]; then
@@ -44,8 +48,8 @@ if [[ ! "$control_host" =~ ^[[:alnum:]_.@-]+$ || ! "$database_url" =~ ^http://[[
     exit 64
 fi
 
-curl_config="$(printf 'url = "%s/internal/profile/grant-gems"\nrequest = "POST"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"account_id\\":\\"%s\\",\\"gems\\":%s,\\"request_id\\":\\"%s\\"}"\n' \
-    "$database_url" "$SOW_DB_SECRET" "$account_id" "$gems" "$request_id")"
+curl_config="$(printf 'url = "%s/internal/profile/grant-gems"\nrequest = "POST"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "{\\"account_id\\":\\"%s\\",\\"gems\\":%s,\\"request_id\\":\\"%s\\",\\"thank_you\\":%s}"\n' \
+    "$database_url" "$SOW_DB_SECRET" "$account_id" "$gems" "$request_id" "$thank_you")"
 remote_command="curl --config - --silent --show-error --retry 2 --max-time 20 --write-out '\\n%{http_code}'"
 if response="$(printf '%s' "$curl_config" | ssh -T "$control_host" "$remote_command")"; then
     http_status="${response##*$'\n'}"
