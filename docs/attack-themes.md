@@ -67,20 +67,11 @@ Las tropas no queman el monte: se abren paso. El tap aparta el matorral, salen h
 
 Sin luz, quemado ni sacudida. El color territorial de las casillas nuevas ya es la recompensa.
 
-**Escuela de sonido: foley de monte (construido).** `renderAttackOrderPcm` en `sow-web/shell/audio/combat_fx.ts`, rama `CombatAudioSubtype.Wilderness`. Es la única excepción aprobada a la regla "ZERO noise hiss" de `AttackOrder`:
-
-| Capa | Síntesis | Tiempo |
-| --- | --- | --- |
-| Roce de follaje | 2 granos de `addNoiseSweep` (3 en el acento del combo), pasa banda que sube de 2.4–4.2 kHz a ×1.5–2.1, Q 1.1, 60–120 ms, alternando lados | Desde 0, cada 35 ms, con hasta 20 ms de jitter |
-| Pisada en tierra | `addNoise` a 170 Hz con 140 Hz de ancho, más un `addPartial` de 88 Hz | 0 s |
-| Ramita | `addNoise` corto a 2.6–4 kHz y un `addPartial` de 1.5–2.2 kHz con caída 140/s | 50–130 ms |
-| Ancla tonal | `addVelvetPulse` en D3 al 18 % | 0 s, sube con el combo como los demás objetivos |
-
-La variante del objetivo (`slot`, aleatoria en el wilderness) y el paso del combo siembran el jitter, así que no suenan igual dos taps seguidos. El combo sube el tono del roce y de la ramita con el mismo `lift` que los demás arquetipos.
+**Escuela de sonido: foley de monte (construido).** Estaca clavada en tierra y tela de banderín: `renderBannerStakePcm` en `sow-web/shell/audio/wilderness_fx.ts`, con rangos en `BANNER_STAKE_RANGES`.
 
 ## Fuego • Ancient (construido)
 
-Partitura completa en `docs/attack-vfx.md`. **Escuela de sonido: lumbre.** Raspón de cerillo, soplido de llama y crepitar. Hoy usa el pulso de `AttackOrder` por arquetipo.
+Partitura completa en `docs/attack-vfx.md`. **Escuela de sonido: lumbre (construido).** `sow-web/shell/audio/fire_fx.ts`: golpe grave de brasero, llama lenta y chasquidos de leña. Una orden suelta suena a doble golpe; repetir en menos de 0.7 s aviva la misma llama con un golpe más. Tribu, nación y humano comparten la base y solo cambian un poco de tono y peso.
 
 ## Industrial • Cañones (especificado)
 
@@ -169,4 +160,4 @@ Un rayo sale de tu frontera y barre el frente. Lo que toca queda vitrificado y s
 2. Empacar `era << 5` en el subtipo.
 3. En `synthAttackOrder` (`recipes/combat.ts`), leer `(packed >> 5) & 7` y elegir la escuela del tema. El Wilderness sigue saliendo del arquetipo, así que no necesita bits.
 
-Hasta aprobarse cada escuela, el sonido actual por arquetipo se queda. El Forage ya suena a su escuela.
+Hasta aprobarse cada escuela, las eras sin sonido propio usan la lumbre. Forage y Fuego ya suenan a su escuela.

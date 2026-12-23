@@ -10,39 +10,8 @@ import {
     finalizePcm,
     type StereoPcm,
 } from "./modal_kit.ts";
-import { CombatAudioSubtype, EliminationAudioSubtype } from "./types.ts";
+import { EliminationAudioSubtype } from "./types.ts";
 import { playWildernessExpand } from "./wilderness_fx.ts";
-
-/**
- * `AttackOrder` (#1) — Civilization-style quiet, unpitched board-piece foley.
- * Zero musical notes, zero chords, zero marimba, zero snare, zero rising tunes.
- * Rapid repeated taps feel like softly moving wood/stone/clay tokens on a felt war map.
- */
-export function renderAttackOrderPcm(
-    kindRaw: number,
-    targetSlot: number,
-    comboStep: number,
-    intensityRaw: number,
-): StereoPcm {
-    const kind = clamp(Math.round(kindRaw), 0, 3);
-    const slot = clamp(Math.round(targetSlot), 0, 7);
-    const intensity = clamp(intensityRaw, 0.2, 1.0);
-    const { left, right, length } = createStereo(0.085);
-
-    const baseByKind = [210, 172, 148, 128]; // Wilderness light clay -> Human dense stone
-    const hardByKind = [0.22, 0.34, 0.48, 0.58];
-    const slotJitter = 0.92 + (slot / 7) * 0.16;
-    const hz = baseByKind[kind] * slotJitter;
-    const pan = comboStep % 2 === 0 ? -0.1 : 0.1;
-    const amp = 0.42 + 0.18 * intensity;
-
-    addFoleyTap(left, right, length, hz, hardByKind[kind], amp, pan, 0, 1500 + kind * 97 + slot * 13);
-    if (kind >= CombatAudioSubtype.Nation && intensity > 0.65) {
-        // Barely perceptible second low weight settle for heavy committed orders.
-        addFoleyTap(left, right, length, hz * 0.72, 0.14, amp * 0.32, -pan * 0.5, 0.018, 1700 + slot * 19);
-    }
-    return finalizePcm(left, right, 0.36 + 0.1 * intensity, 0.025);
-}
 
 /** `PlayerEliminated` (#10) — grounded monumental impact (kept rare and dramatic). */
 export function renderPlayerEliminatedPcm(kindRaw: number, bounty: boolean): StereoPcm {
@@ -116,10 +85,6 @@ function renderAttackCancelled(): StereoPcm {
     return finalizePcm(left, right, 0.24, 0.025);
 }
 
-const playAtk = createPcmPlayer((k) => {
-    const [a, b, c, d] = k.split(":").map(Number);
-    return renderAttackOrderPcm(a, b, c, d);
-});
 const playElim = createPcmPlayer((k) => {
     const [a, b] = k.split(":").map(Number);
     return renderPlayerEliminatedPcm(a, b === 1);
@@ -136,18 +101,6 @@ const playLand = createPcmPlayer((k) => {
 });
 const playCounter = createPcmPlayer(() => renderCounterAttack());
 const playCancel = createPcmPlayer(() => renderAttackCancelled());
-
-export function playAttackOrder(
-    v: VoiceRenderCtx,
-    kind: number,
-    targetSlot: number,
-    comboStep: number,
-    intensity: number,
-    gain = 0.72,
-): void {
-    const qInt = Math.round(clamp(intensity, 0.2, 1.0) * 2) / 2;
-    playAtk(v, `${kind & 3}:${targetSlot & 7}:${comboStep & 1}:${qInt}`, gain);
-}
 
 export function playPlayerEliminated(v: VoiceRenderCtx, kind: number, bounty: boolean, gain = 0.88): void {
     playElim(v, `${clamp(Math.round(kind), 0, 2)}:${bounty ? 1 : 0}`, gain);

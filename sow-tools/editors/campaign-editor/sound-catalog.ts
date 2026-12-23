@@ -129,7 +129,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
   },
   [AudioCue.AttackOrder]: {
     description:
-      "Wilderness usa Estaca + banderín en código puro (madera en tierra + tela de lino con oscilación min/max, LPF 3.2 kHz). Tribe/Nation/Human: foley seco sin afinación.",
+      "Wilderness usa Estaca + banderín en código puro (madera en tierra + tela de lino con oscilación min/max, LPF 3.2 kHz). Tribe/Nation/Human: Fuego que respira en código puro. Una orden suelta suena a doble golpe; si repites en menos de 0.7 s, cada golpe aviva la misma llama. Capas con oscilación min/max, picos controlados y háptico de doble pulso.",
     recipeFile: "recipes/combat.ts",
     defaultIntensity: 0.65,
     burstIntervalMs: 210,
@@ -356,12 +356,16 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.BuildingUpgradeProgress]: {
-    description: "Silenciado (evita golpeteo continuo durante mejoras).",
+    description: "Pulso rítmico singleton mientras >=1 edificio propio está en mejora.",
     recipeFile: "recipes/buildings.ts",
-    defaultIntensity: 0.7,
-    disabledInGame: true,
+    defaultIntensity: 0.5,
     burstIntervalMs: 420,
-    variants: BUILDING_VARIANTS,
+    variants: [
+      { label: "Progreso 20%", subtype: 0, intensity: 0.2 },
+      { label: "Progreso 50%", subtype: 0, intensity: 0.5 },
+      { label: "Progreso 85%", subtype: 0, intensity: 0.85 },
+      { label: "Múltiples obras (2+)", subtype: 2, intensity: 0.65 },
+    ],
   },
   [AudioCue.BuildingModeEnter]: {
     description: "Entrar, cambiar edificio seleccionado o salir del modo construcción.",
@@ -501,31 +505,25 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.65,
   },
   [AudioCue.Victory]: {
-    description: "Síntesis modal pura (48 kHz, misma familia que Defeat): tres cierres de victoria sobrios y épicos.",
+    description: "3 firmas históricas AoE/Civ de victoria (auto-rotan al ganar): Fanfarria Imperial, Crónica y Laúd, Amanecer de Paz.",
     recipeFile: "recipes/match.ts",
     defaultIntensity: 0.95,
-    burstIntervalMs: 2200,
+    burstIntervalMs: 1600,
     variants: [
-      { label: "1 · Corona imperial", subtype: 1 },
-      { label: "2 · Crónica y bronce", subtype: 2 },
-      { label: "3 · Amanecer", subtype: 3 },
+      { label: "1 · Fanfarria Imperial", subtype: 1 },
+      { label: "2 · Crónica y Laúd", subtype: 2 },
+      { label: "3 · Amanecer de Paz", subtype: 3 },
     ],
   },
   [AudioCue.Defeat]: {
-    description: "Síntesis modal pura (48 kHz, sin Micelio): cierre solemne de partida, podio honorable o clasificación.",
-    variants: [
-      { label: "Derrota (campana grave)", subtype: 0 },
-      { label: "FFA · Podio (bronce cálido)", subtype: 1 },
-      { label: "FFA · Clasificación (sello)", subtype: 2 },
-    ],
+    description: "Cierre solemne de derrota al ser eliminado.",
     recipeFile: "recipes/match.ts",
     defaultIntensity: 0.9,
-    burstIntervalMs: 1600,
   },
 
   // ── GUI / UX-UI & Subtle AAA Micro-Interactions (42–56, 60–65) ───────
   [AudioCue.UiHover]: {
-    description: "Solo susurro de papel en tarjetas (botones estándar silenciados).",
+    description: "Hover sutil al pasar el cursor sobre botones, CTAs y tarjetas (con glide de tono).",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.5,
     burstIntervalMs: 110,
@@ -538,7 +536,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.UiPress]: {
-    description: "Toque corto y apagado al presionar botón (foley seco, 55 ms).",
+    description: "Retén táctil amortiguado al bajar el botón (pointerdown), antes de soltar clic.",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.5,
     burstIntervalMs: 160,
@@ -689,10 +687,9 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.9,
   },
   [AudioCue.UiCelebrationFly]: {
-    description: "Silenciado (evita spam en celebraciones).",
+    description: "Vuelo de monedas/gemas hacia los contadores en celebraciones.",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.7,
-    disabledInGame: true,
     burstIntervalMs: 110,
     burstCount: 5,
   },
@@ -704,23 +701,23 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     burstCount: 4,
   },
   [AudioCue.UiEraAdvance]: {
-    description: "Síntesis modal pura (Umbral = Classical 1:1) con identidad acústica propia para cada una de las 8 eras.",
+    description: "Cambio de era: el objeto de cada siglo se mueve, pega con peso en re/la y deja cola oscura. Sin melodías (era_fx.ts).",
     recipeFile: "recipes/eras.ts",
     defaultIntensity: 0.85,
-    burstIntervalMs: 1950,
+    burstIntervalMs: 900,
     variants: [
-      { label: "0 · Ancient (Tierra y membrana)", subtype: 0 },
-      { label: "1 · Classical (Umbral 1:1)", subtype: 1 },
-      { label: "2 · Medieval (Bronce y escudo)", subtype: 2 },
-      { label: "3 · Renaissance (Brújula y cuerda)", subtype: 3 },
-      { label: "4 · Industrial (Yunque y vapor)", subtype: 4 },
-      { label: "5 · Atomic (Sub-armónico)", subtype: 5 },
-      { label: "6 · Modern (Vidrio y sub)", subtype: 6 },
-      { label: "7 · Future (Celosía cristalina)", subtype: 7 },
+      { label: "0 · Ancient", subtype: 0 },
+      { label: "1 · Classical", subtype: 1 },
+      { label: "2 · Medieval", subtype: 2 },
+      { label: "3 · Renaissance", subtype: 3 },
+      { label: "4 · Industrial", subtype: 4 },
+      { label: "5 · Atomic", subtype: 5 },
+      { label: "6 · Modern", subtype: 6 },
+      { label: "7 · Future", subtype: 7 },
     ],
   },
   [AudioCue.GoldFlow]: {
-    description: "Solo un toque breve en Bounty (Spend y Earn silenciados).",
+    description: "Canal componible de economía/oro (gasto al construir/mejorar vs. cobro/bounty).",
     recipeFile: "recipes/buildings.ts",
     defaultIntensity: 0.75,
     variants: [
@@ -747,14 +744,15 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.UiEraPerk]: {
-    description: "Miniaturas modales puras por era: cada una de las 25 políticas hereda el material de su época (elección y HUD).",
+    description: "Un solo acorde grave con la voz de cada era. Intensidad < 0.75: elegir carta; ≥ 0.75: sello en el HUD (era_fx.ts).",
     recipeFile: "recipes/eras.ts",
     defaultIntensity: 0.92,
     burstIntervalMs: 380,
-    variants: ERA_PERK_KEYS.flatMap((key, subtype) => [
-      { label: key.replaceAll("_", " ") + " · elección", subtype, intensity: 0.55 },
-      { label: key.replaceAll("_", " ") + " · HUD", subtype, intensity: 0.92 },
-    ]),
+    variants: ERA_PERK_KEYS.map((key, index) => ({
+      label: key.replaceAll("_", " "),
+      subtype: index,
+      intensity: 0.92,
+    })),
   },
 };
 

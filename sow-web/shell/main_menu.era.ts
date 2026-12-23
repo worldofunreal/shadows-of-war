@@ -2,6 +2,7 @@
 // the right-rail Council entry, and the Council automation panel:
 // Both panels share the same Era-framed aesthetic across Desktop, iPad, Portrait Mobile,
 // and Compact Landscape Mobile without blocking the battlefield.
+import { primeEraSounds } from "./audio/era_fx.ts";
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
@@ -369,7 +370,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   let warmedEraIndex = -1;
   let deliverySeq = 0;
   let activeDeliveryAnims: Animation[] = [];
-  let deliveryFlyAudioTimer = 0;
   let deliveryCleanupTimer = 0;
   let deliveryCalloutTimer = 0;
   let deliveryCalloutRemoveTimer = 0;
@@ -459,12 +459,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       } catch {}
     }
     activeDeliveryAnims = [];
-    window.clearTimeout(deliveryFlyAudioTimer);
     window.clearTimeout(deliveryCleanupTimer);
     window.clearTimeout(deliveryCalloutTimer);
     window.clearTimeout(deliveryCalloutRemoveTimer);
     window.clearTimeout(chooseHideTimer);
-    deliveryFlyAudioTimer = 0;
     deliveryCleanupTimer = 0;
     deliveryCalloutTimer = 0;
     deliveryCalloutRemoveTimer = 0;
@@ -610,11 +608,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     tokenEl.style.top = startY.toFixed(1) + "px";
     tokenEl.innerHTML = '<span class="sow-era-delivery__token-core">' + iconSvg + "</span>";
     deliveryLayer.appendChild(tokenEl);
-
-    deliveryFlyAudioTimer = window.setTimeout(() => {
-      deliveryFlyAudioTimer = 0;
-      if (token === deliverySeq) playUiCue(AudioCue.UiCelebrationFly, 0, 0.72);
-    }, 90);
 
     let landed = false;
     const finishFlight = () => {
@@ -918,6 +911,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
   function warmNextEra(points: number): void {
     if (points === warmedEraIndex || document.hidden) return;
     warmedEraIndex = points;
+    primeEraSounds(points);
     const next = ERA_IDS[points];
     const source = next && eraArtSource(next);
     if (!source) return;

@@ -134,6 +134,10 @@ export class AudioEngine implements SowAudioPublicApi {
     private criticalBus: GainNode | null = null;
     private uiBus: GainNode | null = null;
     private musicBus: GainNode | null = null;
+    private arenaConvolver: ConvolverNode | null = null;
+    private arenaReturn: GainNode | null = null;
+    private casinoConvolver: ConvolverNode | null = null;
+    private casinoReturn: GainNode | null = null;
     private muteAll = false;
     private sfxVolume = 0.6;
     private musicVolume = 0.4;
@@ -212,7 +216,7 @@ export class AudioEngine implements SowAudioPublicApi {
         return head ?? dest;
     }
 
-    /** Lazily creates the single shared `AudioContext`, mastering chain and Micelio bank. */
+    /** Lazily creates the shared `AudioContext`, mastering chain and procedural instrument bank. */
     ensureContext(): AudioContext | null {
         if (this.ctx) return this.ctx;
         if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
@@ -234,7 +238,7 @@ export class AudioEngine implements SowAudioPublicApi {
             }
         }
 
-        const bank = new AudioResourceBank(ctx);
+        const bank = new AudioResourceBank(ctx, { reverbs: !this.isMobile });
 
         // Master protective glue compressor (fast enough to catch stacked spikes transparently)
         const compressor = ctx.createDynamicsCompressor();
@@ -297,6 +301,50 @@ export class AudioEngine implements SowAudioPublicApi {
         musicBus.gain.value = this.musicVolume;
         musicBus.connect(compressor);
 
+        // Shared legacy spaces are only used by recipes that send to `wet` or `shimmer`.
+        let arenaConvolver: ConvolverNode | null = null;
+        let arenaReturn: GainNode | null = null;
+        let casinoConvolver: ConvolverNode | null = null;
+        let casinoReturn: GainNode | null = null;
+        if (!this.isMobile) {
+            try {
+                arenaConvolver = ctx.createConvolver();
+                arenaConvolver.buffer = bank.arenaImpulse;
+                arenaReturn = ctx.createGain();
+                arenaReturn.gain.value = this.sfxVolume * 0.3;
+                const arenaEq = this.buildEqStrip(
+                    ctx,
+                    [
+                        { type: "highpass", freq: 160, q: 0.7 },
+                        { type: "lowpass", freq: 4200, q: 0.7 },
+                    ],
+                    arenaReturn,
+                );
+                arenaConvolver.connect(arenaEq);
+                arenaReturn.connect(compressor);
+
+                casinoConvolver = ctx.createConvolver();
+                casinoConvolver.buffer = bank.casinoHallImpulse;
+                casinoReturn = ctx.createGain();
+                casinoReturn.gain.value = this.sfxVolume * 0.28;
+                const casinoEq = this.buildEqStrip(
+                    ctx,
+                    [
+                        { type: "highpass", freq: 220, q: 0.7 },
+                        { type: "lowpass", freq: 3400, q: 0.7 },
+                    ],
+                    casinoReturn,
+                );
+                casinoConvolver.connect(casinoEq);
+                casinoReturn.connect(compressor);
+            } catch {
+                arenaConvolver = null;
+                arenaReturn = null;
+                casinoConvolver = null;
+                casinoReturn = null;
+            }
+        }
+
         compressor.connect(softLimiter);
         softLimiter.connect(masterGain);
         masterGain.connect(ctx.destination);
@@ -308,6 +356,10 @@ export class AudioEngine implements SowAudioPublicApi {
         this.criticalBus = criticalBus;
         this.uiBus = uiBus;
         this.musicBus = musicBus;
+        this.arenaConvolver = arenaConvolver;
+        this.arenaReturn = arenaReturn;
+        this.casinoConvolver = casinoConvolver;
+        this.casinoReturn = casinoReturn;
         return ctx;
     }
 
@@ -377,6 +429,12 @@ export class AudioEngine implements SowAudioPublicApi {
         }
         if (this.musicBus) {
             this.musicBus.gain.setTargetAtTime(this.musicVolume, now, ramp);
+        }
+        if (this.arenaReturn) {
+            this.arenaReturn.gain.setTargetAtTime(this.sfxVolume * 0.3, now, ramp);
+        }
+        if (this.casinoReturn) {
+            this.casinoReturn.gain.setTargetAtTime(this.sfxVolume * 0.28, now, ramp);
         }
     }
 
@@ -514,6 +572,8 @@ export class AudioEngine implements SowAudioPublicApi {
         const lookahead = this.isAndroid ? 0.028 : this.isMobile ? 0.014 : 0.004;
         const now = ctx.currentTime + lookahead;
         const perspective = computePerspective(trigger.pan, trigger.gain, def.spatial);
+        const arenaConvolver = this.arenaConvolver;
+        const casinoConvolver = this.casinoConvolver;
         const targetBus = def.category === "ui" ? this.uiBus
             : def.priority === "critical" ? this.criticalBus : this.sfxBus;
 
@@ -546,6 +606,8 @@ export class AudioEngine implements SowAudioPublicApi {
 
         let maxDurationSec = 0.08;
         const spatialWidthScale = def.spatial ? 0.55 : 1.0;
+        let wetGain: GainNode | null = null;
+        let shimmerGain: GainNode | null = null;
 
         const renderCtx: VoiceRenderCtx = {
             ctx,
@@ -553,12 +615,41 @@ export class AudioEngine implements SowAudioPublicApi {
             bank,
             rng: createRng(trigger.seed || 1),
             out: voiceGain,
+            get wet(): GainNode | null {
+                if (!arenaConvolver) return null;
+                if (!wetGain) {
+                    wetGain = ctx.createGain();
+                    const arenaSend = def.spatial
+                        ? 0.38 + (1 - perspective.dryGain) * 0.44
+                        : 0.48;
+                    wetGain.gain.setValueAtTime(clamp(def.gain * arenaSend, 0.05, 0.9), now);
+                    wetGain.connect(arenaConvolver);
+                }
+                return wetGain;
+            },
+            get shimmer(): GainNode | null {
+                if (!casinoConvolver) return null;
+                if (!shimmerGain) {
+                    shimmerGain = ctx.createGain();
+                    const hallSend = def.spatial ? 0.58 * perspective.dryGain : 0.72;
+                    shimmerGain.gain.setValueAtTime(clamp(def.gain * hallSend, 0.05, 0.85), now);
+                    shimmerGain.connect(casinoConvolver);
+                }
+                return shimmerGain;
+            },
             perspective,
-            createPanNode: (panOffset: number) => {
-                if (typeof ctx.createStereoPanner !== "function") return voiceGain;
+            createWarmDrive: () => {
+                const shaper = ctx.createWaveShaper();
+                shaper.curve = bank.warmCurve;
+                shaper.oversample = this.isMobile ? "none" : "2x";
+                return shaper;
+            },
+            createPanNode: (panOffset: number, dest?: AudioNode) => {
+                const target = dest ?? voiceGain;
+                if (typeof ctx.createStereoPanner !== "function") return target;
                 const p = ctx.createStereoPanner();
                 p.pan.setValueAtTime(clamp(panOffset * spatialWidthScale, -0.92, 0.92), now);
-                p.connect(voiceGain);
+                p.connect(target);
                 return p;
             },
             registerDuration: (seconds: number) => {

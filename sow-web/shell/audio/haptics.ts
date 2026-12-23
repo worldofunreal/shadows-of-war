@@ -15,7 +15,15 @@
  * iPhone, during taps only. Haptics ignore the audio mute, they are not sound.
  */
 
-import { AudioCue, AUDIO_EVENT_STRIDE, type AudioCueId, NukeAudioLevel, UiHeroBrowseSubtype } from "./types.ts";
+import { ATTACK_FIRE_GAP_SEC, ATTACK_FIRE_WINDOW_SEC } from "./fire_fx.ts";
+import {
+    AudioCue,
+    AUDIO_EVENT_STRIDE,
+    type AudioCueId,
+    CombatAudioSubtype,
+    NukeAudioLevel,
+    UiHeroBrowseSubtype,
+} from "./types.ts";
 
 type Pattern = number | readonly number[];
 
@@ -31,13 +39,26 @@ const lerp = (a: number, b: number, t: number): number => Math.round(a + (b - a)
 /** Gap kept after a pattern ends before a non-critical one may start (avoids buzz storms). */
 const SETTLE_MS = 24;
 
+let lastFireMs = -Infinity;
+
+/** Follows the sound: a lone order beats twice with the double hit, feeding the flame beats once. */
+function attackFirePattern(kind: number, intensity: number): Pattern {
+    const now = performance.now();
+    const feeding = now - lastFireMs < ATTACK_FIRE_WINDOW_SEC * 1000;
+    lastFireMs = now;
+    const first = lerp(12, 20, intensity) + (kind === CombatAudioSubtype.Human ? 6 : 0);
+    return feeding ? first : [first, Math.round(ATTACK_FIRE_GAP_SEC * 1000) - first, Math.round(first * 1.3)];
+}
+
 const SPEC: Partial<Record<AudioCueId, (subtype: number, intensity: number) => HapticSpec>> = {
     // Any tap on menu/HUD surfaces (`pointerdown`), the lightest tick.
     [AudioCue.UiPress]: () => ({ pattern: 6 }),
 
-    // The player sends an attack: one tap per order, firmer for bigger commitments and humans.
+    // The player sends an attack: one tap into Wilderness, the fire's double beat against rivals.
     [AudioCue.AttackOrder]: (subtype, intensity) => ({
-        pattern: lerp(10, 20, intensity) + ((subtype & 0x03) === 3 ? 6 : 0),
+        pattern: (subtype & 0x03) === CombatAudioSubtype.Wilderness
+            ? lerp(10, 20, intensity)
+            : attackFirePattern(subtype & 0x03, intensity),
     }),
     // Someone attacks the player: sharp double pulse, scaled by severity.
     [AudioCue.UnderAttack]: (_s, intensity) => {

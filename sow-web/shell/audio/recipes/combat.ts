@@ -1,9 +1,9 @@
 import { clamp, type VoiceRenderCtx } from "../dsp.ts";
 import { playDeployOrchestra } from "../deploy_orchestra.ts";
+import { playAttackFire, primeAttackFire } from "../fire_fx.ts";
 import { playWildernessAttack } from "../wilderness_fx.ts";
 import {
     playAttackCancelled,
-    playAttackOrder,
     playAttackStalled,
     playCascadeStep,
     playCounterAttack,
@@ -19,24 +19,18 @@ import { CombatAudioSubtype, EliminationAudioSubtype, LandExpandSubtype, type Cu
 
 export function synthDeployTroops(v: VoiceRenderCtx): void {
     playDeployOrchestra(v, 0.88);
+    primeAttackFire();
 }
 
-const ATTACK_COMBO_WINDOW_SEC = 1.25;
-const attackPhrases = new WeakMap<AudioContext, { last: number; step: number }>();
-
 export function synthAttackOrder(v: VoiceRenderCtx, t: CueTrigger): void {
-    const previous = attackPhrases.get(v.ctx);
-    const dt = previous ? v.now - previous.last : Infinity;
-    const step = previous && dt >= 0 && dt <= ATTACK_COMBO_WINDOW_SEC ? previous.step + Number(dt > 0.01) : 0;
-    attackPhrases.set(v.ctx, { last: v.now, step });
-    const packed = Math.round(t.subtype);
-    const kind = packed & 3;
-    const target = (packed >> 2) & 7;
+    const kind = Math.round(t.subtype) & 3;
+    const intensity = clamp(t.intensity, 0.2, 1);
     if (kind === CombatAudioSubtype.Wilderness) {
-        playWildernessAttack(v, clamp(t.intensity, 0.2, 1), 0.9);
+        playWildernessAttack(v, intensity, 0.9);
+        primeAttackFire();
         return;
     }
-    playAttackOrder(v, kind, target, step, clamp(t.intensity, 0.2, 1), 0.9);
+    playAttackFire(v, kind, intensity);
 }
 
 export function synthAttackStalled(v: VoiceRenderCtx, t: CueTrigger): void {
@@ -45,10 +39,12 @@ export function synthAttackStalled(v: VoiceRenderCtx, t: CueTrigger): void {
 
 export function synthUnderAttack(v: VoiceRenderCtx, t: CueTrigger): void {
     playUnderAttack(v, t.intensity);
+    primeAttackFire();
 }
 
 export function synthLandExpand(v: VoiceRenderCtx, t: CueTrigger): void {
     playLandExpand(v, t.subtype === LandExpandSubtype.Beach, t.intensity);
+    primeAttackFire();
 }
 
 export function synthLandCombat(v: VoiceRenderCtx, t: CueTrigger): void {
