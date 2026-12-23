@@ -4620,11 +4620,36 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
     opacity: 0;
   }
 }
-/* Focus Panel (sow-focus-panel.ts): canonical GPU-only spotlight for campaign and menu guides.
- * Uses a single evenodd SVG cutout (no 9999px box-shadow, no offscreen mask buffer) and animates
- * only transform and opacity. */
+/* Focus Panel (sow-focus-panel.ts): canonical spotlight for campaign and menu guides.
+ * One radial gradient, clear over the target and darker outward. Entry and exit animate only
+ * transform and opacity; the registered lengths let the eye glide between targets. */
+@property --sow-focus-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sow-focus-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --sow-focus-rx {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+@property --sow-focus-ry {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1px;
+}
+@property --sow-focus-clear {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 40%;
+}
 .sow-focus-panel {
-  --sow-focus-dim: rgb(5 10 13 / 68%);
+  --sow-focus-dim: rgb(5 10 13 / 86%);
   --sow-focus-accent: var(--sow-tactical-accent-bright, #f4c861);
   --sow-focus-glow: color-mix(in srgb, var(--sow-focus-accent) 26%, transparent);
   position: fixed;
@@ -4645,15 +4670,30 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   display: none;
 }
 .sow-focus-panel__dim {
+  --ramp: calc(100% - var(--sow-focus-clear));
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
   pointer-events: none;
+  transform-origin: var(--sow-focus-x) var(--sow-focus-y);
+  /* Eased stops: no visible edge at the clear centre, and it keeps darkening past the ramp. */
+  background: radial-gradient(
+    ellipse var(--sow-focus-rx) var(--sow-focus-ry) at var(--sow-focus-x) var(--sow-focus-y),
+    transparent var(--sow-focus-clear),
+    color-mix(in srgb, var(--sow-focus-dim) 9%, transparent) calc(var(--sow-focus-clear) + var(--ramp) * 0.2),
+    color-mix(in srgb, var(--sow-focus-dim) 29%, transparent) calc(var(--sow-focus-clear) + var(--ramp) * 0.4),
+    color-mix(in srgb, var(--sow-focus-dim) 53%, transparent) calc(var(--sow-focus-clear) + var(--ramp) * 0.6),
+    color-mix(in srgb, var(--sow-focus-dim) 72%, transparent) calc(var(--sow-focus-clear) + var(--ramp) * 0.8),
+    color-mix(in srgb, var(--sow-focus-dim) 82%, transparent) 100%,
+    var(--sow-focus-dim) 240%
+  );
 }
-.sow-focus-panel__shade {
-  fill: var(--sow-focus-dim);
+.sow-focus-panel__dim.is-gliding {
+  transition:
+    --sow-focus-x 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sow-focus-y 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sow-focus-rx 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sow-focus-ry 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    --sow-focus-clear 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sow-focus-panel__target {
   position: absolute;
@@ -4676,8 +4716,10 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
     0 0 0 2px color-mix(in srgb, var(--sow-focus-accent) 16%, transparent),
     0 0 18px var(--sow-focus-glow);
 }
-.sow-focus-panel.is-dimmed:not(.is-lite):not(.is-reduced) .sow-focus-panel__frame {
-  animation: sow-focus-breathe 2.6s ease-in-out infinite;
+/* The gradient alone marks a dimmed target. */
+.sow-focus-panel.is-dimmed .sow-focus-panel__frame,
+.sow-focus-panel.is-dimmed .sow-focus-panel__corners {
+  visibility: hidden;
 }
 .sow-focus-panel.is-round .sow-focus-panel__corners {
   display: none;
@@ -4723,15 +4765,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   border: 2px solid var(--sow-focus-accent);
   box-shadow: 0 0 14px color-mix(in srgb, var(--sow-focus-accent) 55%, transparent);
   opacity: 0;
-}
-@keyframes sow-focus-breathe {
-  0%,
-  100% {
-    opacity: 0.82;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .sow-layer.is-entering,

@@ -1,8 +1,9 @@
-// Focus Panel: canonical GPU-only spotlight overlay shared by campaign tutorials and menu guides.
-// Renders a single evenodd SVG cutout (zero 9999px box-shadow, zero offscreen mask buffer),
-// a FLIP-glided tactical frame with corner reticles, and a confirmation pulse ring.
-// Animates only compositor properties (transform, opacity); outside clicks remain pass-through
-// so system controls stay reachable while paused tutorial state guards game intents.
+// Focus Panel: canonical spotlight overlay shared by campaign tutorials and menu guides.
+// Dimmed: one radial gradient, clear over the target and darker outward. It enters as an iris that
+// closes onto the target and leaves by opening again (transform and opacity only, no repaint).
+// Not dimmed: a tactical frame with corner reticles marks the target instead.
+// Outside clicks remain pass-through so system controls stay reachable while paused tutorial
+// state guards game intents.
 
 export interface FocusPanelOptions {
     container: HTMLElement;
@@ -56,13 +57,16 @@ type RectBox = {
     dim: boolean;
 };
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const DEFAULT_PAD = 6;
 const DEFAULT_RADIUS = 10;
 const ENTER_MS = 220;
 const RETARGET_MS = 190;
 const EXIT_MS = 160;
 const COMPLETE_MS = 220;
+const IRIS_ENTER_MS = 460;
+const IRIS_EXIT_MS = 240;
+/** Narrowest iris side relative to its widest, so wide buttons keep an eye shape, not a slit. */
+const IRIS_MIN_ASPECT = 0.6;
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const EASE_OVERSHOOT = "cubic-bezier(0.22, 1.24, 0.36, 1)";
 const EASE_EXIT = "cubic-bezier(0.4, 0, 1, 1)";
@@ -86,26 +90,25 @@ function r2(n: number): number {
     return Math.round(n * 2) / 2;
 }
 
-function roundedCutoutPath(box: RectBox): string {
-    const outer = `M0,0H${box.vw}V${box.vh}H0Z`;
-    if (box.w <= 0 || box.h <= 0) return outer;
-    const x = r2(box.x);
-    const y = r2(box.y);
-    const w = r2(box.w);
-    const h = r2(box.h);
-    const cr = Math.max(0, Math.min(r2(box.r), w / 2, h / 2));
-    if (cr <= 0.5) {
-        return `${outer}M${x},${y}H${x + w}V${y + h}H${x}Z`;
-    }
-    const x2 = x + w;
-    const y2 = y + h;
-    return (
-        outer +
-        `M${x + cr},${y}H${x2 - cr}A${cr},${cr},0,0,1,${x2},${y + cr}` +
-        `V${y2 - cr}A${cr},${cr},0,0,1,${x2 - cr},${y2}` +
-        `H${x + cr}A${cr},${cr},0,0,1,${x},${y2 - cr}` +
-        `V${y + cr}A${cr},${cr},0,0,1,${x + cr},${y}Z`
-    );
+/** Ellipse around the target: `clear` is the transparent share of the outer (dark) radii. */
+function irisOf(box: RectBox): { cx: number; cy: number; rx: number; ry: number; clear: number } {
+    // An ellipse through a rectangle's corners has radii side / sqrt(2); a circle needs only side / 2.
+    const round = box.r * 2 >= Math.min(box.w, box.h) - 0.5 && Math.abs(box.w - box.h) < 1;
+    const fit = round ? 0.5 : Math.SQRT1_2;
+    const w = box.w * fit;
+    const h = box.h * fit;
+    const rx = Math.max(w, h * IRIS_MIN_ASPECT);
+    const ry = Math.max(h, w * IRIS_MIN_ASPECT);
+    const widest = Math.max(rx, ry);
+    const grow = 1 + Math.max(110, Math.min(260, widest)) / widest;
+    return { cx: box.x + box.w / 2, cy: box.y + box.h / 2, rx: rx * grow, ry: ry * grow, clear: 100 / grow };
+}
+
+/** Scale at which the clear centre reaches the farthest screen corner (bounded). */
+function irisOpenScale(box: RectBox): number {
+    const { cx, cy, rx, ry, clear } = irisOf(box);
+    const reach = Math.hypot(Math.max(cx, box.vw - cx), Math.max(cy, box.vh - cy));
+    return Math.max(3, Math.min(10, reach / ((Math.min(rx, ry) * clear) / 100)));
 }
 
 function cancelAnim(anim: Animation | null): null {
@@ -127,15 +130,8 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
     if (options.dimColor) root.style.setProperty("--sow-focus-dim", options.dimColor);
     if (options.accentColor) root.style.setProperty("--sow-focus-accent", options.accentColor);
 
-    const svg = doc.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("class", "sow-focus-panel__dim");
-    svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("focusable", "false");
-    svg.setAttribute("preserveAspectRatio", "none");
-    const path = doc.createElementNS(SVG_NS, "path");
-    path.setAttribute("class", "sow-focus-panel__shade");
-    path.setAttribute("fill-rule", "evenodd");
-    svg.appendChild(path);
+    const shade = doc.createElement("div");
+    shade.className = "sow-focus-panel__dim";
 
     const target = doc.createElement("div");
     target.className = "sow-focus-panel__target";
@@ -155,7 +151,7 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
     target.appendChild(frame);
     target.appendChild(corners);
     target.appendChild(pulse);
-    root.appendChild(svg);
+    root.appendChild(shade);
     root.appendChild(target);
 
     if (options.before && options.before.parentNode === options.container) {
@@ -170,8 +166,7 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
     let destroyed = false;
     let suppressed = false;
     let lastBox: RectBox | null = null;
-    let lastPathKey = "";
-    let lastViewKey = "";
+    let lastIrisKey = "";
     let runToken = 0;
 
     let dimAnim: Animation | null = null;
@@ -199,27 +194,60 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         return Boolean(win?.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches);
     }
 
-    function stopAnimations() {
-        dimAnim = cancelAnim(dimAnim);
+    /** The shade is left running: playIris picks it up from wherever it is. */
+    function stopTargetAnimations() {
         targetAnim = cancelAnim(targetAnim);
         frameAnim = cancelAnim(frameAnim);
         cornersAnim = cancelAnim(cornersAnim);
         pulseAnim = cancelAnim(pulseAnim);
     }
 
-    function applyGeometry(box: RectBox) {
-        const viewKey = `${box.vw}x${box.vh}`;
-        if (viewKey !== lastViewKey) {
-            lastViewKey = viewKey;
-            svg.setAttribute("viewBox", `0 0 ${box.vw} ${box.vh}`);
+    /** Close the iris onto the target, or open it away; continues from the current pose if interrupted. */
+    function playIris(box: RectBox, closeIn: boolean): Animation | null {
+        if (typeof shade.animate !== "function") return null;
+        const away = { opacity: "0", transform: `scale(${irisOpenScale(box).toFixed(2)})` };
+        const onTarget = { opacity: "1", transform: "scale(1)" };
+        let from = closeIn ? away : onTarget;
+        if (dimAnim && win) {
+            const live = win.getComputedStyle(shade);
+            from = { opacity: live.opacity, transform: live.transform };
         }
-        svg.style.display = box.dim ? "" : "none";
-        if (box.dim) {
-            const pathKey = `${box.vw}|${box.vh}|${r2(box.x)}|${r2(box.y)}|${r2(box.w)}|${r2(box.h)}|${r2(box.r)}`;
-            if (pathKey !== lastPathKey) {
-                lastPathKey = pathKey;
-                path.setAttribute("d", roundedCutoutPath(box));
-            }
+        dimAnim = cancelAnim(dimAnim);
+        const anim = shade.animate([from, closeIn ? onTarget : away], {
+            duration: closeIn ? IRIS_ENTER_MS : IRIS_EXIT_MS,
+            easing: closeIn ? EASE_OUT : EASE_EXIT,
+            fill: closeIn ? "none" : "forwards",
+        });
+        dimAnim = anim;
+        return anim;
+    }
+
+    function setDim(box: RectBox, animate: boolean) {
+        if (box.dim) shade.style.display = "";
+        const anim = animate ? playIris(box, box.dim) : null;
+        if (!anim) {
+            dimAnim = cancelAnim(dimAnim);
+            if (!box.dim) shade.style.display = "none";
+            return;
+        }
+        anim.onfinish = () => {
+            if (dimAnim !== anim) return;
+            if (!box.dim) shade.style.display = "none";
+            dimAnim = cancelAnim(dimAnim);
+        };
+    }
+
+    function applyGeometry(box: RectBox, glide: boolean) {
+        const iris = irisOf(box);
+        const irisKey = `${r2(iris.cx)}|${r2(iris.cy)}|${r2(iris.rx)}|${r2(iris.ry)}`;
+        if (irisKey !== lastIrisKey) {
+            lastIrisKey = irisKey;
+            shade.classList.toggle("is-gliding", glide);
+            shade.style.setProperty("--sow-focus-x", `${r2(iris.cx)}px`);
+            shade.style.setProperty("--sow-focus-y", `${r2(iris.cy)}px`);
+            shade.style.setProperty("--sow-focus-rx", `${r2(iris.rx)}px`);
+            shade.style.setProperty("--sow-focus-ry", `${r2(iris.ry)}px`);
+            shade.style.setProperty("--sow-focus-clear", `${iris.clear.toFixed(1)}%`);
         }
         target.style.width = `${r2(box.w)}px`;
         target.style.height = `${r2(box.h)}px`;
@@ -274,8 +302,6 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         const isReduced = reducedMotion();
         const isLite = liteEffects();
 
-        root.classList.toggle("is-lite", isLite);
-        root.classList.toggle("is-reduced", isReduced);
         root.classList.toggle("is-round", Boolean(rect.round));
         root.classList.toggle("is-dimmed", dim);
 
@@ -283,7 +309,7 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
             runToken += 1;
             closing = false;
             completing = false;
-            stopAnimations();
+            stopTargetAnimations();
         }
         lastBox = box;
 
@@ -292,19 +318,9 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
             root.hidden = false;
             activeRegistry.add(entry);
             reconcilePriorities();
-            applyGeometry(box);
+            applyGeometry(box, false);
+            setDim(box, !isReduced && dim);
             if (!isReduced) {
-                if (dim && typeof svg.animate === "function") {
-                    dimAnim = svg.animate([{ opacity: 0 }, { opacity: 1 }], {
-                        duration: ENTER_MS - 20,
-                        easing: EASE_OUT,
-                        fill: "backwards",
-                    });
-                    const active = dimAnim;
-                    active.onfinish = () => {
-                        if (dimAnim === active) dimAnim = null;
-                    };
-                }
                 if (typeof frame.animate === "function") {
                     frameAnim = frame.animate(
                         [
@@ -354,7 +370,8 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         if (snap && targetAnim) targetAnim = cancelAnim(targetAnim);
         if (!moved && !dimChanged && !viewChanged) return;
 
-        applyGeometry(box);
+        applyGeometry(box, moved && !snap && !isReduced);
+        if (dimChanged) setDim(box, !isReduced);
         if (
             moved &&
             prev &&
@@ -441,12 +458,13 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         closing = false;
         completing = false;
         lastBox = null;
-        lastPathKey = "";
+        lastIrisKey = "";
         root.hidden = true;
         root.classList.remove("is-dimmed", "is-suppressed");
         activeRegistry.delete(entry);
         reconcilePriorities();
-        stopAnimations();
+        dimAnim = cancelAnim(dimAnim);
+        stopTargetAnimations();
         onDone?.();
     }
 
@@ -463,21 +481,13 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
         const token = ++runToken;
         closing = true;
         completing = false;
-        dimAnim = cancelAnim(dimAnim);
         frameAnim = cancelAnim(frameAnim);
         cornersAnim = cancelAnim(cornersAnim);
         targetAnim = cancelAnim(targetAnim);
 
         const anims: Animation[] = [];
-        if (lastBox?.dim && typeof svg.animate === "function") {
-            const d = svg.animate([{ opacity: 1 }, { opacity: 0 }], {
-                duration: EXIT_MS,
-                easing: EASE_EXIT,
-                fill: "forwards",
-            });
-            dimAnim = d;
-            anims.push(d);
-        }
+        const iris = lastBox?.dim ? playIris(lastBox, false) : null;
+        if (iris) anims.push(iris);
         if (typeof frame.animate === "function") {
             const f = frame.animate(
                 [
@@ -527,7 +537,8 @@ export function createFocusPanel(options: FocusPanelOptions): FocusPanelControll
             runToken += 1;
             activeRegistry.delete(entry);
             reconcilePriorities();
-            stopAnimations();
+            dimAnim = cancelAnim(dimAnim);
+            stopTargetAnimations();
             root.remove();
         },
     };

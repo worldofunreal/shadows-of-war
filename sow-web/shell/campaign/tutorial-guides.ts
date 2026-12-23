@@ -1,4 +1,4 @@
-import { BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
+import { stepDimsOutside, BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
 import type {
     CampaignDefinition,
     CampaignMachine,
@@ -1230,7 +1230,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (anchor?.control && (anchor.control.matches(":disabled, [aria-disabled=true]") ||
             !anchor.control.isConnected || !anchor.control.getClientRects().length)) return null;
         if (anchor?.offscreen) anchor.dimOutside = false;
-        if (anchor && step && step.dim_outside === true && anchor.dimOutside !== false && !anchor.waiting) {
+        if (anchor && step && stepDimsOutside(step) && anchor.dimOutside !== false && !anchor.waiting) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
                 // A building on the map gets a round cutout; a panel control keeps its own frame.
