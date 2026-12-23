@@ -407,7 +407,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 600,
-        gain: 0.8,
+        gain: 0.6,
     },
     [AudioCue.AllianceFormed]: {
         synth: synthAllianceFormed,
@@ -415,7 +415,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "foreground",
         spatial: false,
         cooldownMs: 500,
-        gain: 0.86,
+        gain: 0.6,
     },
     [AudioCue.AllianceEnded]: {
         synth: synthAllianceEnded,
@@ -423,7 +423,7 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         priority: "normal",
         spatial: false,
         cooldownMs: 450,
-        gain: 0.75,
+        gain: 0.6,
     },
     [AudioCue.Betrayal]: {
         synth: synthBetrayal,

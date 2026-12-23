@@ -422,17 +422,17 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
 
   // ── Diplomacy, Abilities & Emotes (31–37) ────────────────────────────
   [AudioCue.AllianceRequest]: {
-    description: "Enviar o recibir una solicitud diplomática de alianza.",
+    description: "Solicitud de alianza: dos toques en madera y un acorde abierto que espera respuesta. Código puro.",
     recipeFile: "recipes/diplomacy.ts",
     defaultIntensity: 0.7,
   },
   [AudioCue.AllianceFormed]: {
-    description: "Sellar y confirmar una nueva alianza.",
+    description: "Alianza concretada: dos manos que se aprietan y un acorde grave y cálido. Código puro.",
     recipeFile: "recipes/diplomacy.ts",
     defaultIntensity: 0.8,
   },
   [AudioCue.AllianceEnded]: {
-    description: "Expirar, rechazar o terminar una alianza existente.",
+    description: "Alianza rechazada, vencida o terminada: el apretón se suelta y el acorde se oscurece. Código puro.",
     recipeFile: "recipes/diplomacy.ts",
     defaultIntensity: 0.65,
   },
@@ -555,6 +555,7 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
       { label: "Default", subtype: 0 },
       { label: "Primary CTA", subtype: 1 },
       { label: "Back / Cancel", subtype: 2 },
+      { label: "Panel de eras", subtype: 3 },
     ],
   },
   [AudioCue.UiBattleLaunch]: {
@@ -630,11 +631,19 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     description: "Abrir modales, panel de Info de Héroe, ajustes o paneles del HUD.",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.65,
+    variants: [
+      { label: "Default", subtype: 0 },
+      { label: "Panel de eras", subtype: 1 },
+    ],
   },
   [AudioCue.UiModalClose]: {
     description: "Cerrar modales o paneles del HUD.",
     recipeFile: "recipes/ui.ts",
     defaultIntensity: 0.6,
+    variants: [
+      { label: "Default", subtype: 0 },
+      { label: "Panel de eras", subtype: 1 },
+    ],
   },
   [AudioCue.UiRadialOpen]: {
     description: "Desplegar el menú radial sobre el mapa en partida.",

@@ -1,10 +1,11 @@
 /**
- * `UiEraAdvance` and `UiEraPerk`, 100% synthesized (owner-approved by ear).
+ * `UiEraAdvance`, `UiEraPerk` and the alliance cues, 100% synthesized.
  *
  * Era: an object of its century moves while the air gathers, lands with weight and leaves a dark
  * tail. No melodies: every hit falls on D or A.
  * Perk: one low D/A chord, voiced differently per era. It is the note the era landed on, so picking
  * a perk sounds like the era continuing. The policies of an era only shift weight inside the chord.
+ * Alliance: a knock asks, two hands clasp, a grip lets go; one low chord follows the story.
  *
  * Takes are rendered ahead of time in idle slices (`primeEraSounds`).
  */
@@ -523,10 +524,13 @@ const CHORD = [[36.708, 0.55], [73.416, 1], [110, 0.62], [146.832, 0.6], [220, 0
 /** Weight per chord note; each policy of an era takes one. */
 const VOICINGS = [[1, 1, 1, 1, 1], [0.8, 0.75, 1.5, 0.9, 1.5], [1.1, 0.8, 0.7, 1.5, 1.2]] as const;
 
-interface PerkVoice {
+interface ChordVoice {
     /** Harmonic roll-off and formants `[hz, width, level]`. */
     readonly tilt: number;
     readonly formants: readonly Mode[];
+}
+
+interface PerkVoice extends ChordVoice {
     /** What the hand touches. */
     readonly material: Material;
     readonly tune: number;
@@ -543,13 +547,12 @@ const PERK_VOICES: readonly PerkVoice[] = [
     { tilt: 2.1, formants: [[880, 160, 4], [1760, 260, 2]], material: "hollow", tune: 2 }, // deep glass
 ];
 
-function* chord(rng: Rng, voice: PerkVoice, voicing: number, sec: number, attack: number, hold: number, release: number): Steps<StereoLayerPair> {
+/** `notes` = `[hz, level]`. */
+function* chord(rng: Rng, voice: ChordVoice, notes: Points, sec: number, attack: number, hold: number, release: number): Steps<StereoLayerPair> {
     const out = seconds(sec);
     const { left, right } = out;
     const n = left.length;
-    for (let note = 0; note < CHORD.length; note++) {
-        const f0 = CHORD[note][0];
-        const level = CHORD[note][1] * VOICINGS[voicing][note];
+    for (const [f0, level] of notes) {
         for (const cents of [-3, 0, 3]) {
             const pan = ((0.5 + cents * 0.1) * Math.PI) / 2;
             const gL = Math.cos(pan);
@@ -596,10 +599,11 @@ function* chord(rng: Rng, voice: PerkVoice, voicing: number, sec: number, attack
 /** `seal` = the perk landing on the HUD; otherwise the card being picked. */
 export function* renderEraPerk(rng: Rng, era: number, voicing: number, seal: boolean): Steps<StereoLayerPair> {
     const voice = PERK_VOICES[era];
+    const notes = CHORD.map(([hz, level], i) => [hz, level * VOICINGS[voicing][i]] as const);
     const sec = seal ? 0.95 : 0.36;
     const mix = seconds(sec);
     const tune = voice.tune * between(rng, 0.95, 1.05);
-    put(mix, seal ? yield* chord(rng, voice, voicing, sec, 0.02, 0.06, 0.4) : yield* chord(rng, voice, voicing, sec, 0.012, 0.01, 0.16), 0, 0.5);
+    put(mix, seal ? yield* chord(rng, voice, notes, sec, 0.02, 0.06, 0.4) : yield* chord(rng, voice, notes, sec, 0.012, 0.01, 0.16), 0, 0.5);
     put(mix, yield* ring(rng, sec, voice.material, strike(rng, seal ? 4 : 2.2, 0.35), tune, seal ? 0.85 : 2.2), 0, 0.14);
     yield* addHall(mix, 0.14, 0.6, 0.45);
     const out = yield* master(mix, ERA_MASTER);
@@ -609,6 +613,63 @@ export function* renderEraPerk(rng: Rng, era: number, voicing: number, seal: boo
         out.right[i] *= gain;
     }
     return out;
+}
+
+// ── Alliance ─────────────────────────────────────────────────────────
+
+/** Low strings and men's voices, closed on top. */
+const PACT_VOICE: ChordVoice = { tilt: 1.15, formants: [[430, 200, 2.2], [850, 260, 1.8], [1500, 400, 0.9]] };
+/** One story on the root of eras and perks: D/A asks, the major third accepts, the minor third parts. */
+const ASK_CHORD: Points = [[73.416, 0.5], [110, 0.6], [146.832, 1], [220, 0.8], [293.665, 0.45]];
+const PACT_CHORD: Points = [[73.416, 0.8], [110, 0.75], [146.832, 1], [184.997, 0.6], [220, 0.4], [293.665, 0.3]];
+const PART_CHORD: Points = [[73.416, 1], [110, 0.7], [146.832, 0.8], [174.614, 0.5]];
+
+function* finishPact(mix: StereoLayerPair, gainDb: number, room: number, decay: number): Steps<StereoLayerPair> {
+    yield* addHall(mix, room, decay, 0.5);
+    const out = yield* master(mix, ERA_MASTER);
+    const gain = db(gainDb);
+    for (const ch of [out.left, out.right]) for (let i = 0; i < ch.length; i++) ch[i] *= gain;
+    return out;
+}
+
+/** Two knocks on a wooden door and an open chord left waiting for the answer. */
+export function* renderAllianceRequest(rng: Rng): Steps<StereoLayerPair> {
+    const mix = seconds(1.2);
+    const second = between(rng, 0.15, 0.17);
+    for (const [at, amp, tune] of [[0.01, 0.6, 2.3], [second, 0.8, 2.5]] as const) {
+        put(mix, yield* ring(rng, 0.4, "oak", strike(rng, 1.3, 0.9), tune, 1.1), at, amp);
+        put(mix, mass(0.25, 165, 110, 35, 16, 1.4, 0.003), at, amp * 0.3);
+    }
+    put(mix, yield* chord(rng, PACT_VOICE, ASK_CHORD, 0.95, 0.09, 0.1, 0.26), second, 0.24);
+    return yield* finishPact(mix, -3.5, 0.18, 0.8);
+}
+
+/** Two hands clasping (one per side), a dull bronze seal under them and the chord opening. */
+export function* renderAllianceFormed(rng: Rng): Steps<StereoLayerPair> {
+    const mix = seconds(1.7);
+    const reach = 0.09;
+    const second = reach + between(rng, 0.075, 0.095);
+    put(mix, yield* air(rng, 0.2, { hz: [[0, 420], [reach, 950], [0.2, 350]], vol: [[0, 0], [reach, 1], [0.2, 0]], q: 0.7, brown: 0.5 }), 0, 0.09);
+    yield* drum(mix, rng, reach, 0.5, 1.5, 4);
+    yield* drum(mix, rng, second, 0.72, 1, 4.5);
+    put(mix, yield* ring(rng, 0.5, "oak", strike(rng, 3, 0.6), 1.6, 1.3), second, 0.42);
+    // Leather gripping leather.
+    put(mix, yield* ring(rng, 0.3, "oak", contacts(rng, 0.16, [[0, 260], [0.16, 40]], [[0, 1], [0.16, 0.05]]), 3.4, 2.4), second + 0.008, 0.16);
+    put(mix, yield* ring(rng, 1.2, "bronze", strike(rng, 14, 0.05), 1, 1.8, 0), second + 0.006, 0.13);
+    put(mix, yield* chord(rng, PACT_VOICE, PACT_CHORD, 1.4, 0.13, 0.14, 0.42), second, 0.32);
+    return yield* finishPact(mix, -2, 0.2, 1);
+}
+
+/** The grip slides loose, a dull settle and the chord going dark. */
+export function* renderAllianceEnded(rng: Rng): Steps<StereoLayerPair> {
+    const mix = seconds(1.3);
+    const drop = between(rng, 0.17, 0.2);
+    put(mix, yield* ring(rng, 0.35, "oak", scrape(rng, drop, [[0, 0.2], [drop * 0.5, 1], [drop, 0]], 70), 3, 2.2), 0, 0.2);
+    put(mix, yield* air(rng, 0.3, { hz: [[0, 1100], [0.3, 320]], vol: [[0, 0], [0.05, 1], [0.3, 0]], q: 0.7, brown: 0.5 }), 0, 0.12);
+    yield* drum(mix, rng, drop, 0.55, 1, 7);
+    put(mix, yield* ring(rng, 0.5, "oak", strike(rng, 5, 0.5), 0.9, 1.5), drop, 0.4);
+    put(mix, yield* chord(rng, PACT_VOICE, PART_CHORD, 1, 0.05, 0.05, 0.32), drop, 0.3);
+    return yield* finishPact(mix, -4.5, 0.18, 0.9);
 }
 
 // ── Takes ────────────────────────────────────────────────────────────
@@ -626,6 +687,9 @@ const PERK_OWNER_ERA: readonly number[] = [
     3,       // proudly_landlocked
 ];
 
+/** Era of a take that is useful during the whole match. */
+const ANY_ERA = -1;
+
 interface TakeSpec {
     readonly key: string;
     readonly era: number;
@@ -638,6 +702,12 @@ const perkSpec = (era: number, voicing: number, seal: boolean): TakeSpec => ({
     era,
     render: (rng) => renderEraPerk(rng, era, voicing, seal),
 });
+
+const ALLIANCE_SPECS = {
+    request: { key: "alliance:request", era: ANY_ERA, render: renderAllianceRequest },
+    formed: { key: "alliance:formed", era: ANY_ERA, render: renderAllianceFormed },
+    ended: { key: "alliance:ended", era: ANY_ERA, render: renderAllianceEnded },
+} satisfies Record<string, TakeSpec>;
 
 /** A cue that could not start within this time is dropped: late is worse than silent. */
 const MAX_LATE_SEC = 1.5;
@@ -696,12 +766,13 @@ function schedule(): void {
     else setTimeout(pump, 16);
 }
 
-/** Renders one era and its perks during idle time. Call it as soon as the next era is known. */
+/** Renders the alliance cues, one era and its perks during idle time. Call it as soon as the next era is known. */
 export function primeEraSounds(era: number): void {
     if (!ERAS[era]) return;
     // Eras never go back within a match, so only the coming one stays in memory.
-    for (const key of ready.keys()) if (Number(key.split(":")[1]) !== era) ready.delete(key);
-    queue = queue.filter((q) => q.era === era);
+    for (const key of ready.keys()) if (!key.startsWith("alliance:") && Number(key.split(":")[1]) !== era) ready.delete(key);
+    queue = queue.filter((q) => q.era === era || q.era === ANY_ERA);
+    for (const spec of Object.values(ALLIANCE_SPECS)) want(spec);
     want(eraSpec(era));
     for (const seal of [false, true]) for (let v = 0; v < VOICINGS.length; v++) want(perkSpec(era, v, seal));
     schedule();
@@ -743,4 +814,8 @@ export function playEraPerk(v: VoiceRenderCtx, perk: number, seal: boolean): voi
     const era = PERK_OWNER_ERA[id];
     const slot = PERK_OWNER_ERA.slice(0, id).filter((owner) => owner === era).length;
     playTake(v, perkSpec(era, slot % VOICINGS.length, seal), seal ? 0.7 : 0.3);
+}
+
+export function playAlliance(v: VoiceRenderCtx, moment: keyof typeof ALLIANCE_SPECS): void {
+    playTake(v, ALLIANCE_SPECS[moment], 0.9);
 }

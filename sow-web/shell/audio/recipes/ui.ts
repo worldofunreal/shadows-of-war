@@ -100,7 +100,7 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
         return;
     }
 
-    // Default UI button (Pattern B): crisp rosewood detent + subtle low-sparkle celesta ping
+    // Default UI button (Pattern B): crisp rosewood detent + subtle low-sparkle celesta ping (`3` = no ping, era panel)
     const subtleNotes = [587.33, 659.25, 739.99];
     const note = subtleNotes[Math.floor(v.rng() * subtleNotes.length)];
     playBuffer(v, {
@@ -117,6 +117,7 @@ export function synthUiClick(v: VoiceRenderCtx, t: CueTrigger): void {
         decay: 0.036,
         gain: 0.11,
     });
+    if (variant === 3) return;
     playCasinoChime(v, {
         freq: note,
         delay: 0.004,
@@ -156,8 +157,8 @@ export function synthUiTabSwitch(v: VoiceRenderCtx, t: CueTrigger): void {
     });
 }
 
-/** `UiModalOpen` — Velvet drawer whoosh + crisp marble latch + warm golden harp lift. */
-export function synthUiModalOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
+/** `UiModalOpen` — Velvet drawer whoosh + crisp marble latch + warm golden harp lift (`subtype` 1 = no harp, era panel). */
+export function synthUiModalOpen(v: VoiceRenderCtx, t: CueTrigger): void {
     playStereoWhoosh(v, { direction: 1, decay: 0.15, gain: 0.26, bright: true });
     playTactilePop(v, {
         material: "stone",
@@ -167,6 +168,7 @@ export function synthUiModalOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
         gain: 0.24,
         shimmerSend: 0.15,
     });
+    if (Math.round(t.subtype) === 1) return;
     playHarpPluck(v, {
         freq: 587.33, // D5
         delay: 0.014,
@@ -185,8 +187,8 @@ export function synthUiModalOpen(v: VoiceRenderCtx, _t: CueTrigger): void {
     });
 }
 
-/** `UiModalClose` — Descending Pattern A mirror of `UiModalOpen`: reverse glide + wood settle + soft descending fifth. */
-export function synthUiModalClose(v: VoiceRenderCtx, _t: CueTrigger): void {
+/** `UiModalClose` — Descending Pattern A mirror of `UiModalOpen`: reverse glide + wood settle + soft descending fifth (`subtype` 1 = no harp, era panel). */
+export function synthUiModalClose(v: VoiceRenderCtx, t: CueTrigger): void {
     playStereoWhoosh(v, { direction: -1, decay: 0.13, gain: 0.22, bright: false });
     playTactilePop(v, {
         material: "wood",
@@ -196,6 +198,7 @@ export function synthUiModalClose(v: VoiceRenderCtx, _t: CueTrigger): void {
         gain: 0.24,
         shimmerSend: 0.1,
     });
+    if (Math.round(t.subtype) === 1) return;
     playHarpPluck(v, {
         freq: 880.0,
         delay: 0.014,
