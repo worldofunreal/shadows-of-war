@@ -74,6 +74,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
+            "refill_troops_on_enter",
             "host",
             "objective",
             "focus",
@@ -132,6 +133,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
+            "refill_troops_on_enter",
             "host",
             "objective",
             "focus",
@@ -171,6 +173,7 @@ export function validateSteps(context: CampaignValidationContext) {
             "campaign_offer_alliance_on_enter",
             "campaign_offer_resource_request_on_enter",
             "grant_gold_on_enter",
+            "refill_troops_on_enter",
             "host",
             "objective",
             "focus",
@@ -268,6 +271,8 @@ export function validateSteps(context: CampaignValidationContext) {
                 step.grant_gold_on_enter > 20000000)
         )
             issue(step, "grant_gold_on_enter", "Choose 1–20000000 gold grant on step entry.");
+        if (own(step, "refill_troops_on_enter") && typeof step.refill_troops_on_enter !== "boolean")
+            issue(step, "refill_troops_on_enter", "Set whether step entry refills the player's troop reserve.");
         if (own(step, "campaign_nuke_on_enter")) {
             const strike = step.campaign_nuke_on_enter;
             knownFields(strike, ["attacker_faction_id", "covered"], step, "campaign_nuke_on_enter");
@@ -1181,7 +1186,7 @@ export function validateSteps(context: CampaignValidationContext) {
                         !launchesFromMenu &&
                         !step.campaign_answer_request &&
                         // An already-sealed alliance beat watches the camera/emote; there is nothing to tap.
-                        !(trigger.type === "alliance" && step.id.endsWith("_sealed")) &&
+                        !(trigger.type === "alliance" && !step.guide && step.camera?.to === trigger.target) &&
                         // The faction asks; the hand points at its request card.
                         !(step.campaign_offer_alliance_on_enter && step.guide?.target === "alliance_accept") &&
                         !(step.campaign_offer_resource_request_on_enter && step.guide?.target === "resource_request_card") &&
@@ -1218,7 +1223,7 @@ export function validateSteps(context: CampaignValidationContext) {
             issue(step, "marker", "Unknown marked faction.");
         if (step.guide) {
             const guide = step.guide;
-            knownFields(guide, ["kind", "target", "gesture", "to", "show_label", "policy"], step, "guide");
+            knownFields(guide, ["kind", "target", "gesture", "to", "show_label", "policy", "teach_placement", "radial"], step, "guide");
             if (own(guide, "show_label") && typeof guide.show_label !== "boolean")
                 issue(step, "guide.show_label", "Choose whether the hand shows text.");
             if (!["objective", "guide"].includes(step.type))

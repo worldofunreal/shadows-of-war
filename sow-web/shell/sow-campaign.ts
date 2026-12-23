@@ -27,6 +27,8 @@ const api: CampaignApi = {
     zoomInputMode: rules.zoomInputMode,
     guideAction: rules.guideAction,
     guidePolicy: rules.guidePolicy,
+    guideZoom: rules.guideZoom,
+    guideFocus: rules.guideFocus,
     WORLD_TARGETS: rules.WORLD_TARGETS,
     CAMERA_POLICIES: rules.CAMERA_POLICIES,
     zoomOutProgress: rules.zoomOutProgress,

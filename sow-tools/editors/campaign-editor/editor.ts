@@ -2267,15 +2267,33 @@
         );
       if (step.guide) {
         const campaign = window.SOWCampaign;
+        if (step.guide.target === "build_site" || step.guide.target === "landing") {
+          const placement = step.guide.target === "build_site";
+          const field = placement ? "teach_placement" : "radial";
+          objective.appendChild(checkboxField(placement ? "Teach City drag and nudge" : "Use fleet radial menu",
+            step.guide[field] === true, function (value) {
+              if (value) step.guide[field] = true;
+              else delete step.guide[field];
+              markDirty();
+            }));
+        }
         const inferred = campaign.guidePolicy({ ...step, guide: { ...step.guide, policy: undefined } });
         const policy = campaign.guidePolicy(step);
-        const subject = step.trigger?.kind || step.trigger?.target || step.marker?.target || step.guide.target;
+        const subject = step.trigger?.kind && campaign.guideZoom(step) === "building" ? "Building · " + step.trigger.kind :
+          step.trigger?.target || step.trigger?.targets?.join(" / ") || step.marker?.target || step.guide.target;
+        const zoom = campaign.guideZoom(step);
+        const focus = step.dim_outside && step.guide.kind === "world" ? "circular" :
+          (step.dim_outside ?? step.guide.kind === "ui") ? "control" : "open";
         const info = document.createElement("p");
         info.textContent = [
           "Subject · " + subject,
           "Action · " + (campaign.guideAction(step) || step.guide.gesture),
+          "Camera · " + policy + (step.guide.policy ? " (override)" : " (automatic)"),
           "Recovery · " + (["frame", "track", "frontier"].includes(policy) ? "automatic" : policy),
-          "Focus · " + (step.dim_outside ?? step.guide.kind === "ui" ? "spotlight" : "open"),
+          "Zoom · " + (zoom === "building" ? "building readable" : zoom),
+          "Hand · " + step.guide.gesture,
+          "FocusPanel · " + focus,
+          "Projection · " + (campaign.guideFocus(step) || "default"),
           step.pause_game ? "Paused" : "Live",
         ].join("  /  ");
         objective.appendChild(info);

@@ -92,6 +92,21 @@ pub struct LoadTelemetry {
     pub loader_ready_at: Option<web_time::Instant>,
 }
 
+/// The follow camera's view of a ship (warship or transport boat): a critically damped copy of
+/// its interpolated position, whose velocity gives the look-ahead along its heading.
+#[derive(Clone, Copy, Debug)]
+pub struct GuideRig {
+    /// The lesson focus this rig belongs to; a new focus starts a new rig.
+    pub boat: bool,
+    pub id: u64,
+    pub subject: [f32; 2],
+    pub velocity: [f32; 2],
+    /// False after a frame without follow (a gesture, a menu, a shot): resume from the ship.
+    pub tracking: bool,
+    /// The one small zoom-out of this lesson already happened; later ships keep the player's zoom.
+    pub framed: bool,
+}
+
 #[derive(Default)]
 pub struct TutorialObservation {
     // Only accepted player orders, before the Council runs in tick().
@@ -100,6 +115,7 @@ pub struct TutorialObservation {
     pub free_land: bool,
     pub manual_builds: u32,
     pub manual_attacks: u32,
+    pub manual_attacks_by_owner: std::collections::BTreeMap<u16, u32>,
     pub manual_expansions: u32,
     /// The last wilderness tile the player tapped. The five-tap lesson pushes on that way; the next lesson aims away.
     pub last_expand_tile: Option<u32>,
@@ -107,6 +123,10 @@ pub struct TutorialObservation {
     pub manual_nukes: std::collections::BTreeSet<String>,
     pub manual_emotes_by_kind: std::collections::BTreeMap<String, u64>,
     pub guide_focus: String,
+    /// Only release a glide if it still belongs to this mover.
+    pub guide_follow: Option<(u64, (f32, f32))>,
+    /// Smoothed subject of the ship follow camera; see `follow_tutorial_mover`.
+    pub guide_rig: Option<GuideRig>,
     pub guide_landing: Option<(u64, Option<u32>)>,
     /// The entity the crossing lesson's boats last sailed at; later boats keep aiming at it until it falls.
     pub boat_target: Option<u16>,
@@ -196,8 +216,8 @@ pub struct TutorialObservation {
     pub guide_build_site_nameplate_tile: Option<(i32, i32)>,
     /// Viewport center tile ranking victory-focus targets; panning re-ranks them.
     pub guide_camera_tile: Option<(i32, i32)>,
-    /// Per tick (tick, building count, tile count, max city level): finished City with a legal new Port site, else owned shore.
-    pub port_sites: Option<(u64, usize, u32, u8, Option<u64>, Option<u32>)>,
+    /// Per tick (tick, building count, tile count, finished city count and max level): finished City with a legal new Port site, else owned shore.
+    pub port_sites: Option<(u64, usize, u32, (usize, u8), Option<u64>, Option<u32>)>,
     /// Cumulative drag during the direction-agnostic camera move lesson, in views (the shorter side).
     pub camera_pan_views: f64,
     pub camera_pan_last_center: Option<[f32; 2]>,

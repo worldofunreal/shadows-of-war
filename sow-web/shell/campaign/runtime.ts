@@ -82,17 +82,15 @@ export function create(
     definition = copy(definition);
     const byId = new Map<string, CampaignStep>(definition.steps.map((step) => [step.id, step]));
     // Steps aimed at whoever the player's boats sailed at: the role is only known once a boat has left.
-    const boatTargetStepIds = new Set(
-        definition.steps
-            .filter((step) => step.trigger?.target === "boat_target" || step.marker?.target === "boat_target")
-            .map((step) => step.id),
-    );
+    const isBoatTarget = (step: CampaignStep) =>
+        step.trigger?.target === "boat_target" || step.marker?.target === "boat_target";
+    const boatTargetStepIds = new Set(definition.steps.filter(isBoatTarget).map(step => step.id));
     function bindBoatTarget(step: CampaignStep) {
         const role = facts.boat_target_faction_id;
         if (typeof role !== "string" || !role) return;
         if (step.trigger) step.trigger.target = role;
         // A hero outside the roster has no role name: its marker keeps resolving through the picked player.
-        if (step.marker && !role.startsWith("player_")) step.marker.target = role;
+        if (step.marker) step.marker.target = "boat_target";
     }
     const allianceOfferFactionIds = new Set(
         ((roster && roster.factions) || [])
@@ -161,9 +159,9 @@ export function create(
         );
     }
     // A step an interrupt took the player away from comes back as it was: same progress baseline,
-    // no new camera cue (`view().resumed` tells the camera to stay put).
+    // skip the introductory shot while still reacquiring the actionable subject.
     let resumedStepId: string | null = null;
-    const interruptResume = new Map<string, { baseline: CampaignRecord; uiBaseline: CampaignRecord }>();
+    const interruptResume = new Map<string, { line: number; baseline: CampaignRecord; uiBaseline: CampaignRecord }>();
     function enter(key: string, resuming = false) {
         if (!byId.has(key)) throw new Error("Unknown campaign destination: " + key);
         resumedStepId = resuming ? key : null;
@@ -245,7 +243,10 @@ export function create(
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
                 !f.can_expand,
             boat_target_alive:
-                typeof f.boat_target_faction_id === "string" && !dead(f.boat_target_faction_id),
+                typeof f.boat_target_faction_id === "string" && !dead(f.boat_target_faction_id) &&
+                !liveAllies.includes(f.boat_target_faction_id),
+            no_landing_site: f.guide_focus === "navigation" && f.landing === false &&
+                Number(f.boats_in_flight) === 0 && (!f.has_shore || !f.boat_capacity_full),
             tribe_bordering: aliveTribes.some((r) => bordering.includes(r)),
             rival_alive: !dead("rival"),
             decoy_city_available: f.decoy_city_available === true,
@@ -313,6 +314,7 @@ export function create(
         interruptResume.delete(key);
         enter(key, true);
         if (saved) {
+            state.line = saved.line;
             baseline = saved.baseline;
             uiBaseline = saved.uiBaseline;
         }
@@ -331,11 +333,11 @@ export function create(
             trigger = step!.trigger;
         if (!trigger) return { current: 0, target: 0 };
         if (planner || graphFlow) {
-            if (state.id === "deploy_ffa_zoom_in" || state.id === "deploy_ffa_zoom") {
+            if (step?.camera_only && ["zoom_in_complete", "zoom_out_complete"].includes(trigger.type)) {
                 // Jest #04: "One pinch out should be enough." One deliberate gesture from this
                 // lesson's starting scale passes, on touch, trackpad and wheel alike.
                 // Accept an attempted gesture at the physical limit as well.
-                const inward = state.id === "deploy_ffa_zoom_in";
+                const inward = trigger.type === "zoom_in_complete";
                 const events = inward ? "zoom_in_events" : "zoom_out_events";
                 const start = Number(baseline.camera_zoom);
                 const scale = Number(facts.camera_zoom);
@@ -345,10 +347,17 @@ export function create(
                     : scale <= start / 1.2 || facts.zoom_out_complete;
                 return { current: moved && reached ? 1 : 0, target: 1 };
             }
-            if (state.id === "deploy_ffa_dominate")
+            if (trigger.type === "warship_selected" || trigger.type === "warship_move_targeting")
+                return { current: Number(Boolean(facts[METRICS[trigger.type]])), target: 1 };
+            if (trigger.type === "territory" && step?.guide?.target === "assault")
                 return { current: Number(facts.territory_percent || 0), target: trigger.value };
-            if (state.id === "deploy_ffa_cross") return { current: Number(!!facts.manual_transports), target: 1 };
-            if (state.id === "deploy_ffa_expand") {
+            if (trigger.type === "fleet" && trigger.unit === "TransportShip" && !trigger.target &&
+                step?.guide?.target === "landing" && facts.manual_transports != null) {
+                const from = trigger.scope === "step" ? baseline : trigger.scope === "episode" ? initial : null;
+                const total = Number(facts.manual_transports) - Number(from?.manual_transports || 0);
+                return { current: Math.max(0, total), target: Number(trigger.value || 1) };
+            }
+            if (trigger.type === "territory" && step?.guide?.target === "expand") {
                 // Taps made during this step, so earlier orders never pre-fill the goal.
                 const goal = Number(trigger.value || 1);
                 const taps = Number(facts.manual_expansions || 0) - Number(baseline.manual_expansions || 0);
@@ -359,10 +368,6 @@ export function create(
                 const building = !ready || (busy && (busy.cap > ready.cap ||
                     (busy.cap === ready.cap && busy.level > ready.level))) ? busy : ready;
                 return { current: Math.min(building?.level || 0, trigger.value), target: trigger.value };
-            }
-            if (state.id === "deploy_ffa_attack_tribe") {
-                const goal = Number(trigger.value || 3);
-                return { current: Math.min(Number(facts.manual_attacks || 0), goal), target: goal };
             }
             if (trigger.type === "attack" && !trigger.target) {
                 // Accepted orders, like the paused gate: a tap that joins a live attack on the
@@ -449,7 +454,7 @@ export function create(
             } else if (trigger.action === "attack_ratio") {
                 const ratio = Number(facts.attack_ratio);
                 const reached =
-                    step?.id === "deploy_ffa_ratio"
+                    graphFlow && step?.guide?.target === "attack_ratio"
                         ? ratio >= target - 0.005
                         : Math.abs(ratio - target) < 0.005;
                 current = inputCount > 0 && reached ? 1 : 0;
@@ -465,7 +470,10 @@ export function create(
                 target = 1;
             }
         } else if (trigger.type === "building_selected") {
-            current = facts.selected_building_kind === trigger.kind ? 1 : 0;
+            const expected = step?.guide?.target === "upgrade_building" ? facts.ready?.[trigger.kind]?.id : null;
+            current = facts.selected_building_kind === trigger.kind &&
+                (expected != null ? Number(facts.selected_building_id) === Number(expected)
+                    : !(graphFlow && step?.guide?.target === "upgrade_building")) ? 1 : 0;
             target = 1;
         } else if (trigger.type === "camera_home") {
             current = facts.camera_home === true ? 1 : 0;
@@ -523,9 +531,8 @@ export function create(
         } else if (trigger.type === "troops") {
             current = Number(facts.troops || 0);
         } else if (trigger.type === "attack" && trigger.target) {
-            current =
-                Number((facts.attacks_by_faction_id || {})[trigger.target] || 0) -
-                Number((reference.attacks_by_faction_id || {})[trigger.target] || 0);
+            const field = graphFlow && facts.manual_attacks_by_faction ? "manual_attacks_by_faction" : "attacks_by_faction_id";
+            current = Number(facts[field]?.[trigger.target] || 0) - Number(reference[field]?.[trigger.target] || 0);
         } else if (trigger.type === "incoming_attack") {
             current =
                 (facts.incoming_attack_faction_ids || []).includes(trigger.target) &&
@@ -624,9 +631,18 @@ export function create(
     function targetUnavailable(step: CampaignStep, result: { current: number; target: number }) {
         const trigger = step.trigger;
         if (!trigger || !["objective", "guide"].includes(step.type)) return false;
+        // An empty projection during an Era handoff is not evidence of a lost coastal city.
+        if (trigger.type === "port_site" && facts.building_anchors_ready === false) return false;
         // `skip_when` ends a step the player can no longer do (an isolated target): same path as a vanished target.
         if (step.skip_when != null && matches(step.skip_when)) return true;
         const eliminated = facts.eliminated_faction_ids || [];
+        // Only decide loss after the native owner has published this step's collection.
+        if (step.unavailable_next && trigger.kind && facts.building_anchors_ready &&
+            ["building_selected", "structure_level"].includes(trigger.type) &&
+            !facts.ready?.[trigger.kind] && !facts.busy?.[trigger.kind]) return true;
+        const namedOpponent = trigger.target || (step.guide?.target === "target_action" && step.marker?.target);
+        if (graphFlow && namedOpponent && ["attack", "defeated", "eliminated"].includes(trigger.type) &&
+            facts.live_allies?.includes(namedOpponent)) return true;
         const targets = Array.isArray(trigger.targets)
             ? trigger.targets
             : [trigger.target || trigger.recipient];
@@ -1122,7 +1138,7 @@ export function create(
             line,
             progress: result,
             objective: step.objective ?? planner?.objective(state.id),
-            focus: step.focus ?? planner?.focus(state.id) ?? step.objective,
+            focus: step.focus ?? planner?.focus(state.id) ?? (graphFlow ? rules.guideFocus(step) : step.objective),
             required_target_lost: requiredTargetLost,
             paused,
             paused_action: stepPausedAction,
@@ -1411,9 +1427,10 @@ export function create(
             state.line++;
             return true;
         }
+        let unavailable = false;
         if (["objective", "guide"].includes(step!.type)) {
             const result = progress();
-            const unavailable = allowUnavailable && !step.trigger?.required && targetUnavailable(step, result);
+            unavailable = result.current < result.target && allowUnavailable && !step.trigger?.required && targetUnavailable(step, result);
             if (result.current < result.target && !unavailable) return false;
         }
         if (step!.type === "end") {
@@ -1443,6 +1460,7 @@ export function create(
             const route = (step!.routes || []).find((route: CampaignRecord) => matches(route.when));
             if (route) destination = route.next;
         }
+        if (unavailable && step.unavailable_next) destination = step.unavailable_next;
         let resuming = false;
         if (typeof destination !== "string" || !byId.has(destination)) {
             const returnTo = popInterruptReturn();
@@ -1463,6 +1481,7 @@ export function create(
         facts = copy(nextFacts || {});
         ui = { ...(nextUi || {}) };
         if (graphFlow) derivedFacts = deriveGraphFacts(facts, ui);
+        if (boatTargetStepIds.has(state.id)) bindBoatTarget(byId.get(state.id)!);
         if (initial == null) {
             initial = copy(facts);
             initialUi = { ...ui };
@@ -1533,7 +1552,7 @@ export function create(
                 interruptsFired.add(hit.id);
                 activeInterrupts.add(hit.id);
                 interruptReturnStack.push(state.id);
-                interruptResume.set(state.id, { baseline: copy(baseline), uiBaseline: { ...uiBaseline } });
+                interruptResume.set(state.id, { line: state.line, baseline: copy(baseline), uiBaseline: { ...uiBaseline } });
                 enter(hit.entry);
             }
         }
@@ -1707,7 +1726,11 @@ export function create(
         if (exchangeChanged) clearExchange();
         definition = replacement;
         byId.clear();
-        nextById.forEach((step, key) => byId.set(key, step));
+        boatTargetStepIds.clear();
+        nextById.forEach((step, key) => {
+            if (isBoatTarget(step)) boatTargetStepIds.add(key);
+            byId.set(key, step);
+        });
         state.line = Math.min(state.line, Math.max(0, (nextStep.lines || []).length - 1));
         state.done = state.done && nextStep.type === "end";
         state.completed = state.completed.filter((key) => byId.has(key));

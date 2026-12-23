@@ -168,6 +168,8 @@ export interface CampaignApi {
     ): CampaignUnlocks;
     zoomInputMode(info?: CampaignRecord): "pinch" | "trackpad" | "wheel";
     guidePolicy: typeof import("./rules.ts").guidePolicy;
+    guideZoom: typeof import("./rules.ts").guideZoom;
+    guideFocus: typeof import("./rules.ts").guideFocus;
     CAMERA_POLICIES: typeof import("./rules.ts").CAMERA_POLICIES;
     WORLD_TARGETS: typeof import("./rules.ts").WORLD_TARGETS;
     guideAction(step: CampaignStep): string | null;

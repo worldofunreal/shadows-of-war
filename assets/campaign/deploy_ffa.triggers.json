@@ -374,6 +374,7 @@
     },
     {
       "id": "deploy_ffa_expand",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_expand_title",
@@ -607,6 +608,7 @@
     },
     {
       "id": "deploy_ffa_tribe_attack",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_attack_title",
@@ -644,6 +646,7 @@
     },
     {
       "id": "deploy_ffa_tribe_attack_last",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_attack_last_title",
@@ -680,6 +683,7 @@
     },
     {
       "id": "deploy_ffa_tribe_conquer",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_conquer_title",
@@ -737,6 +741,7 @@
     },
     {
       "id": "deploy_ffa_tribe_hunt_2",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
@@ -776,6 +781,7 @@
     },
     {
       "id": "deploy_ffa_tribe_hunt_3",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_tribe_hunt_title",
@@ -833,6 +839,7 @@
     },
     {
       "id": "deploy_ffa_attack_tribe",
+      "refill_troops_on_enter": true,
       "type": "guide",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_expand_title",
@@ -910,6 +917,7 @@
       "guide": {
         "kind": "world",
         "target": "build_site",
+        "teach_placement": true,
         "gesture": "tap"
       },
       "marker": {
@@ -953,7 +961,8 @@
         "buildings": {
           "City": 1
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "br_has_tower",
@@ -1051,7 +1060,8 @@
         "buildings": {
           "Tower": 1
         }
-      }
+      },
+      "unavailable_next": "br_tower_building"
     },
     {
       "id": "deploy_ffa_city_districts_intro",
@@ -1124,7 +1134,8 @@
         "buildings": {
           "City": 2
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_city_era2",
@@ -1198,7 +1209,8 @@
         "buildings": {
           "City": 2
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "br_has_farm",
@@ -1291,7 +1303,8 @@
       },
       "next": "br_ask_offering",
       "objective": "development",
-      "hold_after_complete_ms": 1100
+      "hold_after_complete_ms": 1100,
+      "unavailable_next": "br_farm_building"
     },
     {
       "id": "deploy_ffa_ask_intro",
@@ -1539,7 +1552,8 @@
       },
       "next": "br_has_trading",
       "objective": "development",
-      "hold_after_complete_ms": 1100
+      "hold_after_complete_ms": 1100,
+      "unavailable_next": "br_factory_building"
     },
     {
       "id": "br_has_trading",
@@ -1632,7 +1646,8 @@
       },
       "next": "br_has_camp",
       "objective": "development",
-      "hold_after_complete_ms": 1100
+      "hold_after_complete_ms": 1100,
+      "unavailable_next": "br_trading_building"
     },
     {
       "id": "br_has_camp",
@@ -1730,7 +1745,8 @@
         "buildings": {
           "MilitaryCamp": 1
         }
-      }
+      },
+      "unavailable_next": "br_camp_building"
     },
     {
       "id": "deploy_ffa_offer_intro",
@@ -1774,11 +1790,6 @@
       },
       "dim_outside": true,
       "show_progress": true,
-      "camera": {
-        "shot": "link",
-        "to": "offering_ally",
-        "seconds": 2
-      },
       "host": {
         "sprite": "six_sky_pointing",
         "enter": "swap_pop",
@@ -1883,11 +1894,6 @@
         "gesture": "tap"
       },
       "dim_outside": true,
-      "camera": {
-        "shot": "link",
-        "to": "requested_ally",
-        "seconds": 2
-      },
       "show_progress": true,
       "host": {
         "sprite": "six_sky_pointing",
@@ -2099,6 +2105,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_attack_offering",
+      "refill_troops_on_enter": true,
       "type": "guide",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_attack_title",
@@ -2136,6 +2143,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_hits",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_hits_title",
@@ -2143,7 +2151,8 @@
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "value": 3
+        "value": 3,
+        "target": "offering_ally"
       },
       "show_progress": false,
       "host": {
@@ -2178,6 +2187,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_finish",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_finish_title",
@@ -2311,7 +2321,19 @@
       },
       "next": "br_coast_ready_port",
       "objective": "naval",
-      "hold_after_complete_ms": 1100
+      "hold_after_complete_ms": 1100,
+      "skip_when": {
+        "all": [
+          {
+            "fact": "city_building",
+            "truthy": false
+          },
+          {
+            "fact": "port_site_ready",
+            "truthy": false
+          }
+        ]
+      }
     },
     {
       "id": "deploy_ffa_naval_intro",
@@ -2394,7 +2416,8 @@
       },
       "next": "br_has_warship",
       "objective": "naval",
-      "hold_after_complete_ms": 1100
+      "hold_after_complete_ms": 1100,
+      "unavailable_next": "br_has_port"
     },
     {
       "id": "deploy_ffa_warship_intro",
@@ -2559,7 +2582,12 @@
       "pause_game": true,
       "next": "deploy_ffa_warship_move",
       "objective": "naval",
-      "focus": "fleet"
+      "focus": "fleet",
+      "skip_when": {
+        "fact": "has_warship",
+        "truthy": false
+      },
+      "unavailable_next": "br_has_port"
     },
     {
       "id": "deploy_ffa_warship_move",
@@ -2713,7 +2741,8 @@
         "buildings": {
           "City": 6
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_city_to_nuclear",
@@ -2750,7 +2779,8 @@
         "buildings": {
           "City": 6
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_nuclear_camp_intro",
@@ -2837,7 +2867,8 @@
         "buildings": {
           "MilitaryCamp": 1
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_camp_select_era6",
@@ -2874,7 +2905,8 @@
         "buildings": {
           "MilitaryCamp": 6
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_camp_to_atom",
@@ -2912,7 +2944,8 @@
         "buildings": {
           "MilitaryCamp": 6
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_rankings_intro",
@@ -3310,7 +3343,8 @@
         "buildings": {
           "Tower": 6
         }
-      }
+      },
+      "unavailable_next": "br_sam_test"
     },
     {
       "id": "deploy_ffa_tower_to_sam",
@@ -3347,7 +3381,8 @@
         "buildings": {
           "Tower": 6
         }
-      }
+      },
+      "unavailable_next": "br_sam_test"
     },
     {
       "id": "br_city_lv7",
@@ -3406,7 +3441,8 @@
         "buildings": {
           "City": 7
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_city_to_hydrogen",
@@ -3443,7 +3479,8 @@
         "buildings": {
           "City": 7
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_camp_select_hydrogen",
@@ -3480,7 +3517,8 @@
         "buildings": {
           "MilitaryCamp": 7
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_camp_to_hydrogen",
@@ -3518,7 +3556,8 @@
         "buildings": {
           "MilitaryCamp": 7
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_hydrogen_intro",
@@ -3711,7 +3750,8 @@
         "target": "player"
       },
       "next": "deploy_ffa_upgrade_all_tap",
-      "objective": "development"
+      "objective": "development",
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_upgrade_all_tap",
@@ -3934,7 +3974,8 @@
         "buildings": {
           "City": 8
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_city_to_mirv",
@@ -3971,7 +4012,8 @@
         "buildings": {
           "City": 8
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_camp_select_mirv",
@@ -4008,7 +4050,8 @@
         "buildings": {
           "MilitaryCamp": 8
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_camp_to_mirv",
@@ -4046,7 +4089,8 @@
         "buildings": {
           "MilitaryCamp": 8
         }
-      }
+      },
+      "unavailable_next": "br_camp_cap6_building"
     },
     {
       "id": "deploy_ffa_mirv_intro",
@@ -4210,7 +4254,12 @@
       },
       "next": "deploy_ffa_cross_landed",
       "objective": "navigation",
-      "hold_after_complete_ms": 600
+      "hold_after_complete_ms": 600,
+      "skip_when": {
+        "fact": "no_landing_site",
+        "truthy": true
+      },
+      "unavailable_next": "br_has_factory"
     },
     {
       "id": "deploy_ffa_cross_landed",
@@ -4239,7 +4288,12 @@
       },
       "next": "deploy_ffa_cross_menu_intro",
       "objective": "navigation",
-      "hold_after_complete_ms": 1500
+      "hold_after_complete_ms": 1500,
+      "skip_when": {
+        "fact": "no_landing_site",
+        "truthy": true
+      },
+      "unavailable_next": "br_has_factory"
     },
     {
       "id": "deploy_ffa_cross_menu_intro",
@@ -4282,11 +4336,17 @@
       "guide": {
         "kind": "world",
         "target": "landing",
+        "radial": true,
         "gesture": "tap"
       },
       "next": "br_boat_target",
       "objective": "navigation",
-      "hold_after_complete_ms": 600
+      "hold_after_complete_ms": 600,
+      "skip_when": {
+        "fact": "no_landing_site",
+        "truthy": true
+      },
+      "unavailable_next": "br_boat_target"
     },
     {
       "id": "br_boat_target",
@@ -4319,6 +4379,7 @@
     },
     {
       "id": "deploy_ffa_cross_finish",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_cross_finish_title",
@@ -4480,6 +4541,7 @@
     },
     {
       "id": "deploy_ffa_dominate",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_dominate_title",
@@ -4573,7 +4635,8 @@
         "buildings": {
           "City": 3
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "deploy_ffa_city_era3",
@@ -4648,7 +4711,8 @@
         "buildings": {
           "City": 3
         }
-      }
+      },
+      "unavailable_next": "br_city_building"
     },
     {
       "id": "br_boxed_in",
@@ -5209,6 +5273,7 @@
     },
     {
       "id": "deploy_ffa_aid_rival_hunt",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_aid_hunt_title",
@@ -5281,6 +5346,7 @@
     },
     {
       "id": "deploy_ffa_aid_refused_hunt",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_aid_hunt_title",
@@ -5512,6 +5578,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_requested_attack",
+      "refill_troops_on_enter": true,
       "type": "guide",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_attack_title",
@@ -5549,6 +5616,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_requested_hits",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_hits_title",
@@ -5556,7 +5624,8 @@
       "trigger": {
         "type": "attack",
         "scope": "step",
-        "value": 3
+        "value": 3,
+        "target": "requested_ally"
       },
       "show_progress": false,
       "host": {
@@ -5591,6 +5660,7 @@
     },
     {
       "id": "deploy_ffa_betrayal_requested_finish",
+      "refill_troops_on_enter": true,
       "type": "objective",
       "speaker": "six_sky",
       "title_key": "tutorial.campaign_deploy_ffa_betrayal_finish_title",
@@ -5724,11 +5794,11 @@
       "y": 560
     },
     "deploy_ffa_home": {
-      "x": 1300,
+      "x": 1610,
       "y": 560
     },
     "deploy_ffa_zoom_in": {
-      "x": 1610,
+      "x": 1300,
       "y": 560
     },
     "br_boxed_in": {

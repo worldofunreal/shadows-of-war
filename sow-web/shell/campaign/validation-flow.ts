@@ -119,9 +119,28 @@ export function validateFlow(context: CampaignValidationContext) {
         });
     });
     byId.forEach((step) => {
+        if (step.trigger?.type === "port_site" && !step.skip_when && !step.unavailable_next)
+            warnings.push({ step: step.id, field: "trigger", message: "Provide a fallback if the coast is lost." });
         const guide = step.guide;
+        if (definition.flow === "graph" && !step.skip_when && !step.unavailable_next &&
+            ["structure_level", "building_selected", "warship_arrived", "warship_move_targeting", "landing"].includes(step.trigger?.type))
+            warnings.push({ step: step.id, field: "trigger", message: "Choose a recovery route if the subject disappears." });
         if (guide) {
             const advise = (message: string) => warnings.push({ step: step.id, field: "guide", message });
+            if (guide.kind === "world" && guide.target === "nameplate" &&
+                !step.marker?.target && !step.trigger?.target && !step.trigger?.targets)
+                advise("Choose the player whose nameplate the hand should use.");
+            if (guide.kind === "world" && guide.target === "build_site" &&
+                !rules.BUILDING_METRIC_KINDS[step.trigger?.type])
+                advise("The build site needs a matching building trigger.");
+            if (step.dim_outside && guide.kind === "ui" && !rules.UI_TARGETS[guide.target] &&
+                !["era_offer_card", "map_canvas"].includes(guide.target))
+                advise("The spotlight has no known control to follow.");
+            if (step.camera?.follow && step.next) {
+                const next = byId.get(step.next);
+                if (next?.camera?.follow && next.objective !== step.objective &&
+                    next.camera.to !== step.camera.to) advise("Tracking changes subject across schools. Verify the handoff.");
+            }
             if (guide.policy && !rules.CAMERA_POLICIES.includes(guide.policy))
                 advise("Unknown camera policy. The automatic default applies.");
             if (guide.target === "upgrade_building" && !step.trigger?.kind &&
@@ -134,10 +153,13 @@ export function validateFlow(context: CampaignValidationContext) {
                 advise("UI policy cannot recover an offscreen map target.");
             if (guide.policy === "cinematic" && !step.camera)
                 advise("Add a shot or use automatic map framing.");
+            if (guide.target === "target_action" && !step.trigger?.target && !step.marker?.target && !step.trigger?.targets)
+                advise("Choose a faction for the map action or use a free frontier.");
             if (step.camera?.follow && guide.kind === "ui")
                 advise("Tracking yields to the open control.");
         }
-        if (!reached.has(step.id) && !menuFlowReachable.has(step.id))
+        if (!reached.has(step.id) && !menuFlowReachable.has(step.id) &&
+            !definition.interrupts?.some(item => item.entry === step.id))
             warnings.push({
                 step: step.id,
                 field: "id",
@@ -150,9 +172,14 @@ export function validateFlow(context: CampaignValidationContext) {
     while (changed) {
         changed = false;
         byId.forEach((step) => {
-            const targets = edges(step);
+            // A retry is a separate reachable path. Require the normal success
+            // path to end even when the failure route can return to this lesson.
+            const targets = edges(step).filter(target =>
+                target !== step.unavailable_next || target === step.next);
+            // Live branches can retry a lost subject (e.g. replace a sunk ship).
+            // Each reachable destination is checked below, including closed cycles.
             const canReachEnding =
-                step.type === "choice"
+                step.type === "choice" || step.type === "branch"
                     ? targets.some((target) => ends.has(target))
                     : targets.length && targets.every((target) => ends.has(target));
             if (!ends.has(step.id) && canReachEnding) {
@@ -232,7 +259,7 @@ export function validateFlow(context: CampaignValidationContext) {
         reached.forEach((key) => {
             const step = byId.get(key)!;
             const triggerType = step.trigger?.type;
-            if (!triggerType || !buildGuards[triggerType] || step.id.includes("coast_city")) return;
+            if (!triggerType || !buildGuards[triggerType]) return;
             const guardSet = new Set(buildGuards[triggerType]);
             const seen = new Set<string>();
             const queue = [definition.entry];

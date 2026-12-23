@@ -4,21 +4,23 @@ Status: working plan. Handling rules live in the `sow-campaign-flow` skill; this
 
 ## 0. What a school is
 
-A school is one lesson group of `deploy_ffa`: an entry of `objectives` in the trigger file, which the runtime counts and celebrates (`onSchoolComplete` → `celebrateSchool`). Steps join a school through their `objective` field. Every school uses the same three presentation channels (camera on the subject, hand with its label, Six Sky sprite hint) and the same cuadro de diálogo for explanation, as the skill defines. The upgrade school below is the first school written under that rule.
+A school is a group of related tutorial lessons. In the adaptive FFA planner, `objectives` selects and celebrates school progress. `deploy_ffa` currently uses `flow: "graph"`, where `entry`, `next`, `routes` and `branch` determine reachability. Its `objectives` list does not create or celebrate schools, and a step's `objective` field does not connect it to another node. Every lesson can still use the shared camera, hand, Six Sky sprite hint and cuadro de diálogo. The upgrade school below is the first school written under that presentation rule.
+
+For current camera behavior use the [workflow and school matrix](tutorial-guide-workflow.md). When moving steps, keep the intended subject and trigger together. A coastal city needs a fresh projection before deciding its site is lost. Navigation rechecks the opponent after each landing. For upgrades, preserve the chosen building ID across Era interruptions and use a legal frontier action during construction.
 
 ## 0b. Inconsistencies found (audit of `deploy_ffa.triggers.json`)
 
-Measured by script over the graph and the English copy. The ten unreachable steps (older betrayal order, emote help/threat, one tribe hunt) were deleted with their unique copy. Fixing any of these changes player-facing text or structure, so each needs the owner's pick first.
+Measured by script over the graph and the English copy. The `emojis` entry remains in the legacy `objectives` array but has no active graph steps. Its greeting/help/threat guides were disconnected from the graph and lacked the school tag, so later graph cleanup removed them as unreachable. The owner had already selected these three lessons. See the [emoji school audit](tutorial-guide-workflow.md#emoji-school-audit-and-deterministic-behavior) for the deterministic simulation design. Exact response odds and which AI tiers react still need a balance decision.
 
 1. **About 50 sprite hints are longer than four words** (the owner's rule: three, four at most). Examples: `city_to_nuclear`, `betrayal_attack_offering`, `rankings_close`.
 2. **School tags are loose**: 14 steps have no `objective`, `automator` (4) and `dominate` (2) are not in `objectives`, and `victory` is listed but unused.
 3. **Host side**: the guide rule is `auto` (she stands away from the target), but 10 guide steps and 8 objective steps use `left` or `right`.
 4. **Hand labels**: 52 tap steps rely on the generic hand text ("Tap here") instead of their own action label. Decide which steps must name their action.
-5. **`dominate` points at `assault` with no marker and no camera**, unlike every other faction-targeting step.
-6. **Camera scheduler in `main_menu.tutorial.ts` still uses separate competing blocks** (`dialogueActive`, `currentStepCue`, `passedStepCue`, `preciseAttack`, `expansionAction`, `marker:`, `guideAutoFocus`) with separate keys and early `return`s (radial-menu races were mitigated, but unifying into one per-step scheduler remains open).
+5. Free conquest uses a visible frontier action. A missing marker is intentional here.
+6. The shared director now owns framing and recovery. See [authoring](campaign-authoring.md#tutorial-camera) and the [workflow](tutorial-guide-workflow.md).
 7. **Dead CSS keyframe reference**: `main_menu.hud.css:8251` references `animation: sow-building-card-in`, which is not defined.
 8. **Leftover `[tap-debug]` logs** remain in `sow-client/src/sim/turn.rs`, `sow-client/src/input/intents.rs`, `sow-client/src/input/map_click.rs`, and `sow-web/shell/campaign/runtime.ts`.
-9. **UI-guided steps with `camera` shots** (`deploy_ffa_offer_accept`, `deploy_ffa_ally_request`) are now flagged as advisory warnings by `validateFlow()`; radial-menu targets already skip the shot when `targetMapMenuOpen` is true.
+9. Alliance acceptance and request now guide their controls. The preceding introduction or map interaction owns the camera.
 
 Every claim below is marked **confirmed** (read in code) or **to verify** (needs a check before it is built on).
 
@@ -57,6 +59,7 @@ The long waits run unpaused and tell the player to keep conquering. Short waits 
 | Six Sky | `host` sprite, hint (≤ 4 words), cuadro de diálogo for scenes | Sprite hint does not pause; cuadro de diálogo does. **confirmed** (owner terms) |
 | Hero reactions | `TutorialBeat` in `sow-core/src/engine/mod.rs` | A new beat needs a case there and a call at the event. **confirmed** |
 | Gold cover | `grant_gold_on_enter`, dynamic loan | See section 5. |
+| Troop cover | `refill_troops_on_enter` | Fills the local reserve to its current capacity when an authored step begins. |
 | Copy | `sow-i18n/strings/{en,es}/web.toml` | Other locales only when the owner says so. **confirmed** |
 
 ## 4. Game rules the lessons depend on
@@ -74,11 +77,15 @@ Two mechanisms exist, both **confirmed**:
 1. **Fixed grant** — `grant_gold_on_enter` on a step. Once per step (`runtime.rewardedCues`).
 2. **Dynamic loan** — `tutorialGoldSpec` in `main_menu.tutorial.ts` sends `grant_campaign_gold`. It covers one nuke, one building placement, or one upgrade (`upgrade_kind`, optional `target_level`). The engine raises gold to the quote plus 15% when the player is short, and the HUD shows one of four rotating Six Sky lines (`campaign_gold_loan_0..3`). The loan arrives before the card does: the select step (`building_selected`, hand on the building) lends what the upgrade step right after it will ask, so the card never opens short. When an upgrade card is open, the client sends its displayed price on entry and rechecks it after 1.5 s; the server covers the larger of that price and its own quote.
 
-**Pause and the panel.** The loan changes the player's gold, not the snapshot tick. A paused game never advances the tick, and the HUD and cost caches are keyed by it, so a loan made under pause must drop them or the panel keeps the old gold and the Upgrade or Build button stays "short". `App::invalidate_paused_hud_state` (`sow-client/src/sim/turn.rs`) does that; the loan and every paused action call it. Any new campaign command that changes gold, troops or requests while paused must call it too.
+**Pause and the panel.** The loan changes the player's gold, not the snapshot tick. A paused game never advances the tick, and the HUD and cost caches are keyed by it, so a loan made under pause must drop them or the panel keeps the old gold and the Upgrade or Build button stays "short". `App::invalidate_paused_hud_state` (`sow-client/src/sim/turn.rs`) does that; the loan and every paused action call it. Any new campaign command that changes gold, troops or requests while paused must call it too. UI state a paused step waits on (fleet selection, Move targeting) belongs in the HUD change key (`HudScalarKey` in `web_menu.rs`); without it the paused Move lesson never saw its first click.
 
 Gap: the dynamic loan does not cover **Upgrade All / MAX ALL** (a plan over many buildings, not one quote). Plan: for those lessons use `grant_gold_on_enter`, sized from the cost the card displays, and keep the loan for single upgrades. **Decision needed from the owner** if he wants the loan voice (the four lines) on plan purchases too; that would be a new loan kind.
 
 Rule for every school step that spends gold: name which mechanism covers it in the step, and never rely on gold the player might not have.
+
+## 5a. Troops: refill the reserve before an authored conquest
+
+`refill_troops_on_enter: true` sends one offline tutorial command when that step becomes active. It raises the player's reserve to the current `max_troops` capacity, leaves an already-full or over-cap reserve alone, updates the paused HUD immediately, and does not alter armies already marching. Put it on steps that explicitly send the player to attack or conquer, including the 25% map objective; do not place it on a step that only scripts an enemy attack. **confirmed**
 
 ## 6. The lessons
 
@@ -101,7 +108,7 @@ Names say the mechanic, never a hero or a city. Pause rules: guided action steps
 
 **Scripted strikes (lesson F).** Bots do not nuke the player by their own rules (IQ ≥ 100, own Lv 6 Camp, a legal target, and they avoid SAM-covered Cities), so the episode fires the missile itself: `campaign_nuke_on_enter: {attacker_faction_id, covered}` on a step sends `activate_campaign_nuke`, and `launch_campaign_nuke` (`sow-core/src/intent/nukes.rs`) puts one Atom bomb in the air from that faction's home, with no gold, silo or bot rule. After the first nuke `deploy_ffa_incoming_decoy` hits a City that is not the best one and is clear of its blast, so the player loses little; the camera rides the missile (`focus: "incoming_nuke"`) and 2 s after it lands the warning dialog explains the SAM. After Tower Lv 6, `deploy_ffa_incoming_sam` aims at the City under the SAM and the player sees it shot down. Both steps end on `incoming_nuke_landed` (`incoming_nukes_resolved` counts nukes fired by others that have landed or been intercepted, so the step cannot end before the missile exists). Branches skip a strike when the rival is dead or there is no decoy City (`decoy_city_available`), so the lesson never stalls.
 
-**Conquer while it cooks.** Every `structure_level` wait works the same way, with no extra graph nodes. Once the order runs, the orchestrator closes the building card (`close_map_context_menu`, once per step) and the guide falls to the conquest hand: it points at what touches the border and, when that is off screen, the guide focus moves the camera to it and follows it as the target changes. Each wait says its own line in `<step>_wait_hint`. Chasing a rival by sea is not part of it: boats stay in the navigation school.
+**Conquer while it cooks.** Every `structure_level` wait works the same way, with no extra graph nodes. Once the order runs, the orchestrator closes the building card (`close_map_context_menu`, once per step) and the guide falls to the conquest hand: it points at what touches the border and, when that is off screen, the guide focus moves the camera to it and follows it as the target changes. The line comes from the shared pool `tutorial.campaign_conquer_wait_0..3` and rotates every 12 s, so a long wait does not repeat one phrase; the hint stays visible even when the hand flips between on-screen and off-screen. Chasing a rival by sea is not part of it: boats stay in the navigation school.
 
 ## 7. Writing and presentation standards
 

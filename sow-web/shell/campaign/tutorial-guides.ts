@@ -1,4 +1,4 @@
-import { BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS } from "./rules.ts";
+import { BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
 import type {
     CampaignDefinition,
     CampaignMachine,
@@ -9,19 +9,12 @@ import type {
 
 export const TUTORIAL_HOVER_RADIUS = 72;
 
-export function usesPreciseAttackGuide(_step: CampaignStep) {
-    // Follow Boudica's rule: attacks always target the entity's nameplate, never a border pixel.
-    return false;
-}
-
-
 export type TutorialAnchor = CampaignRecord & {
     x: number;
     y: number;
     offscreen?: boolean;
     cameraTracked?: boolean;
-    // Building targets re-focus whenever they drift offscreen, not just once per step.
-    refocus?: boolean;
+    subjectId?: string | number;
     worldX?: number;
     worldY?: number;
     toX?: number;
@@ -36,6 +29,7 @@ export type TutorialRenderContext = CampaignRecord & {
     hintOverride?: string;
     hintValues?: Record<string, string>;
     gestureHint?: string;
+    gestureHintAlways?: boolean;
     gestureLabel?: string;
     gestureOverride?: string;
     forceGestureText?: boolean;
@@ -62,7 +56,6 @@ interface TutorialGuideState {
     definition: CampaignDefinition | null;
     latestHud: CampaignRecord | null;
     machine: CampaignMachine | null;
-    cameraShotStepId: string | null;
     guidedScrollStepId: string | null;
     guidedControl: HTMLElement | null;
     guidedAmountControls: HTMLElement[];
@@ -72,12 +65,6 @@ interface TutorialGuideDependencies {
     window: Window;
     document: Document;
     runtime: TutorialGuideState;
-    scheduleCameraMove(
-        key: string,
-        stepId: string,
-        fields: CampaignRecord,
-        isCurrent?: () => boolean,
-    ): boolean;
     tr(key: string): string;
     hasText(key: string): boolean;
     stepTextKey(step: CampaignStep, suffix: string): string;
@@ -93,10 +80,13 @@ const PICKED_PLAYER_FACTS: Record<string, string> = {
 };
 
 export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
-    const { window, document, runtime, scheduleCameraMove, tr, hasText, stepTextKey, zoomMode, scheduleWake } =
+    const { window, document, runtime, tr, hasText, stepTextKey, zoomMode, scheduleWake } =
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
     const CITY_MOVE_SETTLE_MS = 220;
+    const WAIT_LINES = 4; // `tutorial.campaign_conquer_wait_0..3`
+    const WAIT_LINE_MS = 12000;
+    let waitLines: { stepId?: string; since: number } = { since: 0 };
     let cityPreviewOriginTile: number | null = null;
     let cityPreviewLastTile: number | null = null;
     let cityPreviewMovedAt = 0;
@@ -207,9 +197,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             Number.isFinite(Number(plate.y))
         ) {
             return {
-                x: Number(plate.x),
-                y: Number(plate.y),
-                offscreen: plate.offscreen,
+                ...mapGuideAnchor(plate)!,
+                subjectId: player.id,
             };
         }
         const zoom = Number(camera.zoom),
@@ -237,6 +226,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             x: Math.max(margin, Math.min(width - margin, x)),
             y: Math.max(margin, Math.min(height - margin, y)),
             offscreen: x < 0 || x > width || y < 0 || y > height,
+            subjectId: player.id,
+            worldX: Number(player.centroid_x) + .5,
+            worldY: Number(player.centroid_y) + .5,
         };
     }
 
@@ -260,7 +252,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             !target.offscreen &&
             Number.isFinite(Number(target.x)) &&
             Number.isFinite(Number(target.y))
-            ? { x: Number(target.x), y: Number(target.y), ...anchorWorld(target), cameraTracked: true }
+            ? mapGuideAnchor(target)
             : null;
     }
 
@@ -271,14 +263,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     ): TutorialAnchor | null {
         const plate = targetNameplate(tutorial);
         const me = campaignPlayer(hud || null, "player");
-        const ownPlate = Boolean(me) && Number(tutorial.target_nameplate?.player_id) === Number(me?.id);
-        return ownPlate ? null : plate;
+        const id = Number(tutorial.target_nameplate?.player_id);
+        const player = hud?.players?.find((p: CampaignRecord) => Number(p.id) === id);
+        if (id === Number(me?.id) || player?.is_allied || player?.is_alive === false ||
+            id !== Number(tutorial.assault_owner)) return null;
+        return plate;
     }
 
     function playerAnchor(tutorial: CampaignRecord): TutorialAnchor | null {
         const player = tutorial.player;
         return player && Number.isFinite(Number(player.x)) && Number.isFinite(Number(player.y))
-            ? { x: Number(player.x), y: Number(player.y), ...anchorWorld(player), cameraTracked: true }
+            ? { x: Number(player.x), y: Number(player.y), offscreen: player.offscreen, ...anchorWorld(player), cameraTracked: true }
             : null;
     }
 
@@ -288,10 +283,19 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   x: point.x,
                   y: point.y,
                   offscreen: point.offscreen,
+                  subjectId: point.id ?? point.player_id ?? point.fleet_id ??
+                      (point.tile_idx != null ? [point.owner_id, point.city_id, point.tile_idx].join("/") : undefined),
                   ...anchorWorld(point),
                   cameraTracked: true,
               }
             : null;
+    }
+
+    // The native follow camera (`follow_tutorial_mover`) keeps the warship framed in its lessons,
+    // so the guide never sends its own camera moves for the ship or the water next to it.
+    function warshipAnchor(point: CampaignRecord | null | undefined): TutorialAnchor | null {
+        const anchor = mapGuideAnchor(point);
+        return anchor && { ...anchor, mover: "warship" };
     }
 
     // Shared conquest hand for `deploy_ffa_dominate` and long `structure_level` waits:
@@ -303,7 +307,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     ): TutorialAnchor | null {
         const plate = enemyNameplate(tutorial, hud);
         if (plate && !plate.offscreen) return { ...plate, landTarget: "attack" };
-        const assault = mapGuideAnchor(tutorial.assault);
+        const owner = hud?.players?.find((p: CampaignRecord) => Number(p.id) === Number(tutorial.assault_owner));
+        const assault = owner?.is_allied || owner?.is_me || owner?.is_alive === false
+            ? null : mapGuideAnchor(tutorial.assault);
         if (assault && !assault.offscreen) return { ...assault, landTarget: "attack" };
         const expand = mapGuideAnchor(tutorial.expand);
         if (expand && !expand.offscreen) return { ...expand, landTarget: "expand" };
@@ -328,7 +334,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return { ...window.SOWCampaignView.resolveUiAnchor(control), control, instruction };
         };
         const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
-        if (!placement || step.id !== "deploy_ffa_city_place") {
+        if (!placement || !step.guide?.teach_placement) {
             resetCityPreviewState();
         }
         if (placement) {
@@ -339,7 +345,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     tr("lobbies.cancel"),
                 );
             if (placement.can_confirm) {
-                if (step.id === "deploy_ffa_city_place" && kind === "City") {
+                if (step.guide?.teach_placement && kind === "City") {
                     ensureCityNudgeListener();
                     const tileRaw = Number(placement.tile_idx);
                     const validTile = Number.isFinite(tileRaw);
@@ -469,7 +475,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const site = mapGuideAnchor(tutorial.build_site);
             if (site && !site.offscreen) return { ...site, instruction: tr("hud.build_placement") };
             // Only a coastal City lesson reports an off-screen site: point the way to the coast.
-            if (site) return { ...site, instruction: tr("tutorial.campaign_deploy_ffa_offscreen_hint") };
+            if (site) return { ...site, instruction: tr("tutorial.campaign_deploy_ffa_recover_hint") };
             const preview = mapGuideAnchor({
                 x: placement.anchor_x,
                 y: placement.anchor_y,
@@ -596,7 +602,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const reason = tr("hud.build_city_district_limit");
             return {
                 ...city,
-                refocus: true,
                 dimOutside: false,
                 guideState: "upgrade_city_for_cap",
                 instruction: reason,
@@ -605,7 +610,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         }
         if (city) {
             const instruction = city.offscreen
-                ? "tutorial.campaign_deploy_ffa_offscreen_hint"
+                ? "tutorial.campaign_deploy_ffa_recover_hint"
                 : zoomMode() === "pinch"
                   ? "tutorial.campaign_practice_tap_city"
                   : "tutorial.campaign_practice_click_city";
@@ -618,7 +623,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 Number(menu.building.building_id) !== targetCityId;
             return {
                 ...city,
-                refocus: true,
                 guideState: "open_target_city",
                 instruction: text,
                 ...(otherCityOpen ? { dimOutside: false, hintOverride: text } : {}),
@@ -641,7 +645,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (away && Number.isFinite(Number(away.worldX))) return away;
             }
         }
-        return playerAnchor(tutorial) || targetNameplate(tutorial);
+        return target && target !== "player" ? null : playerAnchor(tutorial) || targetNameplate(tutorial);
     }
 
 
@@ -664,7 +668,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         context.hintValues = {
             name: target?.name ? String(target.name) : tr("tutorial.campaign_deploy_ffa_ally_unnamed"),
         };
-        if (step?.id === "deploy_ffa_camera_focus") context.hideObjective = true;
+        if (step.trigger?.type === "camera_home" && !step.guide) context.hideObjective = true;
         if (step && step.guide) {
             context.zoomMode = zoomMode();
             const cameraCue =
@@ -865,7 +869,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (["drag", "hover"].includes(step.guide.gesture))
                     context.gestureHint = context.hintOverride;
             }
-            if (step.id === "deploy_ffa_countdown") {
+            if (step.guide?.target === "deploy_timer") {
                 const secs = Number(hud?.spawn_timer_secs);
                 if (Number.isFinite(secs)) {
                     // The closing line starts ~0.35 s earlier (was 1.2 s), so it stays readable.
@@ -884,7 +888,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 }
             }
             const cityStage = context.anchor?.cityStage;
-            if (step.id === "deploy_ffa_city_place" && (cityStage === "drag" || cityStage === "nudge" || cityStage === "confirm")) {
+            if (step.guide?.teach_placement && (cityStage === "drag" || cityStage === "nudge" || cityStage === "confirm")) {
                 if (cityStage === "drag") {
                     context.gestureOverride = "drag";
                     context.gestureLabel = tr("tutorial.campaign_deploy_ffa_city_drag_label");
@@ -914,9 +918,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusLabel = tr(step.hint_key || step.title_key);
         } else if (step && step.type === "objective") {
         }
-        if (runtime.episodeId === "deploy_ffa" && anchor?.offscreen && !anchor.closePanel && !anchor.waiting && !anchor.keepLabel) {
-            context.gestureLabel = tr("tutorial.campaign_deploy_ffa_offscreen_hint");
-            // A pointing hand, never a drag: the camera already moved once, so this only reminds.
+        if (!step.camera_only && anchor?.offscreen && !anchor.closePanel && !anchor.waiting && !anchor.keepLabel) {
+            context.gestureLabel = tr("tutorial.campaign_deploy_ffa_recover_hint");
+            // Direction only. The director decides when the cue can be shown.
             context.gestureOverride = "hover";
             context.forceGestureText = true;
             context.statusOnly = false;
@@ -931,7 +935,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusOnly = false;
             context.gestureLabel = anchor.closePanel ? tr("menu.close") : anchor.instruction;
             context.gestureOverride =
-                anchor.offscreen && !anchor.closePanel && !anchor.keepLabel ? "drag" : anchor.gesture || "tap";
+                anchor.offscreen && !anchor.closePanel && !anchor.keepLabel ? "hover" : anchor.gesture || "tap";
             context.forceGestureText = true;
             if (anchor.hintOverride && !anchor.closePanel) {
                 context.hintOverride = anchor.hintOverride;
@@ -958,9 +962,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 current: curPct,
                 target: targetPct,
             };
-            // A step may say its own line while the work cooks (`<step>_wait_hint`).
-            const waitHint = stepTextKey(step, "_wait_hint");
-            if (hasText(waitHint)) context.hintOverride = tr(waitHint);
+            // One line per WAIT_LINE_MS slice, rotating through the shared pool: it never changes mid-slice.
+            if (waitLines.stepId !== step?.id) waitLines = { stepId: step?.id, since: Date.now() };
+            const waitedMs = Date.now() - waitLines.since;
+            const slice = Math.floor(waitedMs / WAIT_LINE_MS);
+            context.hintOverride = tr(`tutorial.campaign_conquer_wait_${slice % WAIT_LINES}`);
+            // Nothing else redraws during a quiet wait: wake the step at the next slice boundary.
+            scheduleWake?.(step.id, WAIT_LINE_MS - (waitedMs % WAIT_LINE_MS) + 16);
+            // The hand flips between on-screen and off-screen as the camera follows the target; keep the line steady.
+            context.gestureHintAlways = true;
             const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
             const tap = context.zoomMode === "pinch" ? "tap" : "click";
             context.gestureLabel = tr(`tutorial.hand_${tap}_${verb}`);
@@ -1004,8 +1014,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const adaptive = runtime.episodeId === "deploy_ffa";
         const guide = step.guide?.target;
         const tutorial = (hud && hud.tutorial) || {};
-        if (adaptive && step.trigger?.type === "emote" && step.guide?.kind === "ui") {
-            const player = playerAnchor(tutorial);
+        if (step.trigger?.type === "emote" && step.guide?.kind === "ui") {
+            const player = step.marker?.target && step.marker.target !== "player"
+                ? cameraTargetAnchor(step, hud) : playerAnchor(tutorial);
             if (!player) return fallbackAnchor(step, tutorial);
             const cooldown = Number(hud?.emote_cooldown_seconds || 0);
             const menu = document.querySelector<HTMLElement>(
@@ -1034,7 +1045,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 };
             }
             const group = menu.querySelector<HTMLElement>('[data-map-group="emote"]');
-            if (group?.getClientRects().length && window.SOWCampaignView?.resolveUiAnchor) {
+            if (group?.getClientRects().length && !group.matches(":disabled, [aria-disabled=true]") && window.SOWCampaignView?.resolveUiAnchor) {
                 return {
                     ...window.SOWCampaignView.resolveUiAnchor(group),
                     control: group,
@@ -1046,7 +1057,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 instruction: tr("tutorial.campaign_deploy_ffa_emote_open_hint"),
             };
         }
-        if (adaptive && hud?.building_placement && guide !== "build_site" && !hud.building_placement.pending) {
+        if (adaptive && hud?.building_placement && guide !== "build_site" &&
+            !(guide === "upgrade_structure" && step.paused_action === "build_until_started") && !hud.building_placement.pending) {
             const cancel = document.querySelector<HTMLElement>(
                 '#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel [data-placement-action="cancel"]',
             );
@@ -1067,11 +1079,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (
             anchor &&
             !anchor.waiting &&
+            !anchor.offscreen &&
             // Only a step that asks for a tap may be redirected to a panel's close button.
             // Objectives that just wait (a ship under way, a City rising) must keep waiting.
             step?.guide &&
             // Passive construction progress needs no input behind a panel.
-            !(adaptive && step.id.endsWith("_ready")) &&
+            !(step.trigger?.type === "structure_level" && step.guide.target === "upgrade_building") &&
             (adaptive || (step?.guide && (step.guide.kind === "world" || step.guide.kind === "ui") &&
                 (step.guide.target !== "upgrade_structure" || anchor.control))) &&
             document.elementFromPoint &&
@@ -1105,6 +1118,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 };
             }
         }
+        if (anchor?.control && (anchor.control.matches(":disabled, [aria-disabled=true]") ||
+            !anchor.control.isConnected || !anchor.control.getClientRects().length)) return null;
+        if (anchor?.offscreen) anchor.dimOutside = false;
         if (anchor && step && step.dim_outside === true && anchor.dimOutside !== false && !anchor.waiting) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
@@ -1132,6 +1148,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const targetAnchor = targetNameplate(tutorial);
                 if (targetAnchor) return targetAnchor;
             }
+            if (triggerType === "incoming_nuke_landed") {
+                const missile = mapGuideAnchor(tutorial.active_nuke);
+                return missile && { ...missile, mover: "missile", waiting: true, instruction: tr(step.title_key) };
+            }
             if (triggerType === "warship_built") {
                 // The warship comes out of the Port, so the wait points there.
                 const port = mapGuideAnchor(tutorial.upgrade_buildings?.Port);
@@ -1140,7 +1160,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (triggerType === "warship_arrived") {
                 // The ship is sailing to the chosen water; the wait follows it. A wait is
                 // never a "close the panel" instruction: patrol closes the sheet by itself.
-                const ship = mapGuideAnchor(tutorial.warship);
+                const ship = warshipAnchor(tutorial.warship);
                 return ship
                     ? {
                           ...ship,
@@ -1170,21 +1190,35 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return fallbackAnchor(step, tutorial);
         }
         const guide = step.guide;
-        if (guide.kind === "world" && guide.target === "assault" && tutorial.landing) {
+        if (guide.kind === "world" && guide.target === "assault" && guideFocus(step) === "navigation") {
             // Naval chase: follow a boat in flight; with no border on the target, offer the next boat's shore.
             const boat = Number(tutorial.facts?.boats_in_flight || 0) > 0 ? boatAnchor(tutorial, step) : null;
             if (boat) return boat;
-            const role = markerTargetFor(step);
+            const role = step.trigger?.target || markerTargetFor(step);
             const touching = Boolean(role) && (tutorial.facts?.bordering_faction_ids || []).includes(role);
             const shore = !touching && mapGuideAnchor(tutorial.landing);
             if (shore) return { ...shore, instruction: tr("tutorial.campaign_deploy_ffa_cross_finish_boat_action") };
+            if (!touching) return null;
         }
-        if (guide.kind === "world" && guide.target === "assault") {
+        if (guide.kind === "world" && guide.target === "assault" && triggerType !== "territory") {
+            if (step.trigger?.target) {
+                const actor = targetPlayer(step, hud);
+                if (!onMap(actor) || actor.is_allied || actor.is_me) return null;
+                return cameraTargetAnchor(step, hud);
+            }
             // Boudica pattern: always point at the enemy's nameplate, never a corner of its border.
             const plate = enemyNameplate(tutorial, hud);
             if (plate) return plate;
+            const remote = tutorial.target_nameplate;
+            const owner = step.trigger?.target ? targetPlayer(step, hud)?.id : tutorial.assault_owner;
+            const enemy = hud?.players?.find((p: CampaignRecord) => Number(p.id) === Number(owner));
+            if (triggerType !== "territory" && remote?.offscreen && Number(owner) === Number(remote.player_id) &&
+                enemy && !enemy.is_me && !enemy.is_allied && enemy.is_alive) return mapGuideAnchor(remote);
+            if (!step.trigger?.target && tutorial.assault && !enemy?.is_allied && !enemy?.is_me && enemy?.is_alive !== false)
+                return mapGuideAnchor(tutorial.assault);
+            if (enemy?.is_allied || enemy?.is_me || enemy?.is_alive === false) return null;
         }
-        if (step.id === "deploy_ffa_attack_tribe" && !tutorial.assault) {
+        if (guide.target === "assault" && triggerType === "attack" && !step.trigger.target && !tutorial.assault) {
             // Until there is an enemy on the border, point only to free land.
             const land = mapGuideAnchor(tutorial.expand);
             return land && {
@@ -1193,12 +1227,12 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 landTarget: "expand",
             };
         }
-        if (step.id === "deploy_ffa_dominate") {
+        if (guide.target === "assault" && triggerType === "territory") {
             // Conquest finale: point only at what the current view can act on, never offscreen.
             return conquestGuideAnchor(tutorial, hud);
         }
         if (guide.kind === "world" && guide.target === "landing") {
-            if (step.id === "deploy_ffa_cross_menu") {
+            if (guide.radial === true) {
                 // The second boat goes through the circle menu: the hand holds a shore, then taps Fleet.
                 const fleetBtn = hud?.map_menu?.open
                     ? document.querySelector<HTMLElement>(
@@ -1231,21 +1265,33 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const boat = boatAnchor(tutorial, step);
                 if (boat) return boat;
             }
-            return mapGuideAnchor(tutorial.landing) || fallbackAnchor(step, tutorial);
+            return mapGuideAnchor(tutorial.landing);
+        }
+        const fleetControl = ["fleet_order_move", "fleet_order_patrol", "warship_destination"].includes(guide.target);
+        if (fleetControl && !Number(tutorial.facts?.warships_selected)) {
+            const ship = warshipAnchor(tutorial.warship);
+            const action = zoomMode() === "pinch" ? "tap" : "click";
+            return ship && { ...ship, guideState: "select_ship",
+                instruction: tr("tutorial.hand_" + action + "_select"),
+                hintOverride: tr("tutorial.campaign_deploy_ffa_warship_select_hint") };
+        }
+        if (guide.target === "warship_destination" && !tutorial.facts?.warship_move_targeting) {
+            const move = window.SOWCampaignView.resolveUiTarget("fleet_order_move", document);
+            if (!move || move.matches(":disabled") || !move.getClientRects().length) return null;
+            return { ...window.SOWCampaignView.resolveUiAnchor(move), control: move,
+                instruction: tr("tutorial.campaign_deploy_ffa_warship_move_mode_hint") };
         }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
-            return mapGuideAnchor(tutorial[guide.target]);
+            return warshipAnchor(tutorial[guide.target]);
         if (guide.kind === "world" && guide.target === "second_place_city") {
             // A flying nuke keeps one label, "Watch the impact", on screen or off, in flight or not.
             const watching = triggerType === "nuke_landed";
             const activeNuke = watching ? mapGuideAnchor(tutorial.active_nuke) : null;
             const anchor =
                 activeNuke ||
-                mapGuideAnchor(tutorial.rank_target_city) ||
-                targetNameplate(tutorial) ||
-                fallbackAnchor(step, tutorial);
+                mapGuideAnchor(tutorial.rank_target_city);
             return anchor && watching
-                ? { ...anchor, instruction: tr(step.title_key), keepLabel: true }
+                ? { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true }
                 : anchor;
         }
         const placingStructure = guide.target === "build_site" ||
@@ -1263,6 +1309,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             step.trigger &&
             ["attack", "contact", "defeated", "eliminated", "alliance_broken"].includes(triggerType);
         if (dynamicFactionAction) {
+            const intended = targetPlayer(step, hud);
+            if (intended && Number(intended.id) !== Number(tutorial.marker_player_id)) return null;
             const mode = tutorial.target_action_mode;
             const markedFallback = () =>
                 mapGuideAnchor(tutorial.target_nameplate) || fallbackAnchor(step, tutorial);
@@ -1274,6 +1322,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     facts.live_allies.includes(targetRole)) ||
                     targetPlayer(step, hud)?.is_allied,
             );
+            if (targetIsAlly && triggerType !== "alliance_broken") return null;
             if (targetIsAlly) {
                 const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
                 if (targetMapMenuOpen(step, hud)) {
@@ -1300,7 +1349,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ...anchor,
                         gesture: coarse ? "hold" : "tap",
                         instruction: anchor.offscreen
-                            ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
+                            ? tr("tutorial.campaign_deploy_ffa_recover_hint")
                             : tr(
                                   coarse
                                       ? "tutorial.campaign_deploy_ffa_ally_menu_mobile_action"
@@ -1309,13 +1358,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     };
                 }
                 return null;
-            }
-            if (usesPreciseAttackGuide(step) && window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches) {
-                const action = tutorial.target_action_precise;
-                if (!action || action.offscreen || !["attack", "expand", "attack_path"].includes(mode)) {
-                    return markedFallback();
-                }
-                return { x: action.x, y: action.y, ...anchorWorld(action), cameraTracked: true };
             }
             const targetEntity = mode === "attack" ? targetNameplate(tutorial) : null;
             if (targetEntity) return targetEntity;
@@ -1336,6 +1378,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   }
                 : markedFallback();
         }
+        if ((!factionAction || step.campaign_answer_request) &&
+            guide.kind === "world" && guide.target === "nameplate" && (step.marker?.target || step.trigger?.target)) {
+            const actor = targetPlayer(step, hud);
+            if (!onMap(actor)) return null;
+            const point = cameraTargetAnchor(step, hud);
+            if (step.campaign_answer_request && point)
+                return { ...point, waiting: true, instruction: tr(step.hint_key || step.title_key) };
+            return point && step.dim_outside ? { ...point, width: 112, height: 112, round: true } : point;
+        }
         if (
             guide.kind === "world" &&
             factionAction &&
@@ -1349,15 +1400,21 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const trigger = step.trigger || {};
             const buildingNames: Record<string, string> = { city_level: "City", port_level: "Port" };
             const buildingKind = trigger.kind || buildingNames[String(trigger.type)];
-            // The building's own bar shows the wait: no hand while it rises.
-            if (["structure_level", "city_level", "port_level"].includes(trigger.type)) return null;
-            const buildingAnchor = tutorial.upgrade_buildings?.[buildingKind] || tutorial.upgrade_buildings?.City;
+            if (["structure_level", "city_level", "port_level"].includes(trigger.type)) {
+                const busy = mapGuideAnchor(tutorial.upgrading_buildings?.[buildingKind]);
+                if (!busy) return null;
+                const conquest = !step.pause_game && conquestGuideAnchor(tutorial, hud, true);
+                return conquest ? { ...conquest, conquestWhileWaiting: true } :
+                    { ...busy, waiting: true, instruction: tr(step.hint_key || step.title_key) };
+            }
+            const buildingAnchor = tutorial.upgrade_buildings?.[buildingKind];
             const mapped = mapGuideAnchor(buildingAnchor);
-            return mapped && { ...mapped, refocus: true };
+            return mapped;
         }
 
-        if (guide.kind === "world" && (guide.gesture === "zoom_out" || guide.target === "pan_target")) {
-            // Panning and zooming out act on the whole view, so keep the cue fixed mid-screen.
+        if (guide.kind === "world" && (guide.gesture === "zoom_out" ||
+            (step.camera_only && guide.gesture === "zoom_in") || guide.target === "pan_target")) {
+            // Panning and zooming act on the whole view, so keep the cue fixed mid-screen.
             const camera = tutorial.camera || {};
             const scale = Math.max(Number(camera.scale) || 1, 0.01);
             const width = Number(camera.width) / scale,
@@ -1450,7 +1507,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                             Number.isFinite(Number(uiAnchor.x)) &&
                             Number.isFinite(Number(uiAnchor.y))
                         ) {
-                            result = uiAnchor;
+                            result = { ...uiAnchor, control: upgradeBtn };
                         }
                     }
                 }
@@ -1466,7 +1523,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         return conquest ? { ...conquest, conquestWhileWaiting: true } : null;
                     }
                 }
-                const point = tutorial[guide.target];
+                // A stale panel coordinate cannot substitute for an enabled upgrade button.
+                const point = guide.target === "upgrade_structure" ? null : tutorial[guide.target];
                 if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) {
                     const kind =
                         triggerType === "structure_level"
@@ -1478,13 +1536,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         kind &&
                         (mapGuideAnchor(tutorial.upgrading_buildings?.[kind]) ||
                             mapGuideAnchor(tutorial.upgrade_buildings?.[kind]));
-                    return building ? { ...building, refocus: true } : fallbackAnchor(step, tutorial);
+                    return kind ? building : fallbackAnchor(step, tutorial);
                 }
                 result = {
                     x: Number(point.x),
                     y: Number(point.y),
                     ...(point.offscreen != null ? { offscreen: Boolean(point.offscreen) } : {}),
                     ...anchorWorld(point),
+                    subjectId: point.id ?? point.player_id ?? point.fleet_id,
                     ...(guide.target === "nameplate" && step.dim_outside === true && !point.offscreen
                         ? { width: 112, height: 112, round: true }
                         : {}),
@@ -1549,19 +1608,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return null;
             }
             if (
-                (guide.target === "map_transfer" || guide.target === "map_request") &&
+                (["map_transfer", "map_request", "map_alliance"].includes(guide.target)) &&
                 step.marker &&
                 !targetMapMenuOpen(step, hud)
             ) {
-                const plate =
-                    mapGuideAnchor(tutorial.target_nameplate) || mapGuideAnchor(tutorial.nameplate);
+                const plate = cameraTargetAnchor(step, hud);
                 if (plate) {
                     const coarse = window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches;
                     return {
                         ...plate,
                         gesture: coarse ? "hold" : "tap",
                         instruction: plate.offscreen
-                            ? tr("tutorial.campaign_deploy_ffa_offscreen_hint")
+                            ? tr("tutorial.campaign_deploy_ffa_recover_hint")
                             : tr(
                                   coarse
                                       ? "tutorial.campaign_deploy_ffa_ally_menu_mobile_action"
@@ -1575,7 +1633,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return fallbackAnchor(step, tutorial);
             }
             if (
-                step.id === "deploy_ffa_rankings_focus" &&
+                guide.target === "rankings_second" &&
                 Boolean((guideFacts || hud?.tutorial?.facts)?.rankings_second_clicked)
             ) {
                 return null;
@@ -1590,6 +1648,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                   step.trigger?.target
                 : null;
             const requestPlayer = requestFactionId ? campaignPlayer(hud ?? null, requestFactionId) : null;
+            if (requestFactionId && !requestPlayer) return null;
             const lookupFacts =
                 requestPlayer && Number.isFinite(Number(requestPlayer.id))
                     ? { ...(guideFacts || hud?.tutorial?.facts || {}), request_target_player_id: Number(requestPlayer.id) }
@@ -1639,7 +1698,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ...(hasText(hint) ? { hintOverride: tr(hint) } : {}),
                     };
                 }
-                return isRequestAction ? null : fallbackAnchor(step, tutorial);
+                return null;
             }
             const isTransferSpotlight =
                 guide.target === "transfer_send" || guide.target === "transfer_request";
@@ -1657,7 +1716,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 ? source.querySelector<HTMLElement>(".sow-hud__request-actions") || source
                 : source;
             result = window.SOWCampaignView.resolveUiAnchor(handTarget, spotlightPanel);
-            if (isRequestAction) result.control = source;
+
             if (
                 guide.target === "attack_ratio" &&
                 step.trigger &&
@@ -1673,8 +1732,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     Number(slider.value),
                     ratioTarget,
                 );
-                if (!result) return fallbackAnchor(step, tutorial);
+                if (!result) return null;
             }
+            result.control = source;
         }
         if (guide.gesture === "drag" && guide.to) {
             if (guide.kind === "world") {
@@ -1809,22 +1869,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
 
     function campaignPlayer(hud: CampaignRecord | null, factionId: string) {
         if (!hud) return null;
-        if (Object.hasOwn(PICKED_PLAYER_FACTS, factionId)) {
-            const targetId = Number(hud.tutorial?.facts?.[PICKED_PLAYER_FACTS[factionId]]);
-            return Number.isSafeInteger(targetId) && targetId > 0
-                ? (hud.players || []).find(function (player: CampaignRecord) {
-                      return player && Number(player.id) === targetId;
-                  })
-                : null;
-        }
-        return factionId === "player"
-            ? (hud.players || []).find(function (player: CampaignRecord) {
-                  return player && player.is_me;
-              })
-            : factionId &&
-                  (hud.players || []).find(function (player: CampaignRecord) {
-                      return player && player.campaign_faction_id === factionId;
-                  });
+        return targetPlayer({ marker: { target: factionId } }, hud);
     }
 
     function onMap(player: CampaignRecord | null) {
@@ -1843,6 +1888,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const eta = Number(tutorial.facts?.boat_eta_seconds);
         return {
             ...boat,
+            mover: "boat",
             instruction:
                 Number.isFinite(eta) && eta > 0
                     ? metricText("tutorial.campaign_deploy_ffa_cross_eta", { seconds: eta })
@@ -1850,47 +1896,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         };
     }
 
-    function syncCameraShot(step: CampaignStep, hud: CampaignRecord) {
-        const camera = step.camera;
-        const ownerStepId = String((runtime.machine && runtime.machine.state.id) || step.id);
-        if (!camera || runtime.cameraShotStepId === ownerStepId) return;
-        const to = campaignPlayer(hud, camera.to);
-        if (!onMap(to)) return;
-        let from = campaignPlayer(hud, camera.from || "player");
-        if (!onMap(from)) from = to;
-        // Mark the shot done only when the move really runs: a move dropped by
-        // user input or a step change stays unmarked, so the cue retries it.
-        scheduleCameraMove(
-            "shot:" + ownerStepId,
-            ownerStepId,
-            {
-                x: Number(to.centroid_x) + 0.5,
-                y: Number(to.centroid_y) + 0.5,
-                shot: {
-                    kind: camera.shot,
-                    from_x: Number(from.centroid_x) + 0.5,
-                    from_y: Number(from.centroid_y) + 0.5,
-                    seconds: Number.isFinite(camera.seconds) ? camera.seconds : 3,
-                    ...(camera.machinima === true ? { machinima: true } : {}),
-                },
-            },
-            function () {
-                if (!onMap(campaignPlayer(runtime.latestHud, camera.to))) return false;
-                runtime.cameraShotStepId = ownerStepId;
-                return true;
-            },
-        );
-    }
-
     function markerTargetFor(step: CampaignStep) {
         const facts =
             (runtime.latestHud && runtime.latestHud.tutorial && runtime.latestHud.tutorial.facts) || {};
         const eliminated = facts.eliminated_faction_ids || [];
         if (step.trigger && Array.isArray(step.trigger.targets)) {
-            const observed =
-                step.trigger.type === "contact"
-                    ? facts.contact_faction_ids || []
-                    : facts.defeated_faction_ids || [];
+            const observed = step.trigger.type === "contact"
+                ? (step.trigger.live ? facts.bordering_faction_ids : facts.contact_faction_ids) || []
+                : step.trigger.type === "eliminated" ? eliminated : facts.defeated_faction_ids || [];
             const remaining = step.trigger.targets.find(function (target: string) {
                 return !observed.includes(target) && !eliminated.includes(target);
             });
@@ -1936,7 +1949,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         syncTransferGuide,
         campaignPlayer,
         onMap,
-        syncCameraShot,
         markerTargetFor,
     };
 }

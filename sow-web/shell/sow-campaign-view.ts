@@ -1009,7 +1009,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const behindHud = !(modal && isPortrait);
         const eraOfferOpen =
             !modal &&
-            (step.id === "deploy_ffa_era_offer" ||
+            (step.guide?.target === "era_offer_card" ||
                 Boolean(doc.querySelector(".sow-era:not(.hidden):not(.is-closing)")));
         hostBox.dataset.hostBehindHud = String(behindHud);
         hostBox.dataset.hostEra = String(eraOfferOpen);
@@ -1056,7 +1056,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 textEl: hostCalloutText,
                 state: hostBubbleState,
                 text: calloutText,
-                visible: Boolean(calloutText),
+                visible: Boolean(calloutText) && ((!context.deferAction && !context.recovering) || loanActive),
                 mode: "words",
                 reducedMotion,
                 delay: bubbleDelay,
@@ -2234,7 +2234,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                       ? "Spread"
                       : "Pinch"
                 : cameraCue && gestureType === "drag" &&
-                    (step.id === "deploy_ffa_pan" || context.zoomMode === "wheel")
+                    (step.trigger?.type === "camera_target" || context.zoomMode === "wheel")
                   ? t(step.hint_key)
                   : cameraCue && gestureType === "hover" && context.zoomMode === "pinch"
                     ? "Hold"
@@ -2255,7 +2255,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const anchor = context.anchor;
         const statusOnly = context.statusOnly === true;
         const statusVisible =
-            !modal &&
+            !modal && !context.deferAction && !anchor?.offscreen &&
             Boolean(anchor?.waiting) &&
             anchor &&
             Number.isFinite(anchor.x) &&
@@ -2282,6 +2282,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             !modal &&
             !uiGuideDone &&
             !anchor?.waiting &&
+            !context.deferAction &&
             step.guide &&
             anchor &&
             Number.isFinite(anchor.x) &&
@@ -2308,7 +2309,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             ? Boolean(cameraCueHint)
             : !compactStatusVisible &&
               showGestureText &&
-              (["drag", "hover"].includes(gestureType) || zoomGuide) &&
+              (["drag", "hover"].includes(gestureType) || zoomGuide || context.gestureHintAlways) &&
               Boolean(context.gestureHint || context.hintOverride);
         const gestureHintText = showGestureHint
             ? cameraCue
@@ -2342,7 +2343,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         });
         const guideMetric =
             context.guideMetric ||
-            (showGesture && !territoryProgress && step.id !== "deploy_ffa_dominate"
+            (showGesture && !territoryProgress && !(step.trigger?.type === "territory" && step.guide?.target === "assault")
                 ? compactGuideMetric(step, model.progress)
                 : null);
         renderGuideMetric(
@@ -2362,7 +2363,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const placementControl = Boolean(
             anchor?.control && anchor.control.closest?.("#sow-hud-placement-panel"),
         );
-        const showFocus = Boolean(guideVisible && anchor?.width && !context.deferFocus);
+        const showFocus = Boolean(guideVisible && anchor?.width && !anchor.offscreen && !context.deferFocus);
         const focusDim = Boolean(
             step.dim_outside !== false &&
                 anchor?.dimOutside !== false &&
@@ -2456,7 +2457,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gesture.dataset.handFlip = String(targetX + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
             else if (!anchor.control && gestureType === "tap" &&
-                (step.id === "deploy_ffa_expand" || step.id === "deploy_ffa_attack_tribe"))
+                ["expand", "assault"].includes(step.guide.target))
                 gesture.dataset.guideTarget = anchor.landTarget || step.guide.target;
             else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";

@@ -879,14 +879,53 @@ export function guidePolicy(step: CampaignStep, anchor?: CampaignRecord | null):
     const guide = step.guide;
     const trigger = step.trigger?.type;
     if (anchor?.control || anchor?.closePanel) return "ui";
+    if (trigger === "camera_home" && !guide) return "frame";
     if (step.camera_only || trigger === "deployed" || trigger === "deployment_over" ||
         ["zoom_in", "zoom_out", "pan_keys"].includes(guide?.gesture)) return "manual";
     if (CAMERA_POLICIES.includes(guide?.policy)) return guide.policy;
     if (anchor?.conquestWhileWaiting) return "frontier";
     if (step.type === "scene" || step.type === "choice") return "cinematic";
-    if (step.camera?.follow || trigger === "warship_arrived" || trigger === "incoming_nuke_landed" ||
-        guide?.target === "warship" || trigger === "nuke_landed" || trigger === "landing") return "track";
+    if (anchor?.mover || anchor?.guideState === "select_ship" || ["warship", "warship_destination"].includes(guide?.target) ||
+        ["warship_arrived", "incoming_nuke_landed", "nuke_landed", "landing"].includes(trigger)) return "track";
     if (guide?.kind === "ui" && !Number.isFinite(anchor?.worldX)) return "ui";
-    if (guide?.target === "expand" || (guide?.target === "assault" && !step.trigger?.target)) return "frontier";
+    if (step.camera?.follow && !guide) return "track";
+    if (guide?.target === "expand" || (guide?.target === "assault" && !step.trigger?.target))
+        return anchor?.firstOrder ? "frame" : "frontier";
     return step.camera && !guide ? "cinematic" : "frame";
+}
+
+/** Native projections are requested by mechanic even in a newly named school. */
+export function guideFocus(step: CampaignStep) {
+    if (step.focus) return step.focus;
+    const target = step.guide?.target;
+    const type = step.trigger?.type;
+    if (target === "pan_target") return "pan";
+    if (target === "warship_destination") return "fleet_move";
+    if (target === "warship" || type?.startsWith("warship_") || target?.startsWith("fleet_order_")) return "fleet";
+    if (type === "incoming_nuke_landed") return "incoming_nuke";
+    if (target === "second_place_city" || type === "nuke_landed") return "strike";
+    if (target === "landing" || step.marker?.target === "boat_target" || step.trigger?.target === "boat_target" ||
+        (target === "assault" && step.objective === "navigation")) return "navigation";
+    if (target === "assault" && type === "territory") return "victory";
+    if (target === "expand") return "expansion";
+    if (["target_action", "assault"].includes(target) || type === "structure_level")
+        return ["combat", "tribes", "diplomacy", "nuclear"].includes(step.objective) ? step.objective : "combat";
+    if (["upgrade_building", "upgrade_structure", "build_site"].includes(target) ||
+        BUILDING_PANEL_TARGETS[target] || type === "port_site")
+        return ["development", "naval", "nuclear"].includes(step.objective) ? step.objective : "development";
+    return step.objective;
+}
+
+export function guideZoom(step: CampaignStep, anchor?: CampaignRecord | null) {
+    const target = step.guide?.target;
+    if (anchor?.control) return "control";
+    if (anchor?.conquestWhileWaiting) return "frontier";
+    if (["build_site", "upgrade_building", "upgrade_structure"].includes(target) ||
+        BUILDING_PANEL_TARGETS[target] || ["port_site", "warship_built"].includes(step.trigger?.type)) return "building";
+    if (anchor?.guideState === "select_ship" || ["warship", "warship_destination"].includes(target) || step.trigger?.type === "warship_arrived") return "fleet";
+    if (target === "second_place_city" || step.trigger?.type === "incoming_nuke_landed") return "strike";
+    if (target === "landing" || anchor?.mover === "boat") return "crossing";
+    if (target === "expand") return "frontier";
+    if (["assault", "target_action", "nameplate"].includes(target) || step.camera?.to) return "territory";
+    return "current";
 }

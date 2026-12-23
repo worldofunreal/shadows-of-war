@@ -117,6 +117,9 @@ enum WebMenuCommand {
         price: Option<f64>,
         campaign_session_id: u32,
     },
+    RefillCampaignTroops {
+        campaign_session_id: u32,
+    },
     SetTutorialPaused {
         paused: bool,
         #[serde(default)]
@@ -545,6 +548,8 @@ enum WebMenuCommand {
         /// Glide like Home and zoom in to its scale if farther out (a tile to tap).
         #[serde(default)]
         readable: bool,
+        #[serde(default)]
+        tutorial_zoom: Option<f32>,
     },
 }
 
@@ -729,6 +734,9 @@ struct HudScalarKey {
     has_spawned: bool,
     selected_building: Option<crate::ui::hud::state::BuildingPlacement>,
     district_order_pending: bool,
+    /// Fleet panel state (selected warship ids hash, Move targeting): a paused tutorial step
+    /// leaves the tick still, so this is what republishes the HUD after a fleet order click.
+    fleet_order: (u64, bool),
     warship_count: u32,
     trade_ship_count: u32,
     transport_ship_count: u32,
@@ -1599,6 +1607,46 @@ impl SowApp {
                         self.invalidate_paused_hud_state();
                     }
                 }
+                WebMenuCommand::RefillCampaignTroops {
+                    campaign_session_id,
+                } => {
+                    if !self.ui.tutorial_active
+                        || !self.net.is_offline
+                        || campaign_session_id != self.ui.campaign_session_id
+                    {
+                        continue;
+                    }
+                    let Some(human) = self.sim.my_player_id else {
+                        continue;
+                    };
+                    let Some(engine) = self.sim.engine.as_mut() else {
+                        continue;
+                    };
+                    let Some(player) = engine.state.player_mut(human) else {
+                        continue;
+                    };
+                    let capacity = player.max_troops;
+                    if !capacity.is_finite()
+                        || capacity <= 0.0
+                        || !player.troops.is_finite()
+                        || player.troops >= capacity
+                    {
+                        continue;
+                    }
+                    player.credit_troops_capped(capacity - player.troops, capacity);
+                    let troops = player.troops;
+                    let max_troops = player.max_troops;
+                    self.ui.app.hud_state.troops = troops;
+                    self.ui.app.hud_state.max_troops = max_troops;
+                    if let Some(snapshot) = self.sim.current_snapshot.as_mut()
+                        && let Some(snap_player) =
+                            snapshot.players.iter_mut().find(|p| p.id == human)
+                    {
+                        snap_player.troops = troops;
+                        snap_player.max_troops = max_troops;
+                    }
+                    self.invalidate_paused_hud_state();
+                }
                 WebMenuCommand::ActivateCampaignAssault {
                     attacker_team,
                     attacker_faction_id,
@@ -1697,7 +1745,9 @@ impl SowApp {
                             self.sim.tutorial_observation.guide_focus = focus.clone();
                             self.sim.tutorial_observation.guide_build_site_kind = None;
                             self.sim.last_synced_hud_key = None;
-                            if focus == "strike" {
+                            if focus == "strike" && !tutorial_camera_user_interacting(self)
+                                && self.input.map_context_menu.is_none() && self.ui.app.hud_state.show_ask_panel.is_none()
+                            {
                                 let zoom_floor = self.zoom_floor();
                                 let strike_zoom = (zoom_floor * 2.2)
                                     .clamp(zoom_floor, zoom_floor.max(0.75));
@@ -3031,6 +3081,7 @@ impl SowApp {
                     fleet_id,
                     require_owned_fleet,
                     readable,
+                    tutorial_zoom,
                 } => {
                     let on_map = |x: f32, y: f32| {
                         x.is_finite()
@@ -3118,6 +3169,13 @@ impl SowApp {
                                 (to, zoom.max(tutorial_build_zoom(self)))
                             }
                             CameraShotKind::Link => (to, zoom),
+                        };
+                        let key = if let Some(scale) = tutorial_zoom
+                            .filter(|z| z.is_finite() && self.ui.tutorial_active && self.net.is_offline)
+                        {
+                            (key.0, scale.min(zoom_ceiling).max(self.zoom_floor()))
+                        } else {
+                            key
                         };
                         let mut seconds = shot.seconds.clamp(1.0, 5.0);
                         if !shot.machinima && !shot.swift && self.ui.tutorial_active && self.net.is_offline {
@@ -3622,6 +3680,12 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         has_spawned: me.is_some_and(|player| player.has_spawned),
         selected_building: hud.building_placement,
         district_order_pending: hud.automatic_district_order.is_some(),
+        fleet_order: {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            hud.selected_warship_ids.hash(&mut h);
+            (h.finish(), hud.warship_move_targeting)
+        },
         warship_count,
         trade_ship_count,
         transport_ship_count,
@@ -4267,10 +4331,12 @@ fn tutorial_screen_anchor(point: [f32; 2], width: f32, height: f32) -> Option<([
     let margin = width.min(height).min(32.0).max(12.0);
     let max_x = (width - margin).max(margin);
     let max_y = (height - margin).max(margin);
-    let visible = tutorial_screen_point_visible(point, width, height);
+    if tutorial_screen_point_visible(point, width, height) {
+        return Some((point, false));
+    }
     Some((
         [point[0].clamp(margin, max_x), point[1].clamp(margin, max_y)],
-        !visible,
+        true,
     ))
 }
 
@@ -4715,7 +4781,8 @@ fn tutorial_transport_destination(
         .sim
         .tutorial_observation
         .boat_target
-        .filter(|id| snapshot.players.iter().any(|p| p.id == *id && p.alive && p.tile_count > 0));
+        .filter(|id| *id != 0 && !me.alliances.contains(id)
+            && tutorial_owner_is_attackable(*id, my_pid, me, &snapshot.players));
     if let Some((tick, result)) = app.sim.tutorial_observation.guide_landing
         && snapshot.tick.saturating_sub(tick) < 10
         && result.is_none_or(|tile| {
@@ -4837,7 +4904,7 @@ fn tutorial_port_sites(
         .iter()
         .find(|player| player.id == my_pid)
         .map_or(0, |player| player.tile_count);
-    let max_city_level = snapshot
+    let finished_cities = snapshot
         .buildings
         .iter()
         .filter(|building| {
@@ -4845,14 +4912,14 @@ fn tutorial_port_sites(
                 && building.kind == sow_core::game::BuildingKind::City
                 && !building.under_construction
         })
-        .map(|building| building.active_level())
-        .max()
-        .unwrap_or(0);
-    if let Some((tick, bcount, tiles, city_lv, city, coast)) = app.sim.tutorial_observation.port_sites
+        .fold((0, 0), |(count, level), building| {
+            (count + 1, level.max(building.active_level()))
+        });
+    if let Some((tick, bcount, tiles, cities, city, coast)) = app.sim.tutorial_observation.port_sites
         && snapshot.tick.saturating_sub(tick) < 10
         && bcount == snapshot.buildings.len()
         && tiles == tile_count
-        && city_lv == max_city_level
+        && cities == finished_cities
     {
         return (city, coast);
     }
@@ -4956,7 +5023,7 @@ fn tutorial_port_sites(
             })
     };
     app.sim.tutorial_observation.port_sites =
-        Some((snapshot.tick, snapshot.buildings.len(), tile_count, max_city_level, port_city, coast));
+        Some((snapshot.tick, snapshot.buildings.len(), tile_count, finished_cities, port_city, coast));
     (port_city, coast)
 }
 
@@ -5518,10 +5585,9 @@ fn tutorial_build_zoom(app: &SowApp) -> f32 {
         .min(crate::camera_zoom_upper_bound(app.input.screen_w, app.input.screen_h))
 }
 
-fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
+pub(crate) fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
     let input = &app.input;
     input.is_pointer_gesture_active()
-        || input.building_drag.is_some()
         || input.key_pan_up
         || input.key_pan_down
         || input.key_pan_left
@@ -5639,7 +5705,7 @@ fn tutorial_snapshot_payload(
     // The snapshot is lent out of `app.sim` while this payload builds, so it is passed in.
     let (active_nuke_world, warship_world, active_boat_world) =
         tutorial_mover_world_positions(app, snapshot, linear_alpha);
-    let project_world_anchor = |world: [f32; 2]| {
+    let project_world_anchor = |(id, world): (u64, [f32; 2])| {
         let point =
             crate::render::world::overlays::world_to_screen(world[0], world[1], &app.input, sf);
         let ([x, y], offscreen) = tutorial_screen_anchor(point, viewport_w, viewport_h)?;
@@ -5647,7 +5713,7 @@ fn tutorial_snapshot_payload(
             "x": x,
             "y": y,
             "offscreen": offscreen,
-            "world_x": world[0],
+            "id": id, "world_x": world[0],
             "world_y": world[1],
         }))
     };
@@ -5658,7 +5724,7 @@ fn tutorial_snapshot_payload(
         Some((x, y, offscreen, world_x, world_y))
     };
     let active_nuke_screen = active_nuke_world
-        .and_then(|(world, board)| {
+        .and_then(|(id, world, board)| {
             // The hand rides the drawn nuke at its air height, not the relief under it.
             let point = board.map_or_else(
                 || crate::render::world::overlays::world_to_screen(world[0], world[1], &app.input, sf),
@@ -5672,7 +5738,7 @@ fn tutorial_snapshot_payload(
                 "x": x,
                 "y": y,
                 "offscreen": offscreen,
-                "world_x": world[0],
+                "id": id, "world_x": world[0],
                 "world_y": world[1],
             }))
         })
@@ -5686,9 +5752,9 @@ fn tutorial_snapshot_payload(
         .rank_target_player_id
         .filter(|_| !ffa || focus == "strike")
         .and_then(|player_id| tutorial_rank_target_city_tile(app, player_id))
-        .and_then(|tile| project_tile_with_world(Some(tile)))
-        .map(|(x, y, offscreen, world_x, world_y)| {
-            serde_json::json!({ "x": x, "y": y, "offscreen": offscreen, "world_x": world_x, "world_y": world_y })
+        .and_then(|tile| Some((tile, project_tile_with_world(Some(tile))?)))
+        .map(|(tile, (x, y, offscreen, world_x, world_y))| {
+            serde_json::json!({ "owner_id": app.sim.tutorial_observation.rank_target_player_id, "tile_idx": tile, "x": x, "y": y, "offscreen": offscreen, "world_x": world_x, "world_y": world_y })
         })
         .unwrap_or(serde_json::Value::Null);
     let (warship_tile, warship_destination_tile) =
@@ -5707,7 +5773,7 @@ fn tutorial_snapshot_payload(
         .unwrap_or(serde_json::Value::Null);
     let warship_destination_screen = project_tile_with_world(warship_destination_tile)
         .map(|(x, y, offscreen, world_x, world_y)| {
-            serde_json::json!({ "x": x, "y": y, "offscreen": offscreen, "world_x": world_x, "world_y": world_y })
+            serde_json::json!({ "fleet_id": warship_world.map(|(id, _)| id), "tile_idx": warship_destination_tile, "x": x, "y": y, "offscreen": offscreen, "world_x": world_x, "world_y": world_y })
         })
         .unwrap_or(serde_json::Value::Null);
     let nameplate_world = app.ui.nameplates.anchor_for(marker_player_id);
@@ -5814,8 +5880,7 @@ fn tutorial_snapshot_payload(
         .zip(nameplate_position)
         .and_then(|([world_x, world_y], point)| {
             tutorial_screen_anchor(point, viewport_w, viewport_h).map(|(clamped, offscreen)| {
-                // The hand tip belongs on the nameplate itself, not on the viewport's safety edge.
-                let [x, y] = if offscreen { clamped } else { point };
+                let [x, y] = clamped;
                 serde_json::json!({
                     "x": x,
                     "y": y,
@@ -5962,7 +6027,8 @@ fn tutorial_snapshot_payload(
         .unwrap_or(serde_json::Value::Null);
     let build_site_screen = project_tile_with_world(build_site_tile)
         .map(|(x, y, offscreen, world_x, world_y)| {
-            serde_json::json!({"x":x,"y":y,"offscreen":offscreen,"world_x":world_x,"world_y":world_y})
+            serde_json::json!({"x":x,"y":y,"offscreen":offscreen,"world_x":world_x,"world_y":world_y,
+                "tile_idx":build_site_tile,"city_id":app.ui.app.hud_state.building_placement.and_then(|p| p.city_id)})
         })
         .unwrap_or(serde_json::Value::Null);
     let player_screen = snapshot
@@ -6393,7 +6459,9 @@ fn tutorial_snapshot_payload(
         let live_allies: Vec<_> = me
             .into_iter()
             .flat_map(|me| me.alliances.iter())
-            .filter_map(|id| campaign_faction_ids?.get(id))
+            .filter_map(|id| campaign_faction_ids?.get(id).cloned().or_else(|| {
+                (observation.boat_target == Some(*id)).then(|| format!("player_{id}"))
+            }))
             .collect();
         let bordering_faction_ids: Vec<_> = (|| {
             let engine = app.sim.engine.as_ref()?;
@@ -6403,11 +6471,12 @@ fn tutorial_snapshot_payload(
             for tile in player.border_tiles.ones() {
                 map.for_each_neighbor(tile % map.width, tile / map.width, |nx, ny| {
                     let owner = map.owner_id(nx, ny);
-                    if owner != 0
-                        && owner != my_pid
-                        && let Some(faction_id) = engine.campaign_faction_ids.get(&owner)
-                    {
-                        ids.insert(faction_id.clone());
+                    if owner != 0 && owner != my_pid {
+                        if let Some(faction_id) = engine.campaign_faction_ids.get(&owner) {
+                            ids.insert(faction_id.clone());
+                        } else if observation.boat_target == Some(owner) {
+                            ids.insert(format!("player_{owner}"));
+                        }
                     }
                 });
             }
@@ -6432,6 +6501,8 @@ fn tutorial_snapshot_payload(
             |menu| menu.view == MapContextMenuView::BuildingDetails
         ));
         facts["guide_focus"] = serde_json::json!(focus);
+        facts["building_anchors_ready"] = serde_json::json!(need_buildings);
+        facts["boat_capacity_full"] = serde_json::json!(me.is_some_and(|p| p.boats_in_use >= p.boat_capacity));
         facts["camera_pan_tiles"] =
             serde_json::json!(observation.camera_pan_views * pan_tiles_per_view);
         facts["camera_pan_goal_tiles"] =
@@ -6480,14 +6551,11 @@ fn tutorial_snapshot_payload(
         facts["manual_builds"] = serde_json::json!(observation.manual_builds);
         facts["manual_expansions"] = serde_json::json!(observation.manual_expansions);
         facts["manual_attacks"] = serde_json::json!(observation.manual_attacks);
-        let active_boat_tile = snapshot
-            .fleets
-            .iter()
-            .find(|fleet| {
-                fleet.unit_type == sow_core::game::UnitType::TransportShip
-                    && fleet.owner_id == my_pid
-            })
-            .map(|fleet| fleet.current_tile);
+        facts["manual_attacks_by_faction"] = serde_json::json!(
+            observation.manual_attacks_by_owner.iter().filter_map(|(owner, count)| {
+                campaign_faction_ids?.get(owner).map(|role| (role, count))
+            }).collect::<std::collections::BTreeMap<_, _>>()
+        );
         let boats_in_flight = snapshot
             .fleets
             .iter()
@@ -6496,17 +6564,6 @@ fn tutorial_snapshot_payload(
                     && fleet.owner_id == my_pid
             })
             .count();
-        if focus == "navigation"
-            && let Some([wx, wy]) = active_boat_world.or_else(|| {
-                active_boat_tile
-                    .filter(|_| map_w > 0)
-                    .map(|tile| ((tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5))
-                    .map(|(x, y)| [x, y])
-            })
-            && !tutorial_camera_user_interacting(app)
-        {
-            app.input.camera_focus_target = Some((wx, wy));
-        }
         facts["boats_in_flight"] = serde_json::json!(boats_in_flight);
         // Boats sail at one entity; it stays the lesson's target after they land.
         let boat_target = app.sim.tutorial_observation.boat_target;
@@ -9577,8 +9634,8 @@ fn placement_screen_anchors(
     })
 }
 
-/// The tracked nuke as `(world point, board point)`: the board point carries its air height.
-type TutorialNukePosition = ([f32; 2], Option<[f32; 2]>);
+/// The tracked nuke as `(projectile ID, world point, board point)`: the board point carries its air height.
+type TutorialNukePosition = (u64, [f32; 2], Option<[f32; 2]>);
 
 fn tutorial_mover_world_positions(
     app: &SowApp,
@@ -9586,8 +9643,8 @@ fn tutorial_mover_world_positions(
     linear_alpha: f32,
 ) -> (
     Option<TutorialNukePosition>,
-    Option<[f32; 2]>,
-    Option<[f32; 2]>,
+    Option<(u64, [f32; 2])>,
+    Option<(u64, [f32; 2])>,
 ) {
     if !app.ui.tutorial_active || !app.net.is_offline {
         return (None, None, None);
@@ -9597,13 +9654,13 @@ fn tutorial_mover_world_positions(
     let focus = app.sim.tutorial_observation.guide_focus.as_str();
     let (map_w, map_h) = (app.sim.map_w, app.sim.map_h);
 
-    let active_nuke_world = if !ffa || focus == "strike" {
+    let active_nuke_world = if !ffa || matches!(focus, "strike" | "incoming_nuke") {
         app.sim.engine.as_ref().and_then(|engine| {
             engine
                 .projectiles
                 .iter()
                 .find(|projectile| {
-                    projectile.owner_id == my_pid
+                    (projectile.owner_id == my_pid) != (focus == "incoming_nuke")
                         && projectile.active
                         && matches!(projectile.kind, sow_core::game::ProjectileKind::Nuke { .. })
                 })
@@ -9624,7 +9681,7 @@ fn tutorial_mover_world_positions(
                         linear_alpha,
                         app.input.tabletop.as_deref(),
                     );
-                    Some((world, board))
+                    Some((projectile.id, world, board))
                 })
         })
     } else {
@@ -9649,6 +9706,7 @@ fn tutorial_mover_world_positions(
                     .mover_scene
                     .interpolated_fleet_world(fleet.id, linear_alpha)
                     .or_else(|| tutorial_tile_world(Some(fleet.current_tile), map_w, map_h))
+                    .map(|world| (fleet.id, world))
             })
     } else {
         None
@@ -9667,12 +9725,38 @@ fn tutorial_mover_world_positions(
                     .mover_scene
                     .interpolated_fleet_world(fleet.id, linear_alpha)
                     .or_else(|| tutorial_tile_world(Some(fleet.current_tile), map_w, map_h))
+                    .map(|world| (fleet.id, world))
             })
     } else {
         None
     };
 
     (active_nuke_world, warship_world, active_boat_world)
+}
+
+/// Camera and HUD follow the same interpolated entity, including when a second
+/// transport replaces the first. UI orders and manual gestures always take priority.
+pub(crate) fn tutorial_follow_point(app: &SowApp) -> Option<(u64, [f32; 2])> {
+    let focus = app.sim.tutorial_observation.guide_focus.as_str();
+    if !matches!(
+        focus,
+        "navigation" | "strike" | "incoming_nuke" | "fleet" | "fleet_move"
+    ) || tutorial_camera_user_interacting(app)
+        || app.input.camera_shot.is_some()
+        || app.input.map_context_menu.is_some()
+        || app.ui.app.hud_state.show_ask_panel.is_some()
+        || app.ui.app.hud_state.building_placement.is_some()
+    {
+        return None;
+    }
+    let snapshot = app.sim.current_snapshot.as_ref()?;
+    let alpha = app.time.interp.linear_alpha(web_time::Instant::now());
+    let (missile, warship, boat) = tutorial_mover_world_positions(app, snapshot, alpha);
+    match focus {
+        "navigation" => boat,
+        "fleet" | "fleet_move" => warship,
+        _ => missile.map(|(id, world, _)| (id, world)),
+    }
 }
 
 /// Positions of the open placement controls, radial menu, and tracked tutorial movers. They move
@@ -9701,8 +9785,8 @@ pub(crate) fn publish_world_anchors(app: &SowApp) {
             .map_or((None, None, None), |snapshot| {
                 tutorial_mover_world_positions(app, snapshot, linear_alpha)
             });
-        let project = |world_opt: Option<[f32; 2]>| {
-            let world = world_opt?;
+        let project = |world_opt: Option<(u64, [f32; 2])>| {
+            let (id, world) = world_opt?;
             let point = crate::render::world::overlays::world_to_screen(
                 world[0],
                 world[1],
@@ -9714,11 +9798,11 @@ pub(crate) fn publish_world_anchors(app: &SowApp) {
                 "x": x,
                 "y": y,
                 "offscreen": offscreen,
-                "world_x": world[0],
+                "id": id, "world_x": world[0],
                 "world_y": world[1],
             }))
         };
-        let active_nuke = nuke_world.and_then(|(world, board)| {
+        let active_nuke = nuke_world.and_then(|(id, world, board)| {
             let point = board.map_or_else(
                 || {
                     crate::render::world::overlays::world_to_screen(
@@ -9738,7 +9822,7 @@ pub(crate) fn publish_world_anchors(app: &SowApp) {
                 "x": x,
                 "y": y,
                 "offscreen": offscreen,
-                "world_x": world[0],
+                "id": id, "world_x": world[0],
                 "world_y": world[1],
             }))
         });

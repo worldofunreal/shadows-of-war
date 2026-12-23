@@ -49,6 +49,18 @@ fn focus_camera_step(
 
 type CameraKey = ((f32, f32), f32);
 
+/// Unity's `SmoothDamp`: a critically damped spring from `current` to `target` that reaches it
+/// in about `smooth_time` seconds, with a continuous velocity.
+fn smooth_damp(current: f32, target: f32, velocity: &mut f32, smooth_time: f32, dt: f32) -> f32 {
+    let omega = 2.0 / smooth_time.max(0.0001);
+    let x = omega * dt;
+    let decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
+    let change = current - target;
+    let temp = (*velocity + omega * change) * dt;
+    *velocity = (*velocity - omega * temp) * decay;
+    target + (change + temp) * decay
+}
+
 /// Camera center and zoom at `progress` (0..1) through a shot. One ease in and out spans every
 /// waypoint at an even pace, so the move never stops between legs.
 fn camera_shot_frame(keys: &[CameraKey], progress: f32, screen: (f32, f32)) -> CameraKey {
@@ -135,40 +147,141 @@ impl SowApp {
             .is_some_and(|shot| shot.machinima)
     }
 
-    /// Campaign focus `incoming_nuke`: the camera rides the first nuke someone else fired at us
-    /// until it lands or is shot down. A drag or a pinch ends the glide, as everywhere else.
-    fn follow_incoming_nuke(&mut self) {
-        if !(self.ui.tutorial_active
-            && self.net.is_offline
-            && self.sim.tutorial_observation.guide_focus == "incoming_nuke")
-            || self.input.is_pointer_gesture_active()
+    fn follow_tutorial_mover(&mut self, dt: f32) {
+        let previous = self.sim.tutorial_observation.guide_follow.take();
+        if let Some((_, old)) = previous
+            && self.input.camera_focus_target == Some(old)
         {
-            return;
+            self.input.camera_focus_target = None;
         }
-        let my_pid = self.sim.my_player_id.unwrap_or(self.ui.app.hud_state.my_player_id);
-        let Some(projectile) = self.sim.engine.as_ref().and_then(|engine| {
-            engine.projectiles.iter().find(|p| {
-                p.owner_id != my_pid
-                    && p.active
-                    && matches!(p.kind, sow_core::game::ProjectileKind::Nuke { .. })
-            })
-        }) else {
+        let focus = self.sim.tutorial_observation.guide_focus.as_str();
+        let boat = focus == "navigation";
+        let ship = boat || matches!(focus, "fleet" | "fleet_move");
+        if !ship {
+            self.sim.tutorial_observation.guide_rig = None;
+        }
+        let follow = if self.ui.tutorial_active && self.net.is_offline {
+            crate::web_menu::tutorial_follow_point(self)
+        } else {
+            None
+        };
+        let Some((id, world)) = follow else {
+            if let Some(rig) = self.sim.tutorial_observation.guide_rig.as_mut() {
+                rig.tracking = false;
+            }
             return;
         };
-        let alpha = self.time.interp.linear_alpha(web_time::Instant::now());
-        let world = self
-            .ui
-            .mover_scene
-            .interpolated_nuke_world(projectile.id, alpha)
-            .or_else(|| {
-                projectile.path.get(projectile.path_cursor).map(|&tile| {
-                    let w = self.sim.map_w.max(1);
-                    [(tile % w) as f32 + 0.5, (tile / w) as f32 + 0.5]
-                })
-            });
-        if let Some([x, y]) = world {
+        let point = if ship {
+            self.ship_follow_point(boat, id, world, dt)
+        } else {
+            Some(world)
+        };
+        if let Some([x, y]) = point {
             self.input.camera_focus_target = Some((x, y));
+            self.sim.tutorial_observation.guide_follow = Some((id, (x, y)));
         }
+    }
+
+    /// Cinemachine-style follow for a ship (warship or transport boat), which moves one tile per
+    /// simulation tick: the camera chases a damped copy of its interpolated position plus a
+    /// look-ahead along its heading, rests while that point stays inside a dead zone around the
+    /// center, and eases in with a short shot when the ship is outside the frame. The first shot
+    /// of a lesson also pulls the zoom out a little, relative to where the player had it.
+    fn ship_follow_point(
+        &mut self,
+        boat: bool,
+        id: u64,
+        ship: [f32; 2],
+        dt: f32,
+    ) -> Option<[f32; 2]> {
+        // Seconds for the damped subject to catch up with the ship.
+        const SMOOTH_TIME: f32 = 0.35;
+        // Look ahead where the ship will be this many seconds from now...
+        const LOOK_AHEAD_SECONDS: f32 = 0.8;
+        // ...but never further than this share of the shorter screen side.
+        const LOOK_AHEAD_MAX: f32 = 0.16;
+        // Half-size of the resting zone, as a share of the shorter screen side.
+        const DEAD_ZONE: f32 = 0.07;
+        // Beyond this share of each screen side from the center the ship is reframed by a shot.
+        const HARD_ZONE: f32 = 0.38;
+        // The lesson's one zoom-out: a small step from the current zoom, never a jump to a preset.
+        const ZOOM_OUT: f32 = 0.85;
+        // The zoom-out stops here so the ship stays readable; it never zooms in.
+        const MIN_SHIP_ZOOM: f32 = 8.5;
+        let observation = &mut self.sim.tutorial_observation;
+        let previous = observation.guide_rig.filter(|rig| rig.boat == boat);
+        let fresh = previous.is_none_or(|rig| rig.id != id || !rig.tracking);
+        let mut rig = previous.unwrap_or(crate::app::GuideRig {
+            boat,
+            id,
+            subject: ship,
+            velocity: [0.0; 2],
+            tracking: true,
+            framed: false,
+        });
+        if fresh {
+            rig = crate::app::GuideRig {
+                id,
+                subject: ship,
+                velocity: [0.0; 2],
+                tracking: true,
+                ..rig
+            };
+        } else {
+            for axis in 0..2 {
+                rig.subject[axis] = smooth_damp(
+                    rig.subject[axis],
+                    ship[axis],
+                    &mut rig.velocity[axis],
+                    SMOOTH_TIME,
+                    dt,
+                );
+            }
+        }
+        let (width, height) = (self.input.screen_w.max(1.0), self.input.screen_h.max(1.0));
+        let short = width.min(height);
+        let mut ahead = rig.velocity.map(|v| v * LOOK_AHEAD_SECONDS);
+        let ahead_px = ahead[0].hypot(ahead[1]) * self.input.camera_zoom.max(0.01);
+        if ahead_px > short * LOOK_AHEAD_MAX {
+            let scale = short * LOOK_AHEAD_MAX / ahead_px;
+            ahead = ahead.map(|v| v * scale);
+        }
+        let look = [rig.subject[0] + ahead[0], rig.subject[1] + ahead[1]];
+        let [screen_x, screen_y] = self.input.world_to_screen(look);
+        let (dx, dy) = (screen_x - width * 0.5, screen_y - height * 0.5);
+        let lost = dx.abs() > width * HARD_ZONE || dy.abs() > height * HARD_ZONE;
+        if !rig.framed || lost {
+            let zoom = if rig.framed {
+                self.input.target_zoom
+            } else {
+                let floor = self.zoom_floor();
+                let ceiling = crate::camera_zoom_upper_bound(width, height).max(floor);
+                let zoom = self.input.target_zoom;
+                (zoom * ZOOM_OUT)
+                    .max(MIN_SHIP_ZOOM.min(zoom))
+                    .clamp(floor, ceiling)
+            };
+            let screens = (dx / width).hypot(dy / height);
+            rig.framed = true;
+            rig.tracking = false;
+            self.sim.tutorial_observation.guide_rig = Some(rig);
+            self.start_camera_shot(
+                vec![((look[0], look[1]), zoom)],
+                (0.9 + screens * 0.6).min(2.2),
+                false,
+            );
+            return None;
+        }
+        self.sim.tutorial_observation.guide_rig = Some(rig);
+        let dead = short * DEAD_ZONE;
+        let (excess_x, excess_y) = (dx - dx.clamp(-dead, dead), dy - dy.clamp(-dead, dead));
+        if excess_x == 0.0 && excess_y == 0.0 {
+            return None;
+        }
+        Some(
+            self.input
+                .screen_to_world([width * 0.5 + excess_x, height * 0.5 + excess_y]),
+        )
     }
 
     pub(super) fn advance_camera(&mut self, dt: f32) {
@@ -182,7 +295,7 @@ impl SowApp {
                 self.clamp_camera_to_map();
             }
         }
-        self.follow_incoming_nuke();
+        self.follow_tutorial_mover(dt);
         if let Some(mut shot) = self.input.camera_shot.take() {
             let (x, y, zoom) = shot.left_at;
             let player_moved_camera = self.input.camera_focus_target.is_some()

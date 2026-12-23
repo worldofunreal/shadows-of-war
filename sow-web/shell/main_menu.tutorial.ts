@@ -1,6 +1,7 @@
 import { fillAvatarMarkup, setAvatarImage } from "./avatar-presentation.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
-import { BUILDING_PICK_TARGETS, campaignBaseExpressions } from "./campaign/rules.ts";
+import { advanceFrame, guideSubject, newFrame, type GuideFrame } from "./campaign/guide-camera.ts";
+import { BUILDING_PICK_TARGETS, campaignBaseExpressions, guidePolicy } from "./campaign/rules.ts";
 import { AudioCue, installSurfaceHoverPressAudio, playUiCue, UiBattleLaunchSubtype } from "./audio/index.ts";
 import {
     browserZoomInputMode,
@@ -16,7 +17,6 @@ import type { MenuLeader } from "./main_menu.state.ts";
 import { createMenuGuide } from "./main_menu.menu-guide.ts";
 import {
     createTutorialGuides,
-    usesPreciseAttackGuide,
     TUTORIAL_HOVER_RADIUS as HOVER_TARGET_RADIUS,
 } from "./campaign/tutorial-guides.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
@@ -57,7 +57,7 @@ function tutorialGoldSpec(
     upgradeKind?: string;
     targetLevel?: number | null;
 } | null {
-    const nuke = TUTORIAL_NUKE_GOLD_STEPS[step.id];
+    const nuke = TUTORIAL_NUKE_GOLD_STEPS[step.trigger?.type === "nuke" ? step.trigger.kind : step.guide?.target];
     if (nuke) return { nuclearKind: nuke.kind, tierIdx: nuke.tierIdx };
     const guideTarget = step.guide?.target;
     const triggerType = String(step.trigger?.type || "");
@@ -84,24 +84,13 @@ const TUTORIAL_NUKE_GOLD_STEPS: Record<
     string,
     { kind: "AtomBomb" | "HydrogenBomb" | "MIRV"; tierIdx: number }
 > = {
-    deploy_ffa_atom_select: { kind: "AtomBomb", tierIdx: 0 },
-    deploy_ffa_atom_launch: { kind: "AtomBomb", tierIdx: 0 },
-    deploy_ffa_hydrogen_select: { kind: "HydrogenBomb", tierIdx: 1 },
-    deploy_ffa_hydrogen_launch: { kind: "HydrogenBomb", tierIdx: 1 },
-    deploy_ffa_mirv_select: { kind: "MIRV", tierIdx: 2 },
-    deploy_ffa_mirv_launch: { kind: "MIRV", tierIdx: 2 },
+    hud_atom_bomb: { kind: "AtomBomb", tierIdx: 0 },
+    AtomBomb: { kind: "AtomBomb", tierIdx: 0 },
+    hud_hydrogen_bomb: { kind: "HydrogenBomb", tierIdx: 1 },
+    HydrogenBomb: { kind: "HydrogenBomb", tierIdx: 1 },
+    hud_mirv: { kind: "MIRV", tierIdx: 2 },
+    MIRV: { kind: "MIRV", tierIdx: 2 },
 };
-
-// Attacks on whichever tribe or hero touches the border: the marker follows that border.
-// The hunts follow the border too: any tribe that touches it counts, and the step skips when none does.
-const TUTORIAL_BORDER_ATTACK_STEPS = [
-    "deploy_ffa_attack_tribe",
-    "deploy_ffa_tribe_attack",
-    "deploy_ffa_tribe_conquer",
-    "deploy_ffa_tribe_hunt_2",
-    "deploy_ffa_tribe_hunt_3",
-    "deploy_ffa_dominate",
-];
 
 interface LoadedTutorialEpisode {
     definition: CampaignDefinition;
@@ -140,22 +129,14 @@ interface TutorialRuntime {
     hoverPointerAway: boolean;
     mapUiStepRecorded: boolean;
     cameraStepId: string | null;
-    cameraTargetKey: string | null;
-    cameraShotStepId: string | null;
-    // Faction the camera keeps in view across steps (`camera.follow`), until it leaves the map.
-    cameraFollow: string | null;
     lastCameraFocusRetryAt: number;
     cameraFocusRetryTimer: number | null;
-    actionFocusKey: string | null;
     cameraFocusTimer: number | null;
     cameraFocusToken: number;
     cameraFocusKey: string | null;
     cameraFocusOwnerStepId: string | null;
     cameraFocusSentStepId: string | null;
     cameraFocusSentAt: number;
-    expandFocusStepId: string | null;
-    guideAutoFocusStepId: string | null;
-    guideAutoFocusKey: string | null;
     reactionHighlightPlayerId: number | null;
     stepRevealTimer: number | null;
     stepRevealStepId: string | null;
@@ -189,18 +170,15 @@ interface TutorialRuntime {
     exchangeCues: Map<string, TutorialExchangeCue>;
     cameraCues: CampaignRecord[];
     menuClosedStepId: string | null;
-    cueRetries: number;
     lastPreDefeatTargets: string | null;
     campaignSessionId: number;
     emoteSerial: number;
     lastAvatarExpressions?: string;
     markerId: number | null | undefined;
     // The tribe a hunt is locked on, until it is eaten: the hand never hops to a nearer one.
-    borderLock: number | null;
     markerFocus?: string;
     markerAction: "expand" | "attack" | null | undefined;
     modalOpen: boolean | undefined;
-    cameraReactionTarget: string | null | undefined;
     dialogueResourceKey: string | null;
     dialogueGoldSnapshot: number | null;
     defeatModalOpen: boolean;
@@ -246,21 +224,14 @@ interface TutorialRuntime {
         hoverPointerAway: false,
         mapUiStepRecorded: false,
         cameraStepId: null,
-        cameraTargetKey: null,
-        cameraShotStepId: null,
-        cameraFollow: null,
         lastCameraFocusRetryAt: 0,
         cameraFocusRetryTimer: null,
-        actionFocusKey: null,
         cameraFocusTimer: null,
         cameraFocusToken: 0,
         cameraFocusKey: null,
         cameraFocusOwnerStepId: null,
         cameraFocusSentStepId: null,
         cameraFocusSentAt: 0,
-        expandFocusStepId: null,
-        guideAutoFocusStepId: null,
-        guideAutoFocusKey: null,
         reactionHighlightPlayerId: null,
         stepRevealTimer: null,
         stepRevealStepId: null,
@@ -294,15 +265,12 @@ interface TutorialRuntime {
         exchangeCues: new Map(),
         cameraCues: [],
         menuClosedStepId: null,
-        cueRetries: 0,
         lastPreDefeatTargets: null,
         campaignSessionId: 0,
         emoteSerial: 0,
         markerId: undefined as number | null | undefined,
-        borderLock: null as number | null,
         markerAction: undefined as "expand" | "attack" | null | undefined,
         modalOpen: undefined as boolean | undefined,
-        cameraReactionTarget: null,
         dialogueResourceKey: null as string | null,
         dialogueGoldSnapshot: null as number | null,
         defeatModalOpen: false,
@@ -356,7 +324,6 @@ interface TutorialRuntime {
         runtime.resolvedReactions = new Set();
         runtime.priorChoices = Object.create(null);
         runtime.markerId = undefined;
-        runtime.borderLock = null;
         runtime.markerAction = undefined;
         runtime.dialogueResourceKey = null;
         runtime.dialogueGoldSnapshot = null;
@@ -478,13 +445,11 @@ interface TutorialRuntime {
         syncTransferGuide,
         campaignPlayer,
         onMap,
-        syncCameraShot,
         markerTargetFor,
     } = createTutorialGuides({
         window,
         document,
         runtime,
-        scheduleCameraMove: scheduleTutorialCameraMove,
         tr,
         hasText,
         stepTextKey,
@@ -867,15 +832,8 @@ interface TutorialRuntime {
                 runtime.observingAfterDefeat = false;
                 runtime.hoverEvents = 0;
                 runtime.cameraStepId = null;
-                runtime.cameraTargetKey = null;
-                runtime.cameraShotStepId = null;
-                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
                 runtime.cameraCues = [];
-                runtime.cameraReactionTarget = null;
-                runtime.expandFocusStepId = null;
-                runtime.guideAutoFocusStepId = null;
-                runtime.guideAutoFocusKey = null;
                 runtime.hoveredEntityId = null;
                 runtime.hoverStepId = null;
                 runtime.hoverStepRecorded = false;
@@ -1120,7 +1078,13 @@ interface TutorialRuntime {
     }
 
     const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
-    const WARSHIP_SELECT_CAMERA_DELAY_MS = 360;
+    let guideFrame: GuideFrame | null = null;
+    let storyPending = false;
+    function invalidateFrame() {
+        if (guideFrame) guideFrame.phase = "invalidated";
+        guideFrame = null;
+        clearTutorialCameraMove("guide:");
+    }
     const CAMERA_FOCUS_ACK_MS = 280;
 
     function clearCameraFocusRetry() {
@@ -1151,6 +1115,7 @@ interface TutorialRuntime {
         fields: CampaignRecord,
         isCurrent?: () => boolean,
         delayMs = TUTORIAL_CAMERA_MOVE_DELAY_MS,
+        placing = false,
     ) {
         if (runtime.cameraFocusKey === key) return true;
         clearTutorialCameraMove();
@@ -1168,18 +1133,19 @@ interface TutorialRuntime {
                 runtime.generation !== generation ||
                 !runtime.active ||
                 !runtime.latestHud ||
-                cameraInputActive(runtime.latestHud) ||
+                cameraInputActive(runtime.latestHud, placing) ||
+                runtime.latestHud.tutorial?.camera?.motion_active ||
                 String((runtime.machine && runtime.machine.state.id) || "") !== stepId ||
                 (isCurrent && !isCurrent())
             ) {
-                // If FocusPanel was held for this canceled move, reveal it immediately.
+                // Re-evaluate a canceled request, even when the simulation is paused.
                 if (
                     runtime.generation === generation &&
                     runtime.active &&
                     runtime.latestHud &&
                     String((runtime.machine && runtime.machine.state.id) || "") === stepId
                 ) {
-                    redrawCampaign();
+                    scheduleCampaignWake(stepId, 110);
                 }
                 return;
             }
@@ -1192,7 +1158,7 @@ interface TutorialRuntime {
                     runtime.cameraFocusSentStepId === stepId &&
                     runtime.latestHud
                 ) {
-                    redrawCampaign();
+                    update(runtime.latestHud);
                 }
             }, CAMERA_FOCUS_ACK_MS + 16);
             send("focus_world", fields);
@@ -1201,33 +1167,13 @@ interface TutorialRuntime {
         return true;
     }
 
-    function cameraInputActive(hud: CampaignRecord) {
+    function cameraInputActive(hud: CampaignRecord, placing = false) {
         return Boolean(
             hud.tutorial?.camera?.user_interacting ||
-            hud.building_placement ||
-            hud.map_menu ||
+            (hud.building_placement && !placing) ||
+            hud.map_menu?.open ||
             hud.transfer,
         );
-    }
-
-    // On screen and inside the middle of the view.
-    function anchorIsCentered(anchor: TutorialAnchor | null, hud: CampaignRecord) {
-        if (!anchor || anchor.offscreen) return false;
-        const camera = hud.tutorial?.camera || {};
-        const scale = Math.max(Number(camera.scale) || 1, 0.01);
-        const width = Number(camera.width) / scale;
-        const height = Number(camera.height) / scale;
-        return (
-            Number.isFinite(width) &&
-            Number.isFinite(height) &&
-            Math.abs(anchor.x - width * 0.5) <= width * 0.28 &&
-            Math.abs(anchor.y - height * 0.5) <= height * 0.28
-        );
-    }
-
-    function warshipGuideAnchorIsFramed(anchor: TutorialAnchor | null, hud: CampaignRecord) {
-        const zoom = Number(hud.tutorial?.camera?.zoom);
-        return Number.isFinite(zoom) && zoom >= 9.5 && anchorIsCentered(anchor, hud);
     }
 
     function focusWorldFields(x: number, y: number, readable = false) {
@@ -1238,25 +1184,6 @@ interface TutorialRuntime {
             // The native side zooms in until districts draw (build and upgrade targets).
             ...(readable ? { readable: true } : {}),
         };
-    }
-
-    function homeReturnFields(x: number, y: number) {
-        return {
-            x,
-            y,
-            shot: { kind: "link", from_x: x, from_y: y, seconds: 1.0, swift: true },
-        };
-    }
-
-    function scheduleContextCameraMove(
-        key: string,
-        stepId: string,
-        x: number,
-        y: number,
-        isCurrent: () => boolean,
-        readable = false,
-    ) {
-        return scheduleTutorialCameraMove(key, stepId, focusWorldFields(x, y, readable), isCurrent);
     }
 
     function trackExperience(name: string, props?: CampaignRecord) {
@@ -1536,15 +1463,8 @@ interface TutorialRuntime {
                 runtime.observingAfterDefeat = false;
                 runtime.hoverEvents = 0;
                 runtime.cameraStepId = null;
-                runtime.cameraTargetKey = null;
-                runtime.cameraShotStepId = null;
-                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
                 runtime.cameraCues = [];
-                runtime.cameraReactionTarget = null;
-                runtime.expandFocusStepId = null;
-                runtime.guideAutoFocusStepId = null;
-                runtime.guideAutoFocusKey = null;
                 runtime.hoveredEntityId = null;
                 runtime.hoverStepId = null;
                 runtime.hoverStepRecorded = false;
@@ -1617,7 +1537,6 @@ interface TutorialRuntime {
                 if (runtime.machine) runtime.machine.dispose();
                 clearTutorialCameraMove();
                 runtime.cameraCues = [];
-                runtime.cameraReactionTarget = null;
                 runtime.machine = window.SOWCampaign.create(
                     data.definition,
                     undefined,
@@ -1650,13 +1569,7 @@ interface TutorialRuntime {
                 runtime.pausedAction = null;
                 runtime.hoverEvents = 0;
                 runtime.cameraStepId = null;
-                runtime.cameraTargetKey = null;
-                runtime.cameraShotStepId = null;
-                runtime.cameraFollow = null;
                 clearCameraFocusRetry();
-                runtime.expandFocusStepId = null;
-                runtime.guideAutoFocusStepId = null;
-                runtime.guideAutoFocusKey = null;
                 const hovered = runtime.latestHud.hovered;
                 runtime.hoveredEntityId =
                     hovered && !hovered.is_me && Number.isInteger(Number(hovered.id))
@@ -1715,16 +1628,15 @@ interface TutorialRuntime {
         hud: CampaignRecord,
         targetStep: CampaignStep,
         mainlineTarget: string | null,
-        markerId: number | null,
-        markerAction: "expand" | "attack" | null,
         precomputedAnchor?: TutorialAnchor | null,
     ) {
         const tutorial = hud.tutorial;
         const stepId = String(runtime.machine!.state.id || targetStep.id);
-        if (runtime.cameraStepId === "deploy_ffa_expand" && stepId === "deploy_ffa_expand_watch") {
-            // The first expansion order advances the lesson while its old target focus can
-            // still be easing in native code. Stop that move as soon as the attack is issued.
-            send("cancel_tutorial_camera_move");
+        storyPending = false;
+        if (runtime.cameraStepId !== stepId) {
+            if (guideFrame?.attempts && tutorial.camera?.motion_active && !tutorial.camera.user_interacting)
+                send("cancel_tutorial_camera_move");
+            invalidateFrame();
         }
         runtime.cameraStepId = stepId;
         const cues = runtime.cameraCues;
@@ -1738,29 +1650,41 @@ interface TutorialRuntime {
         // A step that asks for another hero's menu starts with every menu closed: an open building
         // card or panel counts as the player using the screen and would hold the camera back.
         if (
-            targetStep.trigger?.type === "ui" &&
-            targetStep.trigger.action === "map_menu_open" &&
+            (targetStep.trigger?.action === "map_menu_open" ||
+                (targetStep.guide?.kind === "world" && !precomputedAnchor?.control && !precomputedAnchor?.waiting &&
+                    targetStep.guide.target !== "build_site" && targetStep.guide.target !== "upgrade_structure" &&
+                    !targetStep.camera_only && !hud.betrayal) ||
+                ["map_alliance", "map_request", "map_transfer"].includes(targetStep.guide?.target) ||
+                precomputedAnchor?.guideState === "open_target_city" ||
+                (targetStep.guide?.radial && !precomputedAnchor?.control)) &&
             hud.map_menu?.open &&
             !targetMapMenuOpen(targetStep, hud) &&
-            runtime.menuClosedStepId !== stepId
+            runtime.menuClosedStepId !== stepId + ":" + hud.map_menu.session
         ) {
-            runtime.menuClosedStepId = stepId;
+            runtime.menuClosedStepId = stepId + ":" + hud.map_menu.session;
             send("close_map_context_menu");
         }
-        const inputBusy = cameraInputActive(hud);
-        if (typeof targetStep.camera?.follow === "boolean")
-            runtime.cameraFollow = targetStep.camera.follow ? String(targetStep.camera.to || "") : null;
-        if (stepId === "deploy_ffa_camera_focus") {
-            runtime.cameraTargetKey = null;
-            runtime.expandFocusStepId = null;
-            runtime.guideAutoFocusKey = null;
+        const placing = Boolean(hud.building_placement && ["build_site", "upgrade_structure"].includes(targetStep.guide?.target));
+        const inputBusy = cameraInputActive(hud, placing);
+        // A wrong building card must not indefinitely veto its replacement.
+        const selected = hud.map_menu?.building;
+        const expected = tutorial.upgrade_buildings?.[targetStep.trigger?.kind];
+        if (hud.map_menu?.open && (targetStep.trigger?.type === "building_selected" ||
+            (targetStep.guide?.target === "upgrade_structure" && selected && !selected.under_construction)) && expected &&
+            Number(selected?.building_id) !== Number(expected.id)) {
+            const key = stepId + ":" + hud.map_menu.session;
+            if (runtime.menuClosedStepId !== key) {
+                runtime.menuClosedStepId = key;
+                send("close_map_context_menu");
+            }
+        }
+        if (targetStep.trigger?.type === "camera_home" && !targetStep.guide) {
             const atHome = hud.tutorial?.facts?.camera_home === true;
             if (!atHome && !moving && !inputBusy) {
                 const now = Date.now();
                 const elapsed = now - runtime.lastCameraFocusRetryAt;
                 if (elapsed >= 250) {
                     if (send("center_camera")) {
-                        runtime.cameraShotStepId = stepId;
                         runtime.lastCameraFocusRetryAt = now;
                     }
                 } else if (
@@ -1773,7 +1697,7 @@ interface TutorialRuntime {
                         if (
                             runtime.generation === generation &&
                             runtime.active &&
-                            runtime.machine?.state.id === "deploy_ffa_camera_focus" &&
+                            runtime.machine?.state.id === stepId &&
                             runtime.latestHud
                         )
                             update(runtime.latestHud);
@@ -1804,466 +1728,96 @@ interface TutorialRuntime {
         const dialogueActive = Boolean(
             dialogueReaction || exchangeDialogue || sceneDialogue || targetStep.type === "choice",
         );
-        if (dialogueActive) {
-            const dialogueStepCue = currentCues.find(
-                (cue) => cue.kind === "step" && cue.stepId === stepId && cue.camera,
-            );
-            if (targetStep.camera && (dialogueStepCue || runtime.cameraShotStepId === stepId)) {
-                runtime.cameraReactionTarget = stepId + ":camera";
-                if (dialogueStepCue && !inputBusy)
-                    syncCameraShot({ ...targetStep, camera: dialogueStepCue.camera }, hud);
-            } else if (
-                awayFromHome(dialogueTarget) &&
-                runtime.cameraReactionTarget !== stepId + ":" + dialogueTarget
-            ) {
-                runtime.cameraReactionTarget = stepId + ":" + dialogueTarget;
-                const anchor = cameraTargetAnchor({ marker: { target: dialogueTarget } }, hud);
-                if (!inputBusy && anchor?.offscreen) {
-                    const player = campaignPlayer(hud, dialogueTarget);
-                    if (onMap(player)) {
-                        const x = Number(player.centroid_x) + 0.5;
-                        const y = Number(player.centroid_y) + 0.5;
-                        const stillCurrent = function () {
-                            const machine = runtime.machine;
-                            const current = machine?.view();
-                            return Boolean(
-                                current &&
-                                machine?.state.id === stepId &&
-                                (dialogueReaction
-                                    ? current.reactionInstance === machineView.reactionInstance &&
-                                      current.reactionTarget === dialogueTarget
-                                    : exchangeDialogue
-                                      ? current.exchange_phase === "dialogue" &&
-                                        current.exchange_token === machineView.exchange_token
-                                      : current.step.id === targetStep.id),
-                            );
-                        };
-                        scheduleContextCameraMove(
-                            "dialogue:" + stepId + ":" + dialogueTarget,
-                            stepId,
-                            x,
-                            y,
-                            stillCurrent,
-                        );
-                    }
-                }
-            }
-            runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-            runtime.expandFocusStepId = null;
-            runtime.guideAutoFocusKey = null;
+        const anchor = precomputedAnchor;
+        if (anchor && targetStep.guide?.target === "expand")
+            anchor.firstOrder = machineView.progress?.current === 0;
+        const policy = guidePolicy(targetStep, anchor);
+        // Resolve one physical subject for both authored shots and automatic guidance.
+        const shot = dialogueReaction || exchangeDialogue ? null : targetStep.camera;
+        const narrative = dialogueActive || Boolean(shot && !targetStep.guide);
+        const role = narrative ? shot?.to || dialogueTarget : mainlineTarget;
+        const nativeTracking = Boolean(anchor?.mover || machineView.focus === "incoming_nuke");
+        const passive = !targetStep.guide && !["warship_arrived", "warship_built", "port_site"].includes(targetStep.trigger?.type);
+        const contact = currentCues.find(cue => cue.kind === "contact" && cue.target === role);
+        if (!narrative && (policy === "manual" || policy === "ui" ||
+            (passive && !contact && !anchor?.mover) || machineView.holding)) {
+            invalidateFrame();
             return;
         }
-        runtime.cameraReactionTarget = null;
-        clearTutorialCameraMove("dialogue:");
-
-        // `camera.follow` keeps the camera on `camera.to` across steps: `true` starts it, `false`
-        // ends it, no key leaves it as it was. Pulled away by the player or by an order, the camera
-        // eases back once their hands are off the map. It replaces the one-off shots and the
-        // off-screen hand moves, and ends for good when the subject leaves the map.
-        const followId = runtime.cameraFollow || "";
-        const followed = followId ? campaignPlayer(hud, followId) : null;
-        if (followId && !onMap(followed)) runtime.cameraFollow = null;
-        else if (followed) {
-            runtime.cameraTargetKey = null;
-            runtime.expandFocusStepId = null;
-            runtime.guideAutoFocusKey = null;
-            const sentRecently =
-                runtime.cameraFocusSentStepId === stepId &&
-                Date.now() - runtime.cameraFocusSentAt < CAMERA_FOCUS_ACK_MS;
-            if (
-                !inputBusy &&
-                !moving &&
-                !sentRecently &&
-                !anchorIsCentered(cameraTargetAnchor({ marker: { target: followId } }, hud), hud)
-            ) {
-                scheduleTutorialCameraMove(
-                    "follow:" + stepId,
-                    stepId,
-                    homeReturnFields(Number(followed.centroid_x) + 0.5, Number(followed.centroid_y) + 0.5),
-                    () => onMap(campaignPlayer(runtime.latestHud, followId)),
-                );
-            }
+        function pointFor(latest: CampaignRecord, live?: TutorialAnchor | null): TutorialAnchor | null {
+            if (!narrative && live && Number.isFinite(live.worldX) && Number.isFinite(live.worldY))
+                return live;
+            if (!narrative && !live && (targetStep.guide?.target === "assault" ||
+                targetStep.trigger?.type === "building_selected" || targetStep.guide?.target === "second_place_city"))
+                return null;
+            if (!role || (!shot && !awayFromHome(role)) ||
+                (!narrative && !contact && !targetStep.guide)) return null;
+            const actor = campaignPlayer(latest, role);
+            if (!onMap(actor)) return null;
+            const projected = cameraTargetAnchor({ marker: { target: role } }, latest);
+            return projected && { ...projected, subjectId: actor.id, guideState: narrative ? "story" : "marker" };
+        }
+        const point = pointFor(hud, anchor);
+        if (!point || !Number.isFinite(point.worldX) || !Number.isFinite(point.worldY) ||
+            (point.waiting && point.guideState === "blocked")) {
+            invalidateFrame();
             return;
         }
-
-        // Back from an interruption (an era offer): the lesson resumes, the camera stays where the
-        // player left it.
-        if (machineView.resumed === true) return;
-
-        const currentStepCue = currentCues.find(
-            (cue) => cue.kind === "step" && cue.stepId === stepId && cue.camera,
-        );
-        if (currentStepCue?.camera) {
-            const radialTarget = [
-                "map_request",
-                "map_transfer",
-                "map_alliance",
-                "map_attack",
-                "map_fleet",
-                "emote_help",
-                "emote_threat",
-            ].includes(String(targetStep.guide?.target || ""));
-            const shotAlreadyOpen = radialTarget ? targetMapMenuOpen(targetStep, hud) : false;
-            if (!shotAlreadyOpen) {
-                const shotPending =
-                    runtime.cameraFocusTimer !== null &&
-                    runtime.cameraFocusOwnerStepId === stepId &&
-                    Boolean(runtime.cameraFocusKey?.startsWith("shot:"));
-                if (!inputBusy && !shotPending) {
-                    syncCameraShot({ ...targetStep, camera: currentStepCue.camera }, hud);
-                }
-                if (runtime.cameraShotStepId === stepId) {
-                    runtime.cueRetries = 0;
-                    runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-                    runtime.expandFocusStepId = null;
-                    runtime.guideAutoFocusKey = null;
-                    return;
-                }
-                if (shotPending || runtime.cueRetries++ < 60) {
-                    runtime.cameraCues.push(currentStepCue);
-                    return;
-                }
-                // Retries exhausted: fall through to marker/guide auto-focus instead of
-                // dropping the camera move and stamping cameraTargetKey.
-                runtime.cueRetries = 0;
-            }
+        const subject = guideSubject(targetStep, point, hud);
+        if (guideFrame?.key !== subject.key) {
+            invalidateFrame();
+            guideFrame = newFrame(subject.key);
         }
-
-        const passedStepCue = currentCues.find(
-            (cue) => cue.kind === "step" && cue.camera && cue.target === mainlineTarget,
-        );
-        if (passedStepCue?.camera && !inputBusy && !moving && mainlineTarget) {
-            syncCameraShot({ ...targetStep, camera: passedStepCue.camera }, hud);
-            if (runtime.cameraShotStepId === stepId) {
-                runtime.cameraTargetKey = stepId + ":" + mainlineTarget;
-                runtime.expandFocusStepId = null;
-                runtime.guideAutoFocusKey = null;
-                return;
-            }
+        const frame = guideFrame;
+        // Once the speaker has been revealed, reading the dialogue owns the screen.
+        if (narrative && frame.visited && !shot?.follow) return;
+        // A narrative break can arrive while the previous card is still open.
+        // Release it once, then use the same input predicate at dispatch.
+        if (narrative && hud.map_menu?.open && !camera.user_interacting &&
+            runtime.menuClosedStepId !== stepId) {
+            runtime.menuClosedStepId = stepId;
+            send("close_map_context_menu");
         }
-
-        const currentMarker = mainlineTarget && campaignPlayer(hud, mainlineTarget);
-        const markerIsCurrent = Boolean(
-            markerId !== null &&
-            Number(tutorial.marker_player_id) === markerId &&
-            currentMarker &&
-            Number(currentMarker.id) === markerId,
-        );
-        const targetIsAlly = Boolean(
-            currentMarker?.is_allied ||
-                (mainlineTarget &&
-                    Array.isArray(tutorial.facts?.live_allies) &&
-                    tutorial.facts.live_allies.includes(mainlineTarget)),
-        );
-        if (
-            !targetIsAlly &&
-            usesPreciseAttackGuide(targetStep) &&
-            window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches
-        ) {
-            // Wait for the current marker's actual legal tile, not an edge-clamped portrait.
-            const action = markerIsCurrent ? tutorial.target_action_precise : null;
-            if (action && ["attack", "expand", "attack_path"].includes(tutorial.target_action_mode)) {
-                // The frontier can move during the pan. Focus the opponent once per step.
-                const focusKey = "action:" + session + ":" + stepId + ":" + markerId;
-                if (!action.offscreen) {
-                    clearTutorialCameraMove("action:");
-                } else if (!inputBusy && !moving && runtime.actionFocusKey !== focusKey) {
-                    const x = Number(action.world_x);
-                    const y = Number(action.world_y);
-                    if (Number.isFinite(x) && Number.isFinite(y))
-                        scheduleTutorialCameraMove(
-                            focusKey,
-                            stepId,
-                            { x, y, shot: { kind: "tutorial_action", from_x: x, from_y: y, seconds: 1 } },
-                            function () {
-                                const latest = runtime.latestHud;
-                                const current = latest?.tutorial?.target_action_precise;
-                                if (!latest || latest.tutorial?.camera?.motion_active ||
-                                    Number(latest.tutorial?.marker_player_id) !== markerId ||
-                                    current?.tile_idx !== action.tile_idx || current?.offscreen !== true ||
-                                    !["attack", "expand", "attack_path"].includes(latest.tutorial?.target_action_mode))
-                                    return false;
-                                runtime.actionFocusKey = focusKey;
-                                return true;
-                            },
-                        );
-                }
-            }
-            return;
-        }
-        runtime.actionFocusKey = null;
-        clearTutorialCameraMove("action:");
-        const isActiveBorderStep = [
-            "deploy_ffa_expand_watch",
-            "deploy_ffa_attack_tribe",
-            "deploy_ffa_tribe_conquer",
-            "deploy_ffa_dominate",
-        ].includes(stepId);
-        const isGuidedExpandStep = stepId === "deploy_ffa_expand";
-        const expansionAction = Boolean(
-            targetStep.guide?.kind === "world" && targetStep.guide.target === "expand" ||
-            (markerIsCurrent &&
-                ((markerAction === "expand" && tutorial.target_action_mode === "expand") ||
-                    tutorial.target_action_mode === "attack_path")),
-        );
-        if (expansionAction && isActiveBorderStep) {
-            // Never yank the camera while the player is actively watching or fighting along their border.
-            runtime.expandFocusStepId = stepId;
-            clearTutorialCameraMove("expand:");
-            runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-            return;
-        }
-        if (expansionAction) {
-            const target = tutorial.expand_target;
-            // "Tap here to expand" takes the camera to the hand once per step, at Home's
-            // scale at least: the camera school ends zoomed out on the whole world.
-            const framed = function (latest: CampaignRecord | null | undefined) {
-                const view = latest?.tutorial?.camera || {};
-                const point = latest?.tutorial?.expand;
-                if (!point || point.offscreen || !Number.isFinite(Number(point.x))) return false;
-                if (!isGuidedExpandStep) return true;
-                // Anchors are CSS pixels; the camera reports device pixels.
-                const scale = Number(view.scale) || 1;
-                const w = Number(view.width) / scale || window.innerWidth || 0;
-                const h = Number(view.height) / scale || window.innerHeight || 0;
-                return (
-                    Number(view.zoom) >= 9.5 &&
-                    Math.abs(Number(point.x) - w * 0.5) <= w * 0.28 &&
-                    Math.abs(Number(point.y) - h * 0.5) <= h * 0.28
-                );
-            };
-            if (framed(hud)) runtime.expandFocusStepId = stepId;
-            else if (
-                runtime.expandFocusStepId !== stepId &&
-                !inputBusy &&
-                !moving &&
-                target &&
-                Number.isFinite(Number(target.x)) &&
-                Number.isFinite(Number(target.y))
-            ) {
-                const x = Number(target.x);
-                const y = Number(target.y);
-                scheduleTutorialCameraMove(
-                    "expand:" + stepId,
-                    stepId,
-                    isGuidedExpandStep ? { x, y, readable: true } : focusWorldFields(x, y),
-                    function () {
-                        if (runtime.machine?.state.id !== stepId || framed(runtime.latestHud)) return false;
-                        runtime.expandFocusStepId = stepId;
-                        return true;
-                    },
-                );
-            }
-            runtime.cameraTargetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-            return;
-        }
-        runtime.expandFocusStepId = null;
-        clearTutorialCameraMove("expand:");
-
-        const targetKey = mainlineTarget ? stepId + ":" + mainlineTarget : null;
-        if (targetKey !== runtime.cameraTargetKey) {
-            const anchor = mainlineTarget
-                ? cameraTargetAnchor({ marker: { target: mainlineTarget } }, hud)
-                : null;
-            const player = mainlineTarget ? campaignPlayer(hud, mainlineTarget) : null;
-            if (!anchor?.offscreen || isActiveBorderStep || !awayFromHome(mainlineTarget) || !onMap(player)) {
-                runtime.cameraTargetKey = targetKey;
-            } else if (!inputBusy && !moving) {
-                scheduleContextCameraMove(
-                    "marker:" + targetKey,
-                    stepId,
-                    Number(player.centroid_x) + 0.5,
-                    Number(player.centroid_y) + 0.5,
-                    function () {
-                        const current = runtime.machine?.view();
-                        const ok = Boolean(
-                            runtime.machine?.state.id === stepId &&
-                            current &&
-                            !current.reactionData &&
-                            current.exchange_phase !== "dialogue" &&
-                            markerTargetFor(current.step) === mainlineTarget &&
-                            cameraTargetAnchor(
-                                { marker: { target: mainlineTarget } },
-                                runtime.latestHud,
-                            )?.offscreen,
-                        );
-                        if (ok) runtime.cameraTargetKey = targetKey;
-                        return ok;
-                    },
-                );
-            }
-        }
-
-        if (runtime.guideAutoFocusStepId !== stepId) {
-            runtime.guideAutoFocusStepId = stepId;
-            runtime.guideAutoFocusKey = null;
+        const busy = inputBusy;
+        // Native tracking moves continuously. Readiness still requires a safe projection.
+        const request = advanceFrame(frame, subject, Date.now(), busy, moving && !nativeTracking,
+            ms => scheduleCampaignWake(stepId, ms));
+        storyPending = dialogueActive && !frame.visited && !hud.transfer && !hud.building_placement;
+        if (!request || nativeTracking) {
             clearTutorialCameraMove("guide:");
+            return;
         }
-        const isCameraLesson =
-            targetStep.camera_only === true ||
-            ["zoom_in", "zoom_out", "drag", "hover"].includes(targetStep.guide?.gesture || "") ||
-            [
-                "deploy_ffa_spawn",
-                "deploy_ffa_countdown",
-                "deploy_ffa_era_offer",
-                "deploy_ffa_dominate",
-            ].includes(stepId);
-        // Placing a building is the moment to get close: the preview alone must not hold the camera back.
-        const buildPlacing =
-            Boolean(hud.building_placement) &&
-            !hud.tutorial?.camera?.user_interacting &&
-            !hud.map_menu &&
-            !hud.transfer;
-        if (!isCameraLesson && (!inputBusy || buildPlacing) && !moving) {
-            const guideAnchor =
-                precomputedAnchor !== undefined ? precomputedAnchor : anchorFor(targetStep, hud);
-            const isWarshipSelectionGuide =
-                stepId === "deploy_ffa_warship_select" &&
-                targetStep.guide?.kind === "world" &&
-                targetStep.guide.target === "warship";
-            // The sailing wait tracks the hull: it is a waiting anchor, so it needs the same
-            // framing pass as the selection guide to keep the ship on screen while it moves.
-            const isWarshipSailGuide =
-                stepId === "deploy_ffa_warship_arrive" &&
-                targetStep.trigger?.type === "warship_arrived";
-            const isWarshipGuide = isWarshipSelectionGuide || isWarshipSailGuide;
-            const needsWarshipFrame =
-                isWarshipGuide && !warshipGuideAnchorIsFramed(guideAnchor, hud);
-            // Build and upgrade lessons take the camera to the building once, on screen or not,
-            // and zoom in until districts draw (the native side picks the zoom from the LOD).
-            const buildGuide =
-                !guideAnchor?.conquestWhileWaiting &&
-                ["build_site", "upgrade_building", "upgrade_structure"].includes(
-                    String(targetStep.guide?.target),
-                );
-            const buildFocusKey =
-                buildGuide &&
-                guideAnchor &&
-                Number.isFinite(Number(guideAnchor.worldX)) &&
-                Number.isFinite(Number(guideAnchor.worldY))
-                    ? buildPlacing
-                        ? stepId + ":placing"
-                        : stepId +
-                      ":" +
-                      Math.round(Number(guideAnchor.worldX) / 24) +
-                      "," +
-                      Math.round(Number(guideAnchor.worldY) / 24)
-                    : null;
-            const buildFocusPending = Boolean(buildFocusKey && runtime.guideAutoFocusKey !== buildFocusKey);
-            if (guideAnchor && !guideAnchor.offscreen && !buildGuide && !isWarshipGuide) {
-                runtime.guideAutoFocusKey = null;
-            }
-            if (
-                guideAnchor &&
-                (guideAnchor.offscreen || needsWarshipFrame || buildFocusPending) &&
-                (!guideAnchor.waiting || isWarshipSailGuide) &&
-                (!guideAnchor.control || isWarshipSailGuide) &&
-                Number.isFinite(Number(guideAnchor.worldX)) &&
-                Number.isFinite(Number(guideAnchor.worldY))
-            ) {
-                const wx = Number(guideAnchor.worldX);
-                const wy = Number(guideAnchor.worldY);
-                // A moving ship re-keys on a finer cell so the camera keeps up with it.
-                const focusCell = isWarshipGuide ? 6 : 24;
-                const baseGuideFocusKey =
-                    buildGuide && buildPlacing
-                        ? stepId + ":placing"
-                        : stepId + ":" + Math.round(wx / focusCell) + "," + Math.round(wy / focusCell);
-                const guideFocusKey =
-                    buildGuide && guideAnchor.offscreen && !buildPlacing
-                        ? baseGuideFocusKey + ":offscreen"
-                        : baseGuideFocusKey;
-                if (runtime.guideAutoFocusKey !== guideFocusKey || guideAnchor.refocus) {
-                    if (isWarshipGuide) {
-                        scheduleTutorialCameraMove(
-                            "guide:" + guideFocusKey,
-                            stepId,
-                            { x: wx, y: wy, readable: true },
-                            function () {
-                                const latest = runtime.latestHud;
-                                const current = runtime.machine?.view();
-                                if (
-                                    !latest ||
-                                    !current ||
-                                    latest.tutorial?.camera?.motion_active ||
-                                    runtime.machine?.state.id !== stepId
-                                ) {
-                                    return false;
-                                }
-                                const liveAnchor = anchorFor(current.step, latest);
-                                if (
-                                    !liveAnchor ||
-                                    warshipGuideAnchorIsFramed(liveAnchor, latest)
-                                ) {
-                                    return false;
-                                }
-                                runtime.guideAutoFocusKey = guideFocusKey;
-                                return true;
-                            },
-                            WARSHIP_SELECT_CAMERA_DELAY_MS,
-                        );
-                    } else {
-                        scheduleContextCameraMove(
-                            "guide:" + guideFocusKey,
-                            stepId,
-                            wx,
-                            wy,
-                            function () {
-                                const latest = runtime.latestHud;
-                                const current = runtime.machine?.view();
-                                if (
-                                    !latest ||
-                                    !current ||
-                                    latest.tutorial?.camera?.motion_active ||
-                                    runtime.machine?.state.id !== stepId
-                                ) {
-                                    return false;
-                                }
-                                const liveAnchor = anchorFor(current.step, latest);
-                                // On screen, a build target is focused once per spot, not on every `refocus` tick.
-                                if (
-                                    !liveAnchor?.offscreen &&
-                                    !(buildGuide && runtime.guideAutoFocusKey !== guideFocusKey)
-                                )
-                                    return false;
-                                runtime.guideAutoFocusKey = guideFocusKey;
-                                return true;
-                            },
-                            buildGuide,
-                        );
-                    }
-                }
-            }
+        const fields: CampaignRecord = focusWorldFields(Number(point.worldX), Number(point.worldY), subject.building);
+        if (shot && !machineView.resumed && !frame.visited && !frame.attempts) {
+            const from = campaignPlayer(hud, shot.from || "player");
+            fields.shot = {
+                kind: shot.shot, seconds: Number(shot.seconds) || 2,
+                from_x: onMap(from) ? Number(from.centroid_x) + .5 : fields.x,
+                from_y: onMap(from) ? Number(from.centroid_y) + .5 : fields.y,
+                machinima: shot.machinima === true,
+            };
         }
-
-        if (inputBusy || moving || !mainlineTarget) return;
-        const contactCue = currentCues.find(
-            (cue) => cue.kind === "contact" && cue.target === mainlineTarget,
-        );
-        if (!contactCue) return;
-        const anchor = cameraTargetAnchor({ marker: { target: mainlineTarget } }, hud);
-        const player = campaignPlayer(hud, mainlineTarget);
-        if (!anchor?.offscreen || !onMap(player)) return;
-        scheduleContextCameraMove(
-            "contact:" + contactCue.id,
-            stepId,
-            Number(player.centroid_x) + 0.5,
-            Number(player.centroid_y) + 0.5,
-            function () {
-                const current = runtime.machine?.view();
-                return Boolean(
-                    runtime.machine?.state.id === stepId &&
-                    current &&
-                    !current.reactionData &&
-                    current.exchange_phase !== "dialogue" &&
-                    markerTargetFor(current.step) === mainlineTarget &&
-                    cameraTargetAnchor(
-                        { marker: { target: mainlineTarget } },
-                        runtime.latestHud,
-                    )?.offscreen,
-                );
-            },
-        );
+        if (frame.visited || subject.ship || subject.expand || policy === "track") {
+            fields.shot.seconds = 1;
+            fields.shot.swift = true;
+        }
+        scheduleTutorialCameraMove("guide:" + frame.key, stepId, fields, () => {
+            const latest = runtime.latestHud;
+            if (guideFrame !== frame || !latest) return false;
+            const live = narrative ? null : anchorFor(targetStep, latest);
+            if (live?.control || (!narrative && anchor && !live)) return false;
+            if (live && anchor?.firstOrder) live.firstOrder = true;
+            const next = pointFor(latest, live);
+            if (!next) return false;
+            const current = guideSubject(targetStep, next, latest);
+            if (current.key !== frame.key) return false;
+            fields.x = Number(next.worldX);
+            fields.y = Number(next.worldY);
+            if (!current.readable) fields.tutorial_zoom = current.zoom;
+            frame.sentAt = Date.now();
+            frame.attempts++;
+            return true;
+        }, TUTORIAL_CAMERA_MOVE_DELAY_MS, placing);
     }
 
     function update(hud: CampaignRecord | null) {
@@ -2629,6 +2183,11 @@ interface TutorialRuntime {
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
             }
+            if (machineView.step.refill_troops_on_enter === true) {
+                send("refill_campaign_troops", {
+                    campaign_session_id: Number(tutorial.campaign_session_id),
+                });
+            }
         }
         // An upgrade order is running: the card did its job, so the lesson sends the player back to the map.
         const waitKind =
@@ -2783,16 +2342,13 @@ interface TutorialRuntime {
             if (marked && Number.isInteger(Number(marked.id))) markerId = Number(marked.id);
         }
         const borderAttack =
-            TUTORIAL_BORDER_ATTACK_STEPS.includes(machineView.step.id) && !machineView.exchange;
+            machineView.step.guide?.target === "assault" &&
+            !machineView.step.trigger?.target && !machineView.exchange;
         if (borderAttack) {
-            const locked = (hud.players || []).some(
-                (p: CampaignRecord) =>
-                    p.id === runtime.borderLock && p.is_alive && p.tile_count > 0 && !p.is_allied && !p.is_me,
-            );
-            if (locked) markerId = runtime.borderLock;
-            else if (Number(tutorial.assault_owner) > 0) markerId = Number(tutorial.assault_owner);
+            const owner = Number(tutorial.assault_owner);
+            const enemy = (hud.players || []).find((p: CampaignRecord) => Number(p.id) === owner);
+            markerId = owner > 0 && !enemy?.is_me && !enemy?.is_allied && enemy?.is_alive !== false ? owner : null;
         }
-        if (markerId !== null && (borderAttack || markerTarget === "tribe")) runtime.borderLock = markerId;
         const guideTarget = machineView.step.guide;
         const guideTrigger = machineView.step.trigger;
         const markerAction =
@@ -2829,8 +2385,6 @@ interface TutorialRuntime {
             hud,
             targetStep,
             mainlineTarget,
-            markerId,
-            markerAction,
             resolvedAnchor,
         );
         syncTutorialPause(machineView);
@@ -3059,20 +2613,16 @@ interface TutorialRuntime {
         clearTutorialCameraMove();
         const step = runtime.machine.view().step;
         const anchor = anchorFor(step, hud);
+        if (anchor?.control || guidePolicy(step, anchor) === "manual") return;
         if (anchor && Number.isFinite(Number(anchor.worldX)) && Number.isFinite(Number(anchor.worldY))) {
-            send("focus_world", { x: Number(anchor.worldX), y: Number(anchor.worldY) });
+            const subject = guideSubject(step, anchor, hud);
+            send("focus_world", { ...focusWorldFields(Number(anchor.worldX), Number(anchor.worldY), subject.building),
+                tutorial_zoom: subject.zoom });
             return;
         }
         const target = markerTargetFor(step);
-        const player =
-            target === "player"
-                ? (hud.players || []).find(function (item: CampaignRecord) {
-                      return item && item.is_me;
-                  })
-                : (hud.players || []).find(function (item: CampaignRecord) {
-                      return item && item.campaign_faction_id === target;
-                  });
-        if (player) send("focus_player", { player_id: Number(player.id) });
+        const player = target && campaignPlayer(hud, target);
+        if (onMap(player)) send("focus_player", { player_id: Number(player.id) });
     }
 
     function syncTutorialPause(machineView: CampaignMachineView | null) {
@@ -3148,6 +2698,7 @@ interface TutorialRuntime {
     function observeGuidedControl(control: Element | null | undefined) {
         if (!control || typeof ResizeObserver !== "function") {
             if (guidedResizeObserver) guidedResizeObserver.disconnect();
+            guidedObservedControlRef = null;
             guidedObservedKey = "";
             guidedObservedRectKey = "";
             return;
@@ -3182,7 +2733,7 @@ interface TutorialRuntime {
         if (!runtime.machine || !runtime.view || runtime.modalOpen) return;
         if (!runtime.latestHud) return;
         const model = currentView || runtime.machine.view();
-        if (model.waiting && !model.holding && !waitingForEmoteGuide(model)) {
+        if (storyPending || (model.waiting && !model.holding && !waitingForEmoteGuide(model))) {
             observeGuidedControl(null);
             runtime.view.render(null);
         } else {
@@ -3193,6 +2744,8 @@ interface TutorialRuntime {
                     : anchorFor(model.step, runtime.latestHud);
             const context = renderContext(model.step, runtime.latestHud, anchor, model);
             const camera = runtime.latestHud.tutorial?.camera;
+            if (model.step.guide && (!anchor || model.holding)) context.deferAction = true;
+            if (anchor?.waiting && guideFrame && guideFrame.phase !== "settled") context.deferAction = true;
             const motionActive = camera?.motion_active === true;
             if (motionActive && runtime.cameraFocusSentStepId) {
                 runtime.cameraFocusSentStepId = null;
@@ -3214,6 +2767,31 @@ interface TutorialRuntime {
             ) {
                 context.deferFocus = true;
             }
+            if (anchor && !anchor.control && !anchor.waiting && model.step.guide &&
+                guidePolicy(model.step, anchor) !== "manual") {
+                const native = Boolean(anchor.mover);
+                const unsettled = !guideFrame || guideFrame.phase !== "settled";
+                const recovering = unsettled && guideFrame?.visited && guideFrame.lostAt > 0 &&
+                    Date.now() - guideFrame.lostAt >= 250 && !camera?.user_interacting;
+                if (unsettled || anchor.offscreen || (context.deferFocus && !native)) {
+                    context.deferFocus = true;
+                    context.deferAction = model.holding || !recovering;
+                    if (recovering) {
+                        context.gestureLabel = tr("tutorial.campaign_deploy_ffa_recover_hint");
+                        context.gestureOverride = "hover";
+                        context.forceGestureText = true;
+                        context.recovering = true;
+                        context.gestureHint = "";
+                        context.hintOverride = "";
+                        const width = camera.width / camera.scale, height = camera.height / camera.scale;
+                        const insetX = Math.min(width * .2, 84), insetY = Math.min(height * .26, 110);
+                        context.anchor = { ...anchor,
+                            x: Math.max(insetX, Math.min(width - insetX, anchor.x)),
+                            y: Math.max(insetY, Math.min(height - insetY, anchor.y)),
+                        };
+                    }
+                }
+            }
             runtime.view.render(model, context);
             observeGuidedControl(anchor?.control);
             redrawWhenAnimationsEnd(anchor?.control);
@@ -3223,7 +2801,7 @@ interface TutorialRuntime {
         "resize",
         function () {
             runtime.guidedScrollStepId = null;
-            redrawCampaign();
+            if (runtime.active && runtime.latestHud) update(runtime.latestHud);
         },
         { passive: true },
     );
@@ -3285,7 +2863,7 @@ interface TutorialRuntime {
         if (eventTarget instanceof Node && root.contains(eventTarget)) return;
         let changed = false;
         const currentStep = runtime.machine.view().step;
-        if (currentStep.id.startsWith("deploy_ffa_betrayal_attack_") && event.type === "click" &&
+        if (currentStep.trigger?.type === "alliance_broken" && event.type === "click" &&
             eventTarget instanceof Element) {
             const command = eventTarget.closest<HTMLElement>("[data-command]")?.dataset.command;
             if (command === "cancel_betrayal") runtime.uiCounts.betrayal_cancelled = 1;
@@ -3362,7 +2940,7 @@ interface TutorialRuntime {
                     targetValue <= max &&
                     Math.abs(snappedValue / 100 - targetRatio) < 0.005;
                 const shouldSnap =
-                    currentStep.id !== "deploy_ffa_ratio" &&
+                    runtime.definition?.flow !== "graph" &&
                     ((nearTarget &&
                         (!Number.isFinite(previousValue) ||
                             movingToward ||
@@ -3396,7 +2974,7 @@ interface TutorialRuntime {
             }
         });
         if (
-            currentStep.id === "deploy_ffa_automator_config" &&
+            currentStep.guide?.target === "hud_council_nukes_on" &&
             event.type === "click" &&
             eventTarget instanceof Element &&
             eventTarget.closest("#sow-hud .sow-policies .sow-council__preset")
@@ -3414,7 +2992,7 @@ interface TutorialRuntime {
             });
         }
         if (changed && runtime.active && runtime.latestHud) {
-            if (currentStep.id === "deploy_ffa_home") {
+            if (currentStep.trigger?.action === "hud_center_camera") {
                 // The capture listener runs before the HUD sends CenterCamera.
                 // Let the next game frame publish its motion, even when already centered.
                 scheduleCampaignWake(currentStep.id, 80);
@@ -3463,7 +3041,8 @@ interface TutorialRuntime {
     };
     window.SOW_tutorial_mover_update = function () {
         if (!runtime.active || runtime.modalOpen || !runtime.machine || !runtime.latestHud) return;
-        const step = runtime.machine.view().step;
+        const model = runtime.machine.view();
+        const step = model.step;
         const tutorial = runtime.latestHud.tutorial;
         const guide = step?.guide;
         if (!tutorial || !guide) return;
@@ -3471,18 +3050,33 @@ interface TutorialRuntime {
             runtime.latestHud.building_placement &&
             !runtime.latestHud.building_placement.pending
         ) {
-            redrawCampaign();
+            const live = anchorFor(step, runtime.latestHud);
+            resolveTutorialCamera(model, runtime.latestHud, step, markerTargetFor(step), live);
+            redrawCampaign(model, live);
             return;
         }
         if (guide.kind !== "world") return;
         let point: CampaignRecord | null = null;
-        if (guide.target === "landing" && Number(tutorial.facts?.boats_in_flight || 0) > 0) {
+        if (["landing", "assault"].includes(guide.target) && Number(tutorial.facts?.boats_in_flight || 0) > 0) {
             point = tutorial.active_boat;
         } else if (guide.target === "warship") {
             point = tutorial.warship;
         } else if (guide.target === "second_place_city" && step.trigger?.type === "nuke_landed") {
             point = tutorial.active_nuke;
         } else {
+            return;
+        }
+        if (point || guide.target === "warship") {
+            const live = anchorFor(step, runtime.latestHud);
+            resolveTutorialCamera(model, runtime.latestHud, step, markerTargetFor(step), live);
+            if (!live || live.control || guideFrame?.phase !== "settled" ||
+                (point?.id != null && live.subjectId !== point.id)) {
+                redrawCampaign(model, live);
+                return;
+            }
+        }
+        if (!point || point.offscreen || model.holding || storyPending) {
+            redrawCampaign();
             return;
         }
         if (
@@ -3560,7 +3154,6 @@ interface TutorialRuntime {
         runtime.starting = null;
         runtime.activating = null;
         runtime.bootEpisode = null;
-        runtime.cameraReactionTarget = null;
         if (runtime.reactionHighlightPlayerId !== null) {
             runtime.reactionHighlightPlayerId = null;
             send("set_dialog_border_highlight", { player_id: null });
@@ -3571,14 +3164,8 @@ interface TutorialRuntime {
         runtime.cameraOnly = false;
         runtime.pausedAction = null;
         runtime.cameraStepId = null;
-        runtime.cameraTargetKey = null;
-        runtime.cameraShotStepId = null;
-        runtime.cameraFollow = null;
         clearCameraFocusRetry();
         runtime.cameraCues = [];
-        runtime.expandFocusStepId = null;
-        runtime.guideAutoFocusStepId = null;
-        runtime.guideAutoFocusKey = null;
         runtime.hoverEvents = 0;
         runtime.hoveredEntityId = null;
         runtime.hoverStepId = null;

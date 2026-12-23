@@ -33,7 +33,7 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 - `unlocks` grants campaign actions/buildings from that step onward. This lets a scenario give the Council a City unlock while the player focuses on the map or manual combat.
 - `campaign_nuke_on_enter: {attacker_faction_id, covered}` fires one scripted Atom bomb from that faction at the player (`covered: true` at a City under the player's SAM, else at a decoy City away from the best one). A step that waits for it uses the `incoming_nuke_landed` trigger and `focus: "incoming_nuke"` so the camera follows the missile; guard it with a branch on `rival_alive` and `decoy_city_available`.
 - A faction with `answers_requests: true` in the roster never answers the player's alliance or resource requests by itself. The step that waits for the answer carries `campaign_answer_request: {faction_id, kind: "alliance"|"resource", answer: "accept"|"reject", after_ms}`; the shell waits `after_ms` and sends one `answer_campaign_request`, and the engine applies the real intent as that faction. The delay lives in the step, never in Rust.
-- `skip_when` (a condition like a branch `when`) ends an objective or guide the player can no longer do, by the same path as a target that vanished, and the step's `next` follows. Use it on any step that can become impossible, such as a hunt after its target is cut off from the player's border. `eliminated` accepts `targets` with a `value` of how many must fall, so a hunt follows whichever tribe touches the border instead of a pinned role.
+- `skip_when` (a condition like a branch `when`) ends an objective or guide the player can no longer do, by the same path as a target that vanished, and follows `unavailable_next` when present, otherwise `next`. Use it on any step that can become impossible, such as a hunt after its target is cut off from the player's border. `eliminated` accepts `targets` with a `value` of how many must fall, so a hunt follows whichever tribe touches the border instead of a pinned role.
 - `deploy_ffa_expand` needs three tap orders on free land. It counts them from the step's start (`manual_expansions` in `sow-web/shell/campaign/runtime.ts`), and its hand moves along the frontier in the direction of the last tap. The camera does not chase the hand.
 
 `deploy_ffa` is the only published episode; restore retired episodes from git history if needed. Use the pointing hand and a short action label for each new control, and use live objectives and emotes to leave time between major scenes.
@@ -46,30 +46,26 @@ Tutorial map heroes (Ghost or Nation, never Tribes) answer the player with the n
 
 ## Tutorial camera
 
-The camera school starts after deployment. `deploy_ffa_camera_focus` sends the same action as Home, then waits for the camera to settle before showing `deploy_ffa_camera_intro`. The player then learns to zoom out, drag the map, zoom in, and press Home, in that order. The drag lesson is required and points toward a nearby rival as a reference; it does not fly the camera there. Other automatic moves frame a target the player must act on, such as a tile to expand to, a faction to talk to or ally with, a boat, or a nuclear target. `awayFromHome` in `sow-web/shell/main_menu.tutorial.ts` enforces this for dialogue and other automatic moves.
+After deployment the director invokes Home. The dialogue introduces zoom out, drag, zoom in and Home, in that order. Each manual gesture belongs to the player. Keep the map gesture at screen center even if the player moved away from home.
 
-Moves that remain, each owned by `resolveTutorialCamera` unless noted:
+Author the action with `guide.kind`, `guide.target`, the trigger and an optional faction marker. The inspector and game use `guidePolicy` in `campaign/rules.ts`. Leave the policy automatic unless the mechanic needs an exception. The runtime can refine it when the actual control appears.
 
-| When | Destination | Shot |
-|---|---|---|
-| "Tap here to expand" (`deploy_ffa_expand`), hand point off the central 56% of the screen or zoomed out past Home's scale | the tile, at Home's scale (zoom 10) at least | Home's glide, once per step |
-| After deployment (`deploy_ffa_camera_focus`) | the player's home, using the Home action | Once; the next dialogue waits until the camera reaches Home |
-| Pan lesson (`deploy_ffa_pan`), after zooming out | player drags toward the marked neighbor | Required manual camera movement; no scripted camera shot |
-| Other expansion steps, target tile off screen | the tile | 1.5 s, once per step |
-| Marked attack on mobile, tile off screen | the legal attack tile, zoom no closer than the opening frame | 1 s, once per step and target |
-| Step marks another faction (attack, alliance, menu) off screen | its territory | 1.5 s, once per step and target |
-| Hand points off screen (not in camera, spawn, countdown, era or dominate steps) | the hand's point | 1.5 s, again only after the point moves about 24 tiles |
-| Dialogue box or exchange spoken by an ally or rival off screen | that faction | 1.5 s, once per step and speaker |
-| First contact with an ally | that ally | 1.5 s, once per contact |
-| Alliance sealed (`deploy_ffa_ally_sealed`, `deploy_ffa_offer_sealed`) | that ally | Link, 2–2.8 s, once per alliance; the beat holds 3.5 s before the next lesson |
-| Resource request decision (`deploy_ffa_resource_decision`) | the asking ally | Link, 2 s, once per step; the HUD opens the inbox for guide focus `requests` so the request card can be tapped |
-| Navigation, while a transport is at sea | follows the boat (`sow-client/src/web_menu.rs`) | continuous until the player touches the map |
-| Nuclear launch and watch | zooms out and frames the target city (`web_menu.rs`) | once per focus change |
-| End of match | the player's land at zoom 10 (`sow-client/src/render/frame/ui.rs`) | `ENDGAME_REVEAL_DELAY_SECS` |
+| Policy | Ownership |
+|---|---|
+| manual | Deployment and camera practice. No scripted correction during the gesture. |
+| frame | Acquire a specific map action. A building ID takes precedence over its owner's marker. |
+| track | Retain a moving subject in the central 72% of the view. Native transport and incoming missile tracking take precedence. |
+| frontier | Prefer a legal visible action on the frontier. Free conquest may have no target in view. |
+| ui | Guide the live button, panel or radial menu. Re-resolve it when the DOM changes. |
+| cinematic | Use a narrative shot for a scene or choice. A resumed action can recover without replaying the scene. |
 
-Every move waits 110 ms (`TUTORIAL_CAMERA_MOVE_DELAY_MS`) and is dropped if the player is touching the map, placing a building, has the radial menu or a transfer open, or the camera is already moving. Offline tutorial shots stretch with distance to `1.15 + 0.7 × screens` seconds, at most 2.8 s; shots marked `swift` skip that stretch and keep their sent duration (the home return sends 1 s). Six Sky's guide sprite and its hints never move the camera. Manual deployment keeps the camera where the player landed.
+Use `guide.teach_placement` for the placement demonstration and `guide.radial` for the Fleet menu route. For a subject that can disappear, author a branch before the action and a live `skip_when` condition. Use `unavailable_next` if the alternate destination differs from the normal next step. Validate the graph and inspect warnings when reordering.
 
-The camera sequence is: automatic Home after deployment, dialogue, zoom out, manual drag toward the marked neighbor, zoom in, and Home. The camera-only steps pause gameplay while the player practices. When another `deploy_ffa` target is off screen, the edge hand points with a `hover` gesture and the label "It's over there." instead of implying that the player should drag toward it.
+`resolveTutorialCamera` in `main_menu.tutorial.ts` coordinates input, dialogue, native tracking and the current anchor. `campaign/guide-camera.ts` keys frames by session, step, subject and interaction state. The scheduler rechecks the anchor after 110 ms. Initial arrival aims for the central 56% with room for the HUD. A projection must remain usable for 150 ms after motion. Buildings use the renderer's district threshold and zoom cap. Expansion framing aims for at least 10 zoom within native limits. Ships (focus `fleet`, `fleet_move`, `navigation`) are framed natively by `follow_tutorial_mover` in `render/frame/ui.rs`, so their anchors are movers and the guide sends no camera moves for them: the camera chases a damped copy of the interpolated ship (never its tile) with a look-ahead along its heading, rests while that point stays in a small dead zone, and eases back with a short shot when the ship leaves the frame. The first shot of each of those lessons pulls the zoom out by 15% of the player's own zoom, never past 8.5 and never in. The first expansion gets an initial frame before frontier guidance takes over.
+
+Use `guideFocus` to derive the native projections from the action and trigger. Explicit `focus` takes precedence. `guideZoom` selects the readable scale. Inspect both after moving an action between schools. Match the live building, actor, tile or mover ID in the anchor and completion condition. An occupied site or replaced landing opponent requires a fresh destination. An unanswered alliance request keeps its recipient framed without a tap. Dialogue with a subject waits for its initial framing. Once a panel owns the action, resolve its enabled control again before showing the hand.
+
+A lost subject suppresses the action and spotlight. After 250 ms of loss the directional hover can appear. User input takes precedence and correction waits 650 ms after release. Link recoveries use a one-second swift shot. A new subject gets fresh framing. Handle blocked controls through the existing panel handoff. Keep the hand, FocusPanel and Six Sky on the same action.
 
 ## Settings, text, and validation
 

@@ -4,7 +4,7 @@ use sow_core::game::GameEvent;
 use sow_core::protocol::Turn;
 
 fn apply_intents_with_local_feedback(
-    manual: Option<&mut TutorialObservation>,
+    mut manual: Option<&mut TutorialObservation>,
     engine: &mut SowEngine,
     ui: &mut UiState,
     input: &InputState,
@@ -69,6 +69,10 @@ fn apply_intents_with_local_feedback(
             expand_tile = attack.target_tile.or(expand_tile);
         } else {
             attacked += 1;
+            // Joining a running attack is still a deliberate order against that owner.
+            if let Some(obs) = manual.as_deref_mut() {
+                *obs.manual_attacks_by_owner.entry(attack.target_owner).or_default() += 1;
+            }
         }
         let world = if let Some(tile) = attack.target_tile {
             [(tile % map_w) as f32 + 0.5, (tile / map_w) as f32 + 0.5]

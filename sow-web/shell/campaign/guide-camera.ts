@@ -1,0 +1,123 @@
+import { guidePolicy, guideZoom } from "./rules.ts";
+import type { CampaignRecord, CampaignStep } from "./types.ts";
+import type { TutorialAnchor } from "./tutorial-guides.ts";
+
+export interface GuideFrame {
+    key: string;
+    phase: "pending" | "moving" | "settling" | "settled" | "interrupted" | "lost" | "invalidated";
+    visited: boolean;
+    lostAt: number;
+    releaseAt: number;
+    settleAt: number;
+    sentAt: number;
+    attempts: number;
+    completedMoves: number;
+}
+
+export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: CampaignRecord) {
+    const { camera = {}, facts } = hud.tutorial;
+    const policy = guidePolicy(step, anchor);
+    const target = step.guide?.target;
+    const zoomMode = guideZoom(step, anchor);
+    const building = zoomMode === "building";
+    const ship = zoomMode === "fleet";
+    const expand = zoomMode === "frontier";
+    const scale = Math.max(0.01, Number(camera.scale) || 1);
+    const width = camera.width / scale;
+    const height = camera.height / scale;
+    const x = anchor.x, y = anchor.y;
+    // Reserve space for the nameplate, rail, dock and finger-sized cutout.
+    const margin = Math.min(64, width * .15);
+    // Controls can cover even the center of the viewport, e.g. a sheet in landscape.
+    const inset = anchor.round ? Math.max(24, Number(anchor.width || 0) / 2) : 24;
+    const inside = !anchor.offscreen && x >= inset && y >= inset && x <= width - inset && y <= height - inset;
+    const covered = inside && typeof document !== "undefined" && document.elementsFromPoint?.(x, y)
+        .some(el => !el.closest("#sow-story") && el.closest(
+            "button, [role=button], input, .sow-hud__sheet, .sow-era, .sow-policies, #sow-hud-map-menu, " +
+            "#sow-hud-placement-panel, #sow-hud-operations, #sow-hud-nameplate, #sow-hud-inbox, #sow-hud-transfer",
+        ));
+    const visible = inside && !covered && x >= margin && x <= width - margin &&
+        y >= Math.min(108, height * .22) && y <= height - Math.min(106, height * .22);
+    const centered = visible && Math.abs(x - width / 2) <= width * .28 &&
+        Math.abs(y - height / 2) <= height * .28;
+    const tracked = visible && Math.abs(x - width / 2) <= width * .36 &&
+        Math.abs(y - height / 2) <= height * .36;
+    const floor = Number(facts?.camera_zoom_floor) || .01;
+    const ceiling = Math.max(floor, Number(facts?.camera_zoom_ceiling) || Infinity);
+    const opening = Math.max(floor, Number(facts?.camera_zoom_start) || 1);
+    const strike = Math.max(floor, Math.min(floor * 2.2, .75));
+    const [min, max] = building ? [camera.build_zoom || 0, ceiling]
+        : ship || expand ? [10, Math.max(10, opening)]
+        : zoomMode === "strike" ? [strike, strike]
+        : zoomMode === "territory" || zoomMode === "crossing" ? [opening, Math.max(opening, 10)]
+        : [floor, ceiling];
+    const zoom = Math.max(floor, Math.min(ceiling, Math.max(min, Math.min(max, camera.zoom))));
+    const readable = Boolean(anchor.mover) || !Number.isFinite(zoom) || Math.abs(camera.zoom - zoom) <= .05;
+    // Track the entity, not a changing projection or the cell under a moving ship.
+    const identity = anchor.subjectId ?? (building && !hud.building_placement
+        ? anchor.worldX + "," + anchor.worldY
+        : step.trigger?.target || step.marker?.target || target);
+    const key = [hud.tutorial.campaign_session_id, step.id, policy, anchor.mover || target, identity, anchor.guideState,
+        hud.building_placement?.kind].join(":");
+    return { key, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
+        edgeCandidate: inside && !covered };
+}
+
+export function newFrame(key: string): GuideFrame {
+    return { key, phase: "pending", visited: false, lostAt: 0, releaseAt: 0, settleAt: 0,
+        sentAt: 0, attempts: 0, completedMoves: 0 };
+}
+
+/** Projection is the acknowledgement. Sending, canceling or completing a shot alone
+ * cannot make a map action available. Always re-evaluate after input and interrupts. */
+export function advanceFrame(
+    frame: GuideFrame, subject: ReturnType<typeof guideSubject>, now: number,
+    busy: boolean, moving: boolean, wake: (ms: number) => void,
+): boolean {
+    if (frame.phase === "invalidated") return false;
+    if (busy) {
+        frame.phase = "interrupted";
+        frame.releaseAt = frame.lostAt = 0;
+        frame.settleAt = frame.sentAt = frame.attempts = frame.completedMoves = 0;
+        return false;
+    }
+    if (frame.phase === "interrupted" && !frame.releaseAt) frame.releaseAt = now + 650;
+    if (moving) {
+        frame.phase = "moving";
+        frame.sentAt = frame.settleAt = 0;
+        return false;
+    }
+    if (frame.phase === "moving" && frame.attempts) frame.completedMoves++;
+    const retained = frame.visited && !frame.lostAt && (subject.policy !== "track" || subject.tracked);
+    // A dispatch alone cannot relax the arrival zone. A clamped map can only
+    // use a clear edge after actually observing two complete movements.
+    const arrived = subject.readable && (subject.centered || (subject.visible &&
+        (retained || frame.completedMoves > 0 || subject.policy === "frontier")) ||
+        (subject.edgeCandidate && frame.completedMoves >= 2));
+    if (arrived) {
+        frame.lostAt = frame.sentAt = 0;
+        if (frame.phase !== "settled") {
+            frame.phase = "settling";
+            frame.settleAt ||= now + 150;
+            if (frame.settleAt > now) {
+                wake(frame.settleAt - now);
+                return false;
+            }
+        }
+        if (subject.visible) frame.attempts = frame.completedMoves = 0;
+        frame.phase = "settled";
+        frame.visited = true;
+        return false;
+    }
+    frame.settleAt = 0;
+    frame.lostAt ||= now;
+    frame.phase = frame.visited ? "lost" : "pending";
+    const retryAt = frame.sentAt ? frame.sentAt + Math.min(2000, 320 * frame.attempts) : 0;
+    const due = Math.max(frame.releaseAt, frame.lostAt + (frame.visited ? 250 : 0), retryAt);
+    if (due > now) {
+        const hintAt = frame.lostAt + 250;
+        wake(frame.visited && hintAt > now ? Math.min(hintAt, due) - now : due - now);
+        return false;
+    }
+    return true;
+}
