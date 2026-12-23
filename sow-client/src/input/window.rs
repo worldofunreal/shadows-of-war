@@ -400,7 +400,7 @@ impl SowApp {
                         x,
                         y,
                         is_touch: true,
-                        action_sent: self.press_dismisses_radial(),
+                        action_sent: self.camera_input_locked() || self.press_dismisses_radial(),
                     });
                 } else {
                     self.finish_pointer_gesture();
@@ -435,11 +435,13 @@ impl SowApp {
                 if !is_touch && !pointer_was_down {
                     self.input.tutorial_camera_drag_recorded = false;
                 }
-                self.input.dragging = !self.machinima_camera_active()
+                let locked = self.camera_input_locked();
+                self.input.dragging = !locked
                     && (self.ui.tutorial_camera_only
                         || self.ui.app.hud_state.selected_nuke_kind.is_none());
                 if !is_touch {
-                    let action_sent = dismisses_radial
+                    let action_sent = locked
+                        || dismisses_radial
                         || (!self.ui.tutorial_camera_only
                             && !build_tool_selected
                             && !self.input.shift_pressed
@@ -459,7 +461,7 @@ impl SowApp {
                         x,
                         y,
                         is_touch,
-                        action_sent: dismisses_radial,
+                        action_sent: locked || dismisses_radial,
                     });
                 }
                 if (!is_touch || self.input.active_touches.len() == 1)
@@ -491,7 +493,7 @@ impl SowApp {
                     return;
                 }
                 self.close_map_context_menu();
-                if start.action_sent || was_building_drag {
+                if start.action_sent || was_building_drag || self.camera_input_locked() {
                     return;
                 }
                 if build_tool_selected {
@@ -513,6 +515,7 @@ impl SowApp {
             && pressed
             && self.ui.app.phase == ClientPhase::Playing
             && !self.ui.tutorial_camera_only
+            && !self.camera_input_locked()
         {
             let since_ms = self
                 .input
@@ -581,13 +584,13 @@ impl SowApp {
         let smooth_touch_pan = is_touch
             && self.ui.app.hud_state.building_placement.is_some()
             && crate::web_canvas::has_mobile_pointer();
-        // A code-directed camera move owns the view: drags and pinches start nothing until it lands.
-        let machinima = self.machinima_camera_active();
-        if machinima {
+        // A system camera move owns the view: drags and pinches start nothing until it lands.
+        let locked = self.camera_input_locked();
+        if locked {
             self.input.dragging = false;
             self.input.last_pinch_state = None;
         }
-        if self.input.active_touches.len() >= 2 && !machinima {
+        if self.input.active_touches.len() >= 2 && !locked {
             self.finish_pointer_gesture();
             self.input.dragging = false;
             self.input.hover_pointer = HoverPointer::None;
@@ -683,7 +686,7 @@ impl SowApp {
     fn handle_wheel(&mut self, delta: MouseScrollDelta) {
         if !self.input.active_touches.is_empty()
             || self.ui.app.phase != ClientPhase::Playing
-            || self.machinima_camera_active()
+            || self.camera_input_locked()
         {
             return;
         }
@@ -729,6 +732,7 @@ impl SowApp {
             || self.ui.tutorial_camera_only
             || self.ui.app.phase != ClientPhase::Playing
             || start.action_sent
+            || self.camera_input_locked()
             || self.ui.app.hud_state.building_placement.is_some()
             || self.ui.app.hud_state.selected_nuke_kind.is_some()
             || start.started_at.elapsed().as_millis() < TOUCH_HOLD_MS

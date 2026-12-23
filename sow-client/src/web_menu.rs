@@ -3181,8 +3181,8 @@ impl SowApp {
                             let [x, y] = self.input.world_to_screen([world_x, world_y]);
                             let screens = ((x - screen.0 * 0.5) / screen.0.max(1.0))
                                 .hypot((y - screen.1 * 0.5) / screen.1.max(1.0));
-                            // Long pans need more time to ease in and out at a readable speed.
-                            seconds = seconds.max((1.15 + screens * 0.7).min(2.8));
+                            // Brisk, with more time for long pans to ease in and out.
+                            seconds = (seconds * 0.7).max((0.8 + screens * 0.5).min(2.0));
                         }
                         self.start_camera_shot(vec![key], seconds, shot.machinima);
                     } else if readable {
@@ -5584,6 +5584,10 @@ fn tutorial_build_zoom(app: &SowApp) -> f32 {
 }
 
 pub(crate) fn tutorial_camera_user_interacting(app: &SowApp) -> bool {
+    // Input ignored by a system camera move is not the player using the camera.
+    if app.camera_input_locked() {
+        return false;
+    }
     let input = &app.input;
     input.is_pointer_gesture_active()
         || input.key_pan_up

@@ -9,21 +9,13 @@ fn focus_camera_step(
     target_zoom: f32,
     focus: (f32, f32),
     screen: (f32, f32),
-    map: (u32, u32),
+    map: (f32, f32),
     amount: f32,
 ) -> ((f32, f32), f32, (f32, f32)) {
     let zoom = camera_zoom + (target_zoom - camera_zoom) * amount;
     let target = (
-        clamp_camera_offset(
-            screen.0,
-            map.0 as f32 * zoom,
-            screen.0 * 0.5 - focus.0 * zoom,
-        ),
-        clamp_camera_offset(
-            screen.1,
-            map.1 as f32 * zoom,
-            screen.1 * 0.5 - focus.1 * zoom,
-        ),
+        clamp_camera_offset(screen.0, map.0 * zoom, screen.0 * 0.5 - focus.0 * zoom),
+        clamp_camera_offset(screen.1, map.1 * zoom, screen.1 * 0.5 - focus.1 * zoom),
     );
     let current_center = (
         (screen.0 * 0.5 - camera.0) / camera_zoom,
@@ -136,6 +128,7 @@ impl SowApp {
             elapsed: 0.0,
             left_at: (self.input.camera_x, self.input.camera_y, zoom),
             machinima,
+            follow: false,
         });
     }
 
@@ -145,6 +138,26 @@ impl SowApp {
             .camera_shot
             .as_ref()
             .is_some_and(|shot| shot.machinima)
+    }
+
+    /// True while a finite system camera move owns the view: camera input and map taps are
+    /// ignored until it lands. Ship follow has no end, so it never locks.
+    pub(crate) fn camera_input_locked(&self) -> bool {
+        if self.machinima_camera_active() {
+            return true;
+        }
+        if !(self.ui.tutorial_active && self.net.is_offline) {
+            return false;
+        }
+        let glide = self.input.camera_focus_target.is_some()
+            && (self.input.tutorial_camera_focus || self.input.home_camera_glide)
+            && self.sim.tutorial_observation.guide_follow.is_none();
+        glide
+            || self
+                .input
+                .camera_shot
+                .as_ref()
+                .is_some_and(|shot| !shot.follow)
     }
 
     fn follow_tutorial_mover(&mut self, dt: f32) {
@@ -270,6 +283,9 @@ impl SowApp {
                 (0.9 + screens * 0.6).min(2.2),
                 false,
             );
+            if let Some(shot) = self.input.camera_shot.as_mut() {
+                shot.follow = true;
+            }
             return None;
         }
         self.sim.tutorial_observation.guide_rig = Some(rig);
@@ -288,7 +304,7 @@ impl SowApp {
         if self.ui.app.phase == ClientPhase::Playing && !self.input.input_focused {
             let dx = self.input.key_pan_left as i32 as f32 - self.input.key_pan_right as i32 as f32;
             let dy = self.input.key_pan_up as i32 as f32 - self.input.key_pan_down as i32 as f32;
-            if (dx != 0.0 || dy != 0.0) && !self.machinima_camera_active() {
+            if (dx != 0.0 || dy != 0.0) && !self.camera_input_locked() {
                 let pan = 1000.0 * dt;
                 self.input.camera_x += dx * pan;
                 self.input.camera_y += dy * pan;
@@ -296,10 +312,13 @@ impl SowApp {
             }
         }
         self.follow_tutorial_mover(dt);
+        // A held finger or button takes the camera only when no system move owns it.
+        let pointer_gesture_active =
+            !self.camera_input_locked() && self.input.is_pointer_gesture_active();
         if let Some(mut shot) = self.input.camera_shot.take() {
             let (x, y, zoom) = shot.left_at;
             let player_moved_camera = self.input.camera_focus_target.is_some()
-                || self.input.is_pointer_gesture_active()
+                || pointer_gesture_active
                 || self.input.camera_x != x
                 || self.input.camera_y != y
                 || self.input.camera_zoom != zoom
@@ -357,7 +376,6 @@ impl SowApp {
         if self.input.camera_focus_target.is_none() {
             self.input.home_camera_glide = false;
         }
-        let pointer_gesture_active = self.input.is_pointer_gesture_active();
         let is_building_drag = self.input.building_drag.is_some();
         if pointer_gesture_active
             && !self.input.camera_focus_waiting_for_input_release
@@ -370,9 +388,7 @@ impl SowApp {
             && let Some((world_x, world_y)) = self.input.camera_focus_target
         {
             self.input.camera_focus_waiting_for_input_release = false;
-            let rate = if self.input.tutorial_camera_focus {
-                2.0
-            } else if self.input.home_camera_glide {
+            let rate = if self.input.home_camera_glide {
                 12.0
             } else if self.ui.tutorial_active && self.net.is_offline {
                 4.5
@@ -384,7 +400,11 @@ impl SowApp {
                 12.0
             };
             let [board_x, board_y] = self.input.project_board([world_x, world_y]);
-            let board_h = (self.sim.map_h as f32 * self.input.board_y_scale()).ceil() as u32;
+            // Same map size as `clamp_camera_to_map`, or a glide at an edge never arrives.
+            let board = (
+                self.sim.map_w as f32,
+                self.sim.map_h as f32 * self.input.board_y_scale(),
+            );
             let lerp = (1.0 - f32::exp(-rate * dt)).clamp(0.0, 1.0);
             let (camera, zoom, target) = focus_camera_step(
                 (self.input.camera_x, self.input.camera_y),
@@ -392,7 +412,7 @@ impl SowApp {
                 self.input.target_zoom,
                 (board_x, board_y),
                 (self.input.screen_w, self.input.screen_h),
-                (self.sim.map_w, board_h),
+                board,
                 lerp,
             );
             self.input.camera_x = camera.0;
@@ -411,7 +431,7 @@ impl SowApp {
                     self.input.target_zoom,
                     (board_x, board_y),
                     (self.input.screen_w, self.input.screen_h),
-                    (self.sim.map_w, board_h),
+                    board,
                     1.0,
                 );
                 self.input.camera_zoom = zoom;

@@ -552,6 +552,8 @@ pub struct CameraShot {
     pub left_at: (f32, f32, f32),
     /// Machinima moves are code-directed: player drag, zoom and key pan are ignored until they land.
     pub machinima: bool,
+    /// Catches up with a moving ship: the player keeps giving orders while it runs.
+    pub follow: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
