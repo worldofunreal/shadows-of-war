@@ -95,7 +95,7 @@
 
 .sow-store__section-head h2 {
   margin: 0;
-  color: #fff;
+  color: #fff8e8;
   font-size: 15px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -134,7 +134,8 @@
   border: 1px solid var(--sow-button-dark-border);
   border-radius: var(--sow-button-radius);
   background: var(--sow-button-dark-bg);
-  box-shadow: var(--sow-button-dark-shadow);
+  box-shadow: var(--sow-button-dark-shadow),
+    inset 0 -1px 0 rgb(0 0 0 / 50%);
   color: var(--sow-button-dark-text);
   font-size: 9px;
   font-weight: var(--sow-button-weight);
@@ -171,7 +172,7 @@
 }
 
 .sow-store__currency-amount--insufficient {
-  color: #f87171;
+  color: #de8581;
 }
 
 .sow-store__buy:hover:not(:disabled),
@@ -183,14 +184,16 @@
 }
 
 .sow-store__buy--equipped {
-  border-color: var(--sow-tactical-surface-accent-border);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 40%, #14161b);
+  background: color-mix(in srgb, var(--sow-tactical-accent) 9%, rgb(5 7 10 / 78%));
   color: var(--sow-tactical-accent-bright);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-store__buy--equipped:hover:not(:disabled) {
-  border-color: rgba(248, 113, 113, 0.72);
-  background: rgba(239, 68, 68, 0.16);
+  border-color: rgb(222 133 129 / 55%);
+  background: linear-gradient(180deg, rgb(74 27 27 / 90%), rgb(33 13 14 / 94%));
   box-shadow: var(--sow-button-dark-shadow);
   color: #fecaca;
 }
@@ -286,9 +289,12 @@
   align-items: center;
   gap: 12px;
   padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 7px;
-  background: var(--sow-tactical-surface-subcard-bg);
+  background: linear-gradient(90deg, rgb(255 255 255 / 6%), rgb(255 255 255 / 1.5%) 70%),
+    rgb(13 15 20 / 94%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
 }
 
 /* AAA Cosmetic Territory Pattern Showcase Card */
@@ -302,20 +308,17 @@
   gap: 10px;
   padding: 12px;
   border-radius: 10px;
-  border: 1px solid
-    color-mix(in srgb, var(--sow-skin-card-accent) 28%, rgba(255, 255, 255, 0.1));
-  border-top: 2px solid
-    color-mix(in srgb, var(--sow-skin-card-accent) 68%, rgba(255, 255, 255, 0.22));
-  background:
-    radial-gradient(
-      125% 90% at 50% 0%,
-      color-mix(in srgb, var(--sow-skin-card-accent) 18%, transparent) 0%,
-      transparent 68%
+  border: 1px solid color-mix(in srgb, var(--sow-skin-card-accent) 24%, #1a1c22);
+  border-top: 2px solid color-mix(in srgb, var(--sow-skin-card-accent) 40%, #2a2d35);
+  background: radial-gradient(
+      120% 80% at 0% 0%,
+      color-mix(in srgb, var(--sow-skin-card-accent) 19%, transparent),
+      transparent 66%
     ),
-    linear-gradient(180deg, rgba(22, 25, 34, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.52),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    linear-gradient(180deg, #181b22, #0c0e12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 6px 16px rgb(0 0 0 / 42%);
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms ease,
@@ -351,11 +354,10 @@
 @media (hover: hover) {
   .sow-store__skin.sow-store__skin--pattern:hover {
     transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--sow-skin-card-accent) 58%, rgba(255, 255, 255, 0.24));
-    box-shadow:
-      0 14px 28px rgba(0, 0, 0, 0.65),
-      0 0 18px color-mix(in srgb, var(--sow-skin-card-accent) 20%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-color: color-mix(in srgb, var(--sow-skin-card-accent) 54%, #22252d);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+      inset 0 -1px 0 rgb(0 0 0 / 55%),
+      0 12px 24px rgb(0 0 0 / 52%);
   }
 
   .sow-store__skin.sow-store__skin--pattern:hover .sow-store__skin-art img {
@@ -364,12 +366,12 @@
 }
 
 .sow-store__skin.sow-store__skin--pattern.is-equipped {
-  border-color: var(--sow-gold);
+  border-color: color-mix(in srgb, var(--sow-gold) 64%, #14161b);
   border-top-color: var(--sow-gold-bright);
-  box-shadow:
-    0 12px 26px rgba(0, 0, 0, 0.62),
-    0 0 16px color-mix(in srgb, var(--sow-gold) 24%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--sow-gold) 32%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 6px 16px rgb(0 0 0 / 42%);
 }
 
 .sow-store__skin.is-equipping {
@@ -387,25 +389,21 @@
   width: 100%;
   height: 112px;
   border-radius: 8px;
-  border: 1px solid
-    color-mix(in srgb, var(--sow-skin-card-accent) 34%, rgba(255, 255, 255, 0.08));
-  background:
-    radial-gradient(
-      circle at 50% 50%,
-      color-mix(in srgb, var(--sow-skin-card-accent) 26%, rgba(255, 255, 255, 0.05)) 0%,
-      rgba(8, 10, 15, 0.94) 74%
-    ),
-    #090b10;
-  box-shadow:
-    inset 0 2px 12px rgba(0, 0, 0, 0.75),
-    0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid rgb(0 0 0 / 60%);
+  background: radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--sow-skin-card-accent) 24%, #10131a),
+      #07090d 76%
+    );
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 72%),
+    0 1px 0 rgb(255 255 255 / 7%);
 }
 
 .sow-store__skin.sow-store__skin--pattern .sow-store__skin-art img {
   width: 82px;
   height: 82px;
   border-radius: 10px;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 5px 9px rgb(0 0 0 / 62%));
   transition:
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 220ms ease;
@@ -419,9 +417,11 @@
   z-index: 2;
   padding: 5px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 215, 215, 0.45);
-  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.62);
+  border: 1px solid rgb(255 190 180 / 32%);
+  background: linear-gradient(180deg, #d4504b, #8f2320);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 3px 8px rgb(0 0 0 / 45%);
   font-size: 15px;
   font-weight: 900;
   line-height: 1;
@@ -439,14 +439,14 @@
 
 .sow-store__skin.sow-store__skin--pattern h3 {
   margin: 0;
-  color: #f8f2e4;
+  color: #fff8e8;
   font-family: var(--sow-font-display, "Cinzel", serif);
   font-size: 14.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   line-height: 1.24;
   text-align: center;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 0 rgb(0 0 0 / 75%);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -496,9 +496,11 @@
   height: 58px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 6px;
-  background: #0d0e13;
+  background: linear-gradient(180deg, #07080b, #12151b);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-store__skin-art img {
@@ -585,9 +587,12 @@
   height: 58px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 7px;
   object-fit: contain;
+  background: linear-gradient(180deg, #07080b, #12151b);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 /* Store tabs: one per purchasable category (renderStoreTabs). */
@@ -599,11 +604,12 @@
   gap: 4px;
   padding: 4px;
   overflow-x: auto;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 9%);
   border-radius: 12px;
-  background: rgba(11, 14, 21, 0.96);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  background: linear-gradient(180deg, #07080b, #0d0f14);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 65%),
+    0 1px 0 rgb(255 255 255 / 5%),
+    0 8px 20px rgb(0 0 0 / 40%);
   scrollbar-width: none;
 }
 
@@ -641,40 +647,34 @@
 }
 
 .sow-store__tab.is-active {
-  border-color: var(--sow-tactical-surface-accent-border);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 48%, #14161b);
   background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sow-tactical-accent) 18%, rgba(22, 26, 36, 0.92)) 0%,
-    color-mix(in srgb, var(--sow-tactical-accent) 6%, rgba(12, 15, 22, 0.95)) 100%
-  );
-  box-shadow: 0 0 16px color-mix(in srgb, var(--sow-tactical-accent) 15%, transparent);
-  color: var(--sow-gold-bright, #ffe8a3);
-}
-
-.sow-store__tab.is-active::after {
-  position: absolute;
-  bottom: 0;
-  inset-inline: 22%;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--sow-gold-bright, #fde047);
-  content: "";
+      180deg,
+      color-mix(in srgb, var(--sow-tactical-accent) 30%, #1b1e26),
+      color-mix(in srgb, var(--sow-tactical-accent) 12%, #0f1116)
+    );
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 2px 6px rgb(0 0 0 / 45%);
+  color: #fff8e8;
 }
 
 .sow-store__tab-badge {
   padding: 2px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgb(255 255 255 / 7%);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(4 6 9 / 55%);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   line-height: 1.15;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 60%);
 }
 
 .sow-store__tab.is-active .sow-store__tab-badge {
-  border-color: var(--sow-tactical-surface-accent-border-soft);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 15%, transparent);
+  border-color: rgb(0 0 0 / 40%);
+  background: rgb(4 6 9 / 48%);
+  color: var(--sow-tactical-accent-bright);
 }
 
 #sow-menu [data-screen-panel="store"] .sow-store__tabpanel {
@@ -709,18 +709,17 @@
   height: var(--sow-leader-height);
   overflow: hidden;
   isolation: isolate;
-  border: 1px solid color-mix(in srgb, var(--sow-leader-accent) 26%, rgba(255, 255, 255, 0.1));
+  border: 1px solid color-mix(in srgb, var(--sow-leader-accent) 24%, #1a1c22);
   border-radius: 12px;
-  background:
-    radial-gradient(
-      90% 140% at 0% 50%,
-      color-mix(in srgb, var(--sow-leader-accent) 20%, transparent) 0%,
+  background: radial-gradient(
+      90% 150% at 0% 0%,
+      color-mix(in srgb, var(--sow-leader-accent) 24%, transparent),
       transparent 62%
     ),
-    linear-gradient(180deg, rgba(22, 25, 34, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    linear-gradient(180deg, #181b22, #0c0e12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 6px 16px rgb(0 0 0 / 42%);
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 220ms ease,
@@ -728,13 +727,12 @@
 }
 
 html[dir="rtl"] .sow-store__leader {
-  background:
-    radial-gradient(
-      90% 140% at 100% 50%,
-      color-mix(in srgb, var(--sow-leader-accent) 20%, transparent) 0%,
+  background: radial-gradient(
+      90% 150% at 100% 0%,
+      color-mix(in srgb, var(--sow-leader-accent) 24%, transparent),
       transparent 62%
     ),
-    linear-gradient(180deg, rgba(22, 25, 34, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
+    linear-gradient(180deg, #181b22, #0c0e12);
 }
 
 .sow-store__leader[data-rarity="common"] { --sow-leader-accent: #a3b4cc; }
@@ -827,7 +825,7 @@ html[dir="rtl"] .sow-store__leader-art {
 }
 
 .sow-store__leader-rarity {
-  color: var(--sow-leader-accent);
+  color: color-mix(in srgb, var(--sow-leader-accent) 78%, #fff);
   font-size: 10px;
   font-style: normal;
   font-weight: 900;
@@ -838,12 +836,13 @@ html[dir="rtl"] .sow-store__leader-art {
 .sow-store__leader-name {
   display: -webkit-box;
   overflow: hidden;
-  color: #fff;
+  color: #fff8e8;
   font-size: clamp(18px, 1.7vw, 23px);
   font-weight: 900;
   line-height: 1.08;
   overflow-wrap: anywhere;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 0 rgb(0 0 0 / 70%),
+    0 2px 8px rgb(0 0 0 / 55%);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -865,12 +864,8 @@ html[dir="rtl"] .sow-store__leader-art {
   grid-auto-rows: minmax(0, 1fr);
   gap: 8px;
   padding: 12px;
-  border-inline-start: 1px solid rgba(255, 255, 255, 0.07);
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.12),
-    color-mix(in srgb, var(--sow-leader-accent) 6%, rgba(0, 0, 0, 0.28))
-  );
+  border-inline-start: 1px solid rgb(255 255 255 / 8%);
+  background: linear-gradient(180deg, rgb(4 6 9 / 46%), rgb(4 6 9 / 28%));
 }
 
 .sow-store__leader-buy > :only-child {
@@ -894,10 +889,12 @@ html[dir="rtl"] .sow-store__leader-art {
   inset-inline-start: 8px;
   z-index: 2;
   padding: 4px 8px;
-  border: 1px solid rgba(255, 215, 215, 0.42);
+  border: 1px solid rgb(255 190 180 / 32%);
   border-radius: 6px;
-  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(180deg, #d4504b, #8f2320);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 3px 8px rgb(0 0 0 / 45%);
   font-size: 13px;
   font-weight: 900;
   line-height: 1;
@@ -907,11 +904,10 @@ html[dir="rtl"] .sow-store__leader-art {
 
 @media (hover: hover) {
   .sow-store__leader:hover {
-    border-color: color-mix(in srgb, var(--sow-leader-accent) 62%, rgba(255, 255, 255, 0.24));
-    box-shadow:
-      0 16px 32px rgba(0, 0, 0, 0.62),
-      0 0 22px color-mix(in srgb, var(--sow-leader-accent) 24%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-color: color-mix(in srgb, var(--sow-leader-accent) 54%, #22252d);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+      inset 0 -1px 0 rgb(0 0 0 / 55%),
+      0 12px 24px rgb(0 0 0 / 52%);
     transform: translateY(-3px);
   }
 
@@ -1018,11 +1014,7 @@ html[dir="rtl"] .sow-store__leader-art {
     padding: 10px 12px;
     border-inline-start: 0;
     border-top: 1px solid rgba(255, 255, 255, 0.07);
-    background: linear-gradient(
-      180deg,
-      rgba(0, 0, 0, 0.12),
-      color-mix(in srgb, var(--sow-bundle-accent) 6%, rgba(0, 0, 0, 0.28))
-    );
+    background: linear-gradient(180deg, rgb(4 6 9 / 46%), rgb(4 6 9 / 28%));
   }
 
   .sow-store__bundle-rail .sow-store__bundle-actions {
@@ -1145,19 +1137,18 @@ html[dir="rtl"] .sow-store__leader-art {
   min-width: 0;
   overflow: hidden;
   isolation: isolate;
-  border: 1px solid color-mix(in srgb, var(--sow-bundle-accent) 30%, rgba(255, 255, 255, 0.1));
-  border-top: 2px solid color-mix(in srgb, var(--sow-bundle-accent) 72%, rgba(255, 255, 255, 0.22));
+  border: 1px solid color-mix(in srgb, var(--sow-bundle-accent) 24%, #1a1c22);
+  border-top: 2px solid color-mix(in srgb, var(--sow-bundle-accent) 40%, #2a2d35);
   border-radius: 12px;
-  background:
-    radial-gradient(
-      95% 130% at 0% 0%,
-      color-mix(in srgb, var(--sow-bundle-accent) 20%, transparent) 0%,
-      transparent 64%
+  background: radial-gradient(
+      90% 150% at 0% 0%,
+      color-mix(in srgb, var(--sow-bundle-accent) 24%, transparent),
+      transparent 62%
     ),
-    linear-gradient(180deg, rgba(22, 25, 34, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
-  box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    linear-gradient(180deg, #181b22, #0c0e12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 6px 16px rgb(0 0 0 / 42%);
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 220ms ease,
@@ -1183,11 +1174,10 @@ html[dir="rtl"] .sow-store__leader-art {
 
 @media (hover: hover) {
   .sow-store__bundle-card:hover {
-    border-color: color-mix(in srgb, var(--sow-bundle-accent) 62%, rgba(255, 255, 255, 0.24));
-    box-shadow:
-      0 16px 32px rgba(0, 0, 0, 0.62),
-      0 0 22px color-mix(in srgb, var(--sow-bundle-accent) 22%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border-color: color-mix(in srgb, var(--sow-bundle-accent) 54%, #22252d);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+      inset 0 -1px 0 rgb(0 0 0 / 55%),
+      0 12px 24px rgb(0 0 0 / 52%);
     transform: translateY(-3px);
   }
 
@@ -1223,7 +1213,7 @@ html[dir="rtl"] .sow-store__leader-art {
 }
 
 .sow-store__bundle-kicker {
-  color: var(--sow-bundle-accent);
+  color: color-mix(in srgb, var(--sow-bundle-accent) 78%, #fff);
   font-size: 10px;
   font-style: normal;
   font-weight: 900;
@@ -1241,10 +1231,12 @@ html[dir="rtl"] .sow-store__leader-art {
   display: inline-flex;
   align-items: center;
   padding: 4px 9px;
-  border: 1px solid rgba(255, 215, 215, 0.45);
+  border: 1px solid rgb(255 190 180 / 32%);
   border-radius: 6px;
-  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, #d4504b, #8f2320);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 3px 8px rgb(0 0 0 / 45%);
   color: #fff;
   font-size: 14px;
   font-weight: 900;
@@ -1256,14 +1248,16 @@ html[dir="rtl"] .sow-store__leader-art {
   display: inline-flex;
   align-items: center;
   padding: 4px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.42);
+  background: rgb(4 6 9 / 58%);
   color: rgba(255, 255, 255, 0.82);
   font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-store__bundle-visual {
@@ -1286,12 +1280,11 @@ html[dir="rtl"] .sow-store__leader-art {
   height: 62px;
   place-items: center;
   margin-left: -15px;
-  border: 2px solid color-mix(in srgb, var(--sow-bundle-accent) 62%, rgba(255, 255, 255, 0.18));
+  border: 2px solid color-mix(in srgb, var(--sow-bundle-accent) 46%, #3a3e48);
   border-radius: 50%;
   background: #0d0e13;
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.6),
-    0 0 12px color-mix(in srgb, var(--sow-bundle-accent) 18%, transparent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 65%),
+    0 4px 9px rgb(0 0 0 / 50%);
   overflow: hidden;
 }
 
@@ -1325,7 +1318,7 @@ html[dir="rtl"] .sow-store__leader-art {
 }
 
 .sow-store__bundle-portrait.is-owned {
-  border-color: rgba(52, 211, 153, 0.85);
+  border-color: #6fae45;
 }
 
 .sow-store__bundle-owned-check {
@@ -1337,11 +1330,12 @@ html[dir="rtl"] .sow-store__leader-art {
   height: 16px;
   place-items: center;
   border-radius: 50%;
-  background: #10b981;
-  color: #06281e;
+  background: linear-gradient(180deg, #8fd957, #4f9a2a);
+  color: #0d1a06;
   font-style: normal;
   font-size: 10px;
   font-weight: 900;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
 }
 
 .sow-store__bundle-portraits--modal {
@@ -1369,11 +1363,12 @@ html[dir="rtl"] .sow-store__leader-art {
 
 .sow-store__bundle-copy h3 {
   margin: 0;
-  color: #fff;
+  color: #fff8e8;
   font-size: clamp(16px, 1.5vw, 19px);
   font-weight: 900;
   line-height: 1.12;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 0 rgb(0 0 0 / 70%),
+    0 2px 8px rgb(0 0 0 / 55%);
 }
 
 .sow-store__bundle-copy p {
@@ -1388,10 +1383,10 @@ html[dir="rtl"] .sow-store__leader-art {
   align-self: flex-start;
   margin-top: 4px;
   padding: 2px 7px;
-  border: 1px solid rgba(52, 211, 153, 0.45);
+  border: 1px solid rgb(127 208 68 / 30%);
   border-radius: 4px;
-  background: rgba(16, 185, 129, 0.14);
-  color: #6ee7b7;
+  background: rgb(127 208 68 / 11%);
+  color: #b4e07f;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -1408,9 +1403,9 @@ html[dir="rtl"] .sow-store__leader-art {
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(4 6 9 / 48%);
   color: rgba(255, 255, 255, 0.88);
   font-family: inherit;
   font-size: 10.5px;
@@ -1420,17 +1415,18 @@ html[dir="rtl"] .sow-store__leader-art {
     border-color 140ms ease,
     background-color 140ms ease,
     color 140ms ease;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 55%);
 }
 
 button.sow-store__bundle-chip:hover {
-  border-color: color-mix(in srgb, var(--sow-bundle-accent) 60%, rgba(255, 255, 255, 0.2));
-  background: color-mix(in srgb, var(--sow-bundle-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--sow-bundle-accent) 48%, #22252d);
+  background: color-mix(in srgb, var(--sow-bundle-accent) 16%, #14171d);
   color: #fff;
 }
 
 .sow-store__bundle-chip.is-owned {
-  border-color: rgba(52, 211, 153, 0.4);
-  color: #6ee7b7;
+  border-color: rgb(127 208 68 / 28%);
+  color: #b4e07f;
 }
 
 .sow-store__bundle-rail {
@@ -1439,12 +1435,8 @@ button.sow-store__bundle-chip:hover {
   display: grid;
   align-content: center;
   padding: 12px;
-  border-inline-start: 1px solid rgba(255, 255, 255, 0.07);
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.12),
-    color-mix(in srgb, var(--sow-bundle-accent) 6%, rgba(0, 0, 0, 0.28))
-  );
+  border-inline-start: 1px solid rgb(255 255 255 / 8%);
+  background: linear-gradient(180deg, rgb(4 6 9 / 46%), rgb(4 6 9 / 28%));
 }
 
 .sow-store__bundle-rail .sow-store__bundle-actions {
@@ -1469,10 +1461,12 @@ button.sow-store__bundle-chip:hover {
   justify-content: center;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  border: 1px solid rgb(127 208 68 / 26%);
   border-radius: var(--sow-button-radius);
-  background: rgba(16, 185, 129, 0.12);
+  background: rgb(127 208 68 / 9%);
   text-align: center;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-store__skin.is-on-sale {
@@ -1540,7 +1534,8 @@ button.sow-store__bundle-chip:hover {
   border: 1px solid var(--sow-button-dark-border);
   border-radius: var(--sow-button-radius);
   background: var(--sow-button-dark-bg);
-  box-shadow: var(--sow-button-dark-shadow);
+  box-shadow: var(--sow-button-dark-shadow),
+    inset 0 -1px 0 rgb(0 0 0 / 50%);
   color: var(--sow-button-dark-text);
   font-weight: var(--sow-button-weight);
   cursor: pointer;
@@ -1571,11 +1566,16 @@ button.sow-store__bundle-chip:hover {
 .sow-store__checkout {
   margin-top: 18px;
   padding: 14px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 8%);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  background: var(--sow-tactical-surface-subcard-bg);
-  box-shadow: var(--sow-tactical-surface-highlight);
+  background: radial-gradient(
+      460px 200px at 0% 0%,
+      color-mix(in srgb, var(--sow-tactical-accent) 12%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(180deg, #15181e, #0b0c10);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
 }
 
 .sow-store__checkout-host {

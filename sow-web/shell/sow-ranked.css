@@ -309,9 +309,10 @@
   gap: 10px;
   padding: 14px 16px;
   border-radius: 14px;
-  border: 1px solid var(--sow-tactical-surface-border, rgba(255, 255, 255, 0.1));
-  background: var(--sow-tactical-surface-subcard-bg, rgba(11, 14, 21, 0.72));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid rgb(255 255 255 / 7%);
+  background: rgb(4 6 9 / 46%);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
   text-align: start;
 }
 
@@ -363,9 +364,8 @@
     var(--rank-glow, #b9893f) 55%,
     var(--rank-light, #ffe2a1)
   );
-  box-shadow:
-    0 0 16px color-mix(in srgb, var(--rank-glow, #b9893f) 65%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%),
+    inset 0 -1px 0 rgb(0 0 0 / 35%);
   transform-origin: left;
   overflow: hidden;
 }
@@ -394,19 +394,21 @@
   width: 34px;
   height: 34px;
   place-items: center;
-  border: 1px solid #58606e;
+  border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 50%;
-  background: #151b25;
+  background: linear-gradient(180deg, #07080b, #14171e);
   color: #bdc5d2;
   font-size: 12px;
   font-weight: 700;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%);
 }
 
 .sow-ranked__placements .is-complete {
   border-color: #d7b574;
   background: radial-gradient(circle at 50% 30%, #524228, #282013);
   color: #ffe4aa;
-  box-shadow: 0 0 14px rgba(215, 181, 116, 0.28);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%),
+    0 0 0 1px rgb(0 0 0 / 55%);
 }
 
 /* ==========================================================================
@@ -418,15 +420,15 @@
   position: relative;
   overflow: hidden;
   padding: clamp(18px, 3vw, 26px);
-  border: 1px solid color-mix(in srgb, var(--rank-light) 44%, rgba(255, 255, 255, 0.14));
+  border: 1px solid color-mix(in srgb, var(--rank-light) 34%, #1a1c22);
   border-radius: 16px;
   background:
     radial-gradient(circle at var(--mx) var(--my), color-mix(in srgb, var(--rank-glow) 22%, transparent), transparent 58%),
     linear-gradient(155deg, color-mix(in srgb, var(--rank-bg-1) 88%, #0a0c12), color-mix(in srgb, var(--rank-bg-2) 64%, #0b0e16));
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.52),
-    0 0 36px color-mix(in srgb, var(--rank-glow) 14%, transparent),
-    inset 0 1px 0 rgba(255, 240, 204, 0.14);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%),
+    0 14px 32px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
   transition: border-color 240ms ease, box-shadow 240ms ease;
 }
 
@@ -471,8 +473,10 @@
   padding: 4px;
   margin-bottom: 16px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(7, 9, 14, 0.72);
+  border: 1px solid rgb(255 255 255 / 9%);
+  background: linear-gradient(180deg, rgb(5 6 9 / 88%), rgb(12 14 18 / 88%));
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 60%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-ranked__mode-tab {
@@ -512,10 +516,16 @@
 }
 
 .sow-ranked__mode-tab[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--rank-light) 58%, rgba(255, 255, 255, 0.18));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--rank-glow) 24%, rgba(24, 28, 38, 0.92)), rgba(12, 15, 22, 0.94));
+  border-color: color-mix(in srgb, var(--rank-light) 44%, #14161b);
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--rank-glow) 34%, #1b1e26),
+      color-mix(in srgb, var(--rank-glow) 13%, #0f1116)
+    );
   color: var(--rank-light);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 2px 6px rgb(0 0 0 / 42%);
 }
 
 .sow-ranked__hero {

@@ -23,13 +23,18 @@
   flex-direction: column;
   gap: 14px;
   padding: 18px 20px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top: 2px solid var(--sow-tactical-surface-accent-border);
+  border: 1px solid color-mix(in srgb, var(--sow-control-accent) 30%, #17191f);
+  border-top: 2px solid color-mix(in srgb, var(--sow-control-accent) 42%, #2a2d35);
   border-radius: var(--sow-tactical-surface-radius);
-  background: var(--sow-tactical-surface-card-bg);
-  box-shadow:
-    var(--sow-tactical-modal-shadow),
-    0 0 36px rgb(0 0 0 / 55%);
+  background: radial-gradient(
+      560px 260px at 0% 0%,
+      color-mix(in srgb, var(--sow-control-accent) 15%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(180deg, #171a20, #0a0b0f);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 26px 64px rgb(0 0 0 / 66%);
   overflow: hidden;
   /* A filtered ancestor traps fixed dropdowns inside the scrolling modal. */
   backdrop-filter: none;
@@ -98,7 +103,8 @@
   gap: 12px;
   margin-bottom: 0;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  border-bottom: 1px solid rgb(0 0 0 / 60%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 6%);
 }
 
 .sow-menu__settings-title-group {
@@ -114,11 +120,17 @@
   height: 34px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--sow-tactical-surface-accent-border);
+  border: 1px solid color-mix(in srgb, var(--sow-control-accent) 50%, #14161b);
   border-radius: var(--sow-button-radius);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sow-control-accent) 20%, transparent), var(--sow-tactical-panel-base));
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sow-control-accent) 32%, #1b1e26),
+      color-mix(in srgb, var(--sow-control-accent) 12%, #0f1116)
+    );
   color: var(--sow-control-accent-bright);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 0 0 1px rgb(0 0 0 / 55%);
 }
 
 .sow-menu__settings-head-icon {
@@ -128,7 +140,7 @@
 
 .sow-menu__settings-modal h2 {
   margin: 0;
-  color: #fff;
+  color: #fff8e8;
   font-size: clamp(20px, 2.1vw, 26px);
   line-height: 1.05;
   letter-spacing: -0.02em;
@@ -136,6 +148,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 65%);
 }
 
 .sow-menu__settings-close {
@@ -174,11 +187,11 @@
   flex-direction: column;
   gap: 10px;
   padding: 13px 14px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 6%);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  background: var(--sow-tactical-surface-subcard-bg);
-  box-shadow: var(--sow-tactical-surface-highlight);
+  background: linear-gradient(180deg, rgb(4 6 9 / 52%), rgb(4 6 9 / 34%));
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 .sow-menu__settings-section:last-child {
@@ -218,11 +231,12 @@
   min-height: 50px;
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: color-mix(in srgb, var(--sow-control-accent) 30%, var(--sow-tactical-surface-border));
+  border: 1px solid rgb(255 255 255 / 6%);
   border-radius: var(--sow-button-radius);
-  background: var(--sow-tactical-surface-compact-bg);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
+  background: linear-gradient(90deg, rgb(255 255 255 / 6%), rgb(255 255 255 / 1.5%) 70%),
+    rgb(4 6 9 / 34%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
   font-size: 13px;
   font-weight: 800;
   color: #f5f1e8;
@@ -232,7 +246,7 @@
 }
 
 #sow-menu .sow-menu__settings-controls > .sow-hud__setting-row:hover {
-  border-color: var(--sow-tactical-surface-accent-border);
+  border-color: color-mix(in srgb, var(--sow-control-accent) 26%, rgb(255 255 255 / 11%));
 }
 
 /* AAA Big Fat Slider */
@@ -264,9 +278,14 @@
   padding: 5px;
   box-sizing: border-box;
   border-radius: 6px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  background: color-mix(in srgb, var(--sow-control-accent) 10%, transparent);
+  border: 1px solid rgb(0 0 0 / 50%);
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sow-control-accent) 20%, #1a1d24),
+      color-mix(in srgb, var(--sow-control-accent) 8%, #0f1116)
+    );
   color: var(--sow-control-accent-bright);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
 #sow-menu .sow-menu__settings-controls .sow-menu__slider-label {
@@ -289,19 +308,18 @@
   font-variant-numeric: tabular-nums;
   padding: 2px 10px;
   border-radius: 6px;
-  border: 1px solid var(--sow-tactical-surface-accent-border);
-  background: var(--sow-tactical-panel-base);
+  border: 1px solid rgb(255 255 255 / 8%);
+  background: rgb(4 6 9 / 62%);
   color: var(--sow-control-accent-bright);
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 70%),
-    0 0 10px color-mix(in srgb, var(--sow-control-accent) 24%, transparent);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 5%);
 }
 
 #sow-menu .sow-menu__settings-controls .sow-menu__music-spectrum {
   display: block;
   width: 100%;
   height: 20px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 7%);
   border-radius: 4px;
   background: var(--sow-tactical-track-bg);
   box-shadow: inset 0 1px 3px rgb(0 0 0 / 75%);
@@ -319,80 +337,70 @@
   --sow-range-thumb-size: 34px;
   --sow-range-thumb-radius: 8px;
   --sow-range-thumb-mt: -9px;
-  --sow-range-thumb-border: 2px solid var(--sow-control-accent-bright);
-  --sow-range-thumb-shadow:
-    0 4px 12px rgb(0 0 0 / 85%),
-    0 0 12px color-mix(in srgb, var(--sow-control-accent) 45%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 45%),
-    inset 0 -1px 0 rgb(0 0 0 / 70%);
+  --sow-range-thumb-border: 1px solid color-mix(in srgb, var(--sow-control-accent) 62%, #14161b);
+  --sow-range-thumb-shadow: inset 0 1px 0 rgb(255 255 255 / 34%),
+    inset 0 -1px 0 rgb(0 0 0 / 65%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 3px 8px rgb(0 0 0 / 55%);
   outline: none;
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]:hover::-webkit-slider-runnable-track,
 #sow-menu .sow-menu__settings-controls input[type="range"]:active::-webkit-slider-runnable-track {
   border-color: var(--sow-tactical-track-accent-border);
-  box-shadow:
-    var(--sow-tactical-track-shadow),
-    0 0 14px color-mix(in srgb, var(--sow-control-accent) 42%, transparent),
-    0 1px 0 rgb(255 255 255 / 12%);
+  box-shadow: var(--sow-tactical-track-shadow);
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]:hover::-moz-range-track,
 #sow-menu .sow-menu__settings-controls input[type="range"]:active::-moz-range-track {
   border-color: var(--sow-tactical-track-accent-border);
-  box-shadow:
-    var(--sow-tactical-track-shadow),
-    0 0 14px color-mix(in srgb, var(--sow-control-accent) 42%, transparent),
-    0 1px 0 rgb(255 255 255 / 12%);
+  box-shadow: var(--sow-tactical-track-shadow);
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]::-webkit-slider-thumb {
-  background:
-    repeating-linear-gradient(
+  background: repeating-linear-gradient(
         90deg,
         transparent,
         transparent 3px,
-        rgb(255 255 255 / 32%) 3px,
-        rgb(255 255 255 / 32%) 5px
+        color-mix(in srgb, var(--sow-control-accent-bright) 62%, transparent) 3px,
+        color-mix(in srgb, var(--sow-control-accent-bright) 62%, transparent) 5px
       )
       center / 13px 14px no-repeat,
-    linear-gradient(145deg, #283344 0%, #10151e 100%);
+    linear-gradient(180deg, #343a46, #14171d);
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]::-moz-range-thumb {
-  background:
-    repeating-linear-gradient(
+  background: repeating-linear-gradient(
         90deg,
         transparent,
         transparent 3px,
-        rgb(255 255 255 / 32%) 3px,
-        rgb(255 255 255 / 32%) 5px
+        color-mix(in srgb, var(--sow-control-accent-bright) 62%, transparent) 3px,
+        color-mix(in srgb, var(--sow-control-accent-bright) 62%, transparent) 5px
       )
       center / 13px 14px no-repeat,
-    linear-gradient(145deg, #283344 0%, #10151e 100%);
+    linear-gradient(180deg, #343a46, #14171d);
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]:hover::-webkit-slider-thumb,
 #sow-menu .sow-menu__settings-controls input[type="range"]:hover::-moz-range-thumb {
-  border-color: #ffffff;
+  border-color: var(--sow-control-accent-bright);
   transform: scale(1.08);
-  box-shadow:
-    0 4px 16px rgb(0 0 0 / 90%),
-    0 0 18px color-mix(in srgb, var(--sow-control-accent-bright) 75%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 65%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 42%),
+    inset 0 -1px 0 rgb(0 0 0 / 65%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 5px 12px rgb(0 0 0 / 58%);
 }
 
 #sow-menu .sow-menu__settings-controls input[type="range"]:active::-webkit-slider-thumb,
 #sow-menu .sow-menu__settings-controls input[type="range"]:active::-moz-range-thumb {
   cursor: grabbing;
-  border-color: #ffffff;
+  border-color: var(--sow-control-accent-bright);
   transform: scale(1.15);
-  box-shadow:
-    0 6px 22px rgb(0 0 0 / 95%),
-    0 0 24px color-mix(in srgb, var(--sow-control-accent-bright) 95%, transparent),
-    0 0 10px #ffffff,
-    inset 0 1px 0 rgb(255 255 255 / 80%);
-  filter: brightness(1.15);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 48%),
+    inset 0 -1px 0 rgb(0 0 0 / 65%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 7px 16px rgb(0 0 0 / 62%);
+  filter: brightness(1.1);
 }
 
 #sow-menu .sow-menu__settings-switch-row {
@@ -425,12 +433,10 @@
 
 .sow-menu__settings-dropdown .sow-control-dropdown__trigger {
   height: 40px;
-  border-top-color: color-mix(in srgb, var(--sow-control-accent) 42%, transparent);
   border-radius: 7px;
   background: var(--sow-button-dark-bg);
-  box-shadow:
-    var(--sow-button-dark-shadow),
-    inset 0 1px 0 rgb(255 255 255 / 5%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
 }
 
 .sow-menu__settings-modal .sow-menu__secondary:hover,
@@ -454,9 +460,12 @@
   flex-wrap: wrap;
   gap: 10px;
   padding: 8px 11px;
-  border: 1px solid var(--sow-tactical-surface-border);
+  border: 1px solid rgb(255 255 255 / 6%);
   border-radius: 8px;
-  background: var(--sow-tactical-surface-compact-bg);
+  background: linear-gradient(90deg, rgb(255 255 255 / 6%), rgb(255 255 255 / 1.5%) 70%),
+    rgb(4 6 9 / 34%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
 }
 
 .sow-menu__settings-account-deck .sow-menu__settings-hint {
@@ -479,17 +488,15 @@
   height: 8px;
   border-radius: 50%;
   background: #94a3b8;
-  box-shadow: 0 0 6px rgb(148 163 184 / 45%);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 45%);
 }
 
 .sow-menu__settings-account.is-linked .sow-menu__account-dot {
-  background: #22c55e;
-  box-shadow: 0 0 8px rgb(34 197 94 / 70%);
+  background: #7fd044;
 }
 
 .sow-menu__settings-account.is-pending .sow-menu__account-dot {
   background: var(--sow-control-accent-bright);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--sow-control-accent) 75%, transparent);
 }
 
 .sow-menu__account-value {
@@ -562,11 +569,11 @@
   align-items: center;
   justify-content: flex-start;
   padding: 8px 12px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border-soft);
+  border: 1px solid rgb(255 255 255 / 9%);
   border-radius: var(--sow-button-radius);
-  background: var(--sow-tactical-surface-compact-bg);
-  box-shadow: var(--sow-tactical-surface-compact-shadow);
+  background: linear-gradient(180deg, #22262e, #121419);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
   color: #f5f1e8;
   font: inherit;
   font-size: 12px;
@@ -586,13 +593,13 @@
 
 .sow-menu__settings-link:hover,
 .sow-menu__settings-link:focus-visible {
-  border-color: var(--sow-control-accent);
+  border-color: color-mix(in srgb, var(--sow-control-accent) 52%, #14161b);
   background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sow-control-accent) 16%, transparent),
-    var(--sow-tactical-panel-base)
-  );
-  color: var(--sow-control-accent-bright);
+      180deg,
+      color-mix(in srgb, var(--sow-control-accent) 22%, #1f232b),
+      color-mix(in srgb, var(--sow-control-accent) 8%, #101217)
+    );
+  color: #fff8e8;
   outline: var(--sow-tactical-focus-outline);
   outline-offset: var(--sow-tactical-focus-offset);
   transform: translateY(-1px);
@@ -610,9 +617,10 @@
   min-height: 40px;
   padding: 0;
   border-radius: 8px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  background: var(--sow-tactical-surface-compact-bg);
-  box-shadow: var(--sow-tactical-surface-compact-shadow);
+  border: 1px solid rgb(255 255 255 / 9%);
+  background: linear-gradient(180deg, #22262e, #121419);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
   color: #94a3b8;
   font-size: 0 !important;
   line-height: 0;
@@ -629,34 +637,21 @@
 
 .sow-menu__settings-link--social:hover,
 .sow-menu__settings-link--social:focus-visible {
-  border-color: var(--sow-tactical-surface-accent-border);
-  background: color-mix(in srgb, var(--sow-control-accent) 15%, transparent);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--sow-control-accent) 35%, transparent);
+  border-color: color-mix(in srgb, var(--sow-control-accent) 52%, #14161b);
+  background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sow-control-accent) 26%, #1f232b),
+      color-mix(in srgb, var(--sow-control-accent) 9%, #101217)
+    );
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 5px 12px rgb(0 0 0 / 40%);
   transform: translateY(-2px);
   outline: none;
 }
 
 .sow-menu__settings-link--social:active {
   transform: scale(0.95);
-}
-
-.sow-menu__settings-link--social::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 2px;
-  background: var(--sow-control-accent);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--sow-control-accent) 60%, transparent);
-}
-
-.sow-menu__settings-link--social:hover::after,
-.sow-menu__settings-link--social:focus-visible::after {
-  transform: scaleX(1);
 }
 
 .sow-menu__settings-link--social .sow-menu__settings-social-icon {
@@ -671,7 +666,7 @@
 
 .sow-menu__settings-link--social:hover .sow-menu__settings-social-icon,
 .sow-menu__settings-link--social:focus-visible .sow-menu__settings-social-icon {
-  filter: brightness(0) invert(1) drop-shadow(0 0 6px rgb(255 255 255 / 50%));
+  filter: brightness(0) invert(1);
   transform: scale(1.1);
 }
 
@@ -719,9 +714,12 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border: 1px solid rgb(236 104 78 / 55%);
+  border: 1px solid rgb(222 133 129 / 34%);
   border-radius: var(--sow-button-radius);
-  background: rgb(35 17 18 / 76%);
+  background: radial-gradient(120% 160% at 0% 0%, rgb(224 96 90 / 20%), transparent 60%),
+    rgb(22 11 12 / 88%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%);
 }
 
 .sow-menu__settings-confirm > strong {

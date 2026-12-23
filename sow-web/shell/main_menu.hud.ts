@@ -2563,19 +2563,19 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '  <output class="sow-hud__allocation-detail" id="sow-hud-army-allocation" for="sow-hud-slider" aria-hidden="true"></output>' +
       "</aside>" +
       '<aside class="sow-hud__right-rail" id="sow-hud-right-rail">' +
-      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" aria-label="' +
-      esc(SOW_t("hud.era_automation")) +
-      '" data-sow-tooltip="' +
-      esc(SOW_t("hud.era_automation")) +
-      '" data-sow-tooltip-placement="start">' +
-      hudIcon("bot") +
-      "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="toggle_leaderboard" aria-label="' +
       esc(SOW_t("hud.rankings")) +
       '" data-sow-tooltip="' +
       esc(SOW_t("hud.rankings")) +
       '" data-sow-tooltip-placement="start" data-sow-tooltip-tone="gold">' +
       hudIcon("rankings", "sow-hud__action-icon") +
+      "</button>" +
+      '  <button type="button" class="sow-hud__icon-btn sow-hud__era-entry" aria-label="' +
+      esc(SOW_t("hud.era_automation")) +
+      '" data-sow-tooltip="' +
+      esc(SOW_t("hud.era_automation")) +
+      '" data-sow-tooltip-placement="start">' +
+      hudIcon("bot") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +

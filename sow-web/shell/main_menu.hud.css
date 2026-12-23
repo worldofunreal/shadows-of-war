@@ -82,6 +82,12 @@ html[data-sow-skin][dir="rtl"]
   --sow-hud-top-edge: max(12px, var(--sow-sat));
   --sow-hud-right-edge: max(16px, var(--sow-sar));
   --sow-hud-toolbar-side-offset: 66px; /* 54px toolbar + 12px gap */
+  /* Rankings and the opened settings/inbox sheets share these established tints. */
+  --sow-tint-rankings: #f5d060;
+  --sow-tint-settings: #a9bdd1;
+  --sow-tint-inbox: #86d3c3;
+  --sow-top-settings-accent: #e9ce90;
+  --sow-top-inbox-accent: #d8a186;
   --sow-cyan: #38bdf8;
   --sow-red: #de8581;
   --sow-green: #a6c5a8;
@@ -296,6 +302,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 /* Shared player and economy plate. */
 .sow-hud__nameplate {
+  --sow-nameplate-light-x: 0%;
+  background:
+    radial-gradient(
+      85% 120% at var(--sow-nameplate-light-x) 0%,
+      color-mix(in srgb, var(--sow-gold) 17%, transparent) 0%,
+      transparent 70%
+    ),
+    var(--sow-tactical-surface-card-bg);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    var(--sow-tactical-card-shadow);
   position: absolute;
   container-type: inline-size;
   top: max(12px, var(--sow-sat));
@@ -315,6 +333,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[dir="rtl"] .sow-hud__nameplate {
+  --sow-nameplate-light-x: 100%;
 }
 
 .sow-hud__nameplate:hover,
@@ -347,12 +369,24 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border: 1px solid color-mix(in srgb, var(--sow-gold) 72%, transparent);
   box-shadow:
     0 0 0 2px rgb(5 10 13 / 88%),
-    0 0 14px color-mix(in srgb, var(--sow-gold) 26%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 16%);
+    0 3px 8px rgb(0 0 0 / 55%);
   background: var(--sow-tactical-surface-compact-bg);
   transition:
     border-color 180ms ease,
     box-shadow 180ms ease;
+}
+
+/* Bevel and lower shade painted over the portrait. */
+.sow-hud__nameplate-avatar-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, transparent 58%, rgb(5 8 12 / 48%) 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 34%),
+    inset 0 0 0 1px rgb(0 0 0 / 38%);
+  pointer-events: none;
 }
 
 .sow-hud__nameplate:hover .sow-hud__nameplate-avatar-wrap {
@@ -404,16 +438,17 @@ html[dir="rtl"] #sow-hud-dev-layer {
   isolation: isolate;
 }
 
-/* Liquid-glass top specular reflection tube over the troop bar. */
+/* Quarter marks, so the army's share of its cap reads at a glance. */
 .sow-hud__nameplate-bar::after {
   content: "";
   position: absolute;
-  inset-inline: 1px;
-  top: 1px;
-  height: 42%;
+  inset: 0;
   z-index: 2;
-  border-radius: 5px 5px 2px 2px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 2%));
+  background:
+    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 25% 0 / 1px 100% no-repeat,
+    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 50% 0 / 1px 100% no-repeat,
+    linear-gradient(rgb(0 0 0 / 42%), rgb(0 0 0 / 42%)) 75% 0 / 1px 100% no-repeat;
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / 28%);
   pointer-events: none;
 }
 
@@ -426,11 +461,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   width: 0;
   background: var(--sow-nameplate-troop-fill);
   border-radius: 6px;
-  border-inline-end: 1px solid rgb(230 255 170 / 70%);
-  box-shadow:
-    inset 0 1px 0 rgb(217 255 136 / 44%),
-    0 0 10px rgb(118 219 54 / 42%),
-    0 0 4px rgb(217 255 136 / 34%);
+  border-inline-end: 1px solid rgb(240 255 205 / 88%);
+  box-shadow: 0 0 6px rgb(118 219 54 / 30%);
 }
 
 /* The fill slides in from the bar's start: moving it costs no layout, unlike growing it. */
@@ -447,7 +479,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
   border-inline-end: 0;
-  box-shadow: inset 0 1px 0 rgb(217 255 136 / 38%);
+  box-shadow: none;
 }
 
 .sow-hud__nameplate-bar .sow-hud__nameplate-pending {
@@ -504,6 +536,15 @@ html[dir="rtl"] #sow-hud-dev-layer {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   min-width: 0;
+  border-radius: 5px;
+  /* One engraved strip with two hairline dividers. */
+  background:
+    linear-gradient(transparent, rgb(255 255 255 / 20%), transparent) 33.33% 50% / 1px 70% no-repeat,
+    linear-gradient(transparent, rgb(255 255 255 / 20%), transparent) 66.67% 50% / 1px 70% no-repeat,
+    rgb(4 6 9 / 58%);
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 70%),
+    0 1px 0 rgb(255 255 255 / 7%);
 }
 
 .sow-hud__nameplate-stat {
@@ -515,15 +556,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   height: 100%;
   padding: 0 4px;
   overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 11%);
-  border-top-color: rgb(255 255 255 / 16%);
+  border: 1px solid transparent;
   border-radius: 5px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 4%), transparent 60%),
-    var(--sow-tactical-surface-subcard-bg);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 8%),
-    0 2px 6px rgb(0 0 0 / 35%);
   color: #f5f1e8;
   font-size: 13px;
   font-weight: 750;
@@ -548,21 +582,19 @@ html[dir="rtl"] #sow-hud-dev-layer {
   flex: 0 0 auto;
 }
 
+/* Color names the resource: both gold cells are gold, troops match the bar. */
 .sow-hud__nameplate-stat--gold {
   color: var(--sow-coin);
-  border-bottom-color: rgb(245 197 66 / 26%);
 }
 .sow-hud__nameplate-stat--gold-rate {
-  color: #a9d79c;
-  border-bottom-color: rgb(169 215 156 / 24%);
+  color: #dcbf7e;
 }
 #sow-hud-nameplate-gold-rate.is-hero-active {
   color: var(--sow-coin);
   text-shadow: 0 0 8px rgb(255 210 80 / 65%);
 }
 .sow-hud__nameplate-stat--troop-rate {
-  color: var(--sow-cyan);
-  border-bottom-color: rgb(56 189 248 / 26%);
+  color: #b4e07f;
 }
 .sow-hud__nameplate-stat--gold.is-in-debt,
 .sow-hud__nameplate-stat--gold-rate.is-negative {
@@ -1693,6 +1725,37 @@ html[dir="rtl"] #sow-hud-dev-layer {
   box-shadow: 0 0 8px rgba(239, 68, 68, 0.75);
 }
 
+/* Only the glyphs change tint; the buttons keep their shared tactical fill. */
+.sow-hud__status-right > [data-command="toggle_settings"] .sow-hud__action-icon {
+  width: 28px;
+  height: 28px;
+  color: var(--sow-top-settings-accent);
+}
+
+.sow-hud__status-right > .sow-hud__inbox-pill .sow-hud__action-icon {
+  color: var(--sow-top-inbox-accent);
+}
+
+/* Right rail: tinted glyphs on neutral buttons; home wears the menu's Play fill. */
+.sow-hud__right-rail > [data-command="toggle_leaderboard"] .sow-hud__action-icon {
+  color: var(--sow-tint-rankings);
+}
+
+.sow-hud__right-rail > .sow-hud__era-entry .sow-hud__action-icon {
+  color: #b9a2ff;
+}
+
+.sow-hud__right-rail > .sow-hud__icon-btn[data-command="center_camera"],
+.sow-hud__right-rail > .sow-hud__icon-btn[data-command="center_camera"]:hover {
+  border-color: var(--sow-button-primary-border);
+  background: var(--sow-button-primary-bg);
+  color: var(--sow-button-primary-text);
+}
+
+.sow-hud__right-rail > [data-command="center_camera"] .sow-hud__action-icon {
+  filter: none;
+}
+
 .sow-hud__icon-btn.hidden,
 .sow-hud__icon-btn[hidden] {
   display: none !important;
@@ -2117,7 +2180,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   border-radius: var(--sow-tactical-surface-radius-compact);
   background: var(--sow-panel-card);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
     var(--sow-surface-shadow);
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
@@ -2150,9 +2214,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
   scrollbar-color: color-mix(in srgb, var(--sow-gold) 58%, transparent)
     transparent;
 }
-.sow-hud__operation.is-naval {
-  border-inline-start: 2.5px solid color-mix(in srgb, #7edbff 78%, transparent);
-}
 .sow-hud__operation {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) max-content max-content;
@@ -2161,10 +2222,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
   min-width: 0;
   min-height: 48px;
   padding: 3px 6px;
-  border: 1px solid var(--sow-tactical-surface-border);
+  /* One tone says the direction: red comes at you, blue is yours. */
+  --sow-op-tone: #a9bdd1;
+  border: 1px solid color-mix(in srgb, var(--sow-op-tone) 24%, transparent);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  background: var(--sow-tactical-surface-subcard-bg);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--sow-op-tone) 20%, transparent),
+      transparent 72%
+    ),
+    rgb(4 6 9 / 38%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
   animation: sow-hud-op-row-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes sow-hud-op-row-in {
@@ -2177,16 +2246,18 @@ html[dir="rtl"] #sow-hud-dev-layer {
     transform: translateY(0);
   }
 }
-.sow-hud__operation.is-incoming {
-  border-inline-start: 2.5px solid #f87171;
-  border-color: rgb(248 113 113 / 28%);
+html[dir="rtl"] .sow-hud__operation {
   background:
-    radial-gradient(
-      90% 100% at 0% 50%,
-      rgb(239 68 68 / 16%) 0%,
-      transparent 68%
+    linear-gradient(
+      270deg,
+      color-mix(in srgb, var(--sow-op-tone) 20%, transparent),
+      transparent 72%
     ),
-    var(--sow-tactical-surface-subcard-bg);
+    rgb(4 6 9 / 38%);
+}
+.sow-hud__operation.is-incoming {
+  --sow-op-tone: #f05252;
+  border-color: color-mix(in srgb, var(--sow-op-tone) 42%, transparent);
   position: relative;
   isolation: isolate;
 }
@@ -2198,8 +2269,8 @@ html[dir="rtl"] #sow-hud-dev-layer {
   z-index: -1;
   border-radius: inherit;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 4%),
-    inset 3px 0 12px rgb(239 68 68 / 22%);
+    inset 0 0 0 1px rgb(240 82 82 / 55%),
+    inset 0 0 14px rgb(240 82 82 / 24%);
   pointer-events: none;
   opacity: 0;
   animation: sow-hud-incoming-pulse 1.8s ease-in-out infinite alternate;
@@ -2210,14 +2281,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   }
 }
 .sow-hud__operation.is-outgoing {
-  border-inline-start: 2.5px solid var(--sow-cyan);
-  background:
-    radial-gradient(
-      90% 100% at 0% 50%,
-      rgb(56 189 248 / 12%) 0%,
-      transparent 68%
-    ),
-    var(--sow-tactical-surface-subcard-bg);
+  --sow-op-tone: #5fb4e8;
 }
 .sow-hud__operation.is-retreating {
   opacity: 0.68;
@@ -2231,10 +2295,12 @@ html[dir="rtl"] #sow-hud-dev-layer {
   width: 30px;
   height: 30px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 48%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sow-op-tone) 72%, #14161b);
   border-radius: 6px;
   background: rgb(255 255 255 / 6%);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 2px 5px rgb(0 0 0 / 45%);
 }
 .sow-hud__operation-portrait {
   width: 100%;
@@ -2257,10 +2323,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
   place-items: center;
   width: 15px;
   height: 15px;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sow-op-tone) 60%, #14161b);
   border-radius: 50%;
-  background: #10191d;
-  color: var(--sow-gold-bright);
+  background: #0d1015;
+  color: color-mix(in srgb, var(--sow-op-tone) 60%, #fff);
 }
 .sow-hud__operation-glyph svg {
   width: 10px;
@@ -2293,10 +2359,14 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__operation-troops {
   grid-column: 3;
   grid-row: 1;
-  color: #f3ead4;
+  color: #b4e07f;
   font-size: 11px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.sow-hud__operation.is-incoming .sow-hud__operation-troops {
+  color: #ffb4ae;
 }
 .sow-hud__operation-actions {
   grid-column: 4;
@@ -2312,13 +2382,10 @@ html[dir="rtl"] #sow-hud-dev-layer {
   height: 44px;
   flex: 0 0 44px;
   padding: 0;
-  border: 1px solid var(--sow-button-dark-border);
-  border-top-color: rgb(255 255 255 / 16%);
+  border: 1px solid rgb(255 255 255 / 11%);
   border-radius: 7px;
-  background: var(--sow-button-dark-bg);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 10%),
-    0 3px 8px rgb(0 0 0 / 42%);
+  background: linear-gradient(180deg, rgb(255 255 255 / 11%), rgb(255 255 255 / 4%));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
   color: #e9e5dc;
   cursor: pointer;
   transition:
@@ -2330,9 +2397,6 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__operation-action:hover:not(:disabled) {
   border-color: var(--sow-gold-bright);
   color: var(--sow-gold-bright);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 18%),
-    0 0 12px color-mix(in srgb, var(--sow-gold) 32%, transparent);
   transform: translateY(-1px);
 }
 .sow-hud__operation-action:active:not(:disabled) {
@@ -2349,20 +2413,17 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 .sow-hud__operation.is-incoming
   .sow-hud__operation-action[data-command="counter_attack"] {
-  border-color: rgb(248 113 113 / 52%);
-  background:
-    radial-gradient(circle at 50% 25%, rgb(239 68 68 / 22%), transparent 72%),
-    var(--sow-button-dark-bg);
-  color: #fca5a5;
+  border-color: #e2726c;
+  background: linear-gradient(180deg, #c23f3f, #84232a);
+  color: #fff;
 }
 .sow-hud__operation.is-incoming
   .sow-hud__operation-action[data-command="counter_attack"]:hover:not(:disabled) {
-  border-color: #fca5a5;
+  border-color: #ffc2bc;
+  background: linear-gradient(180deg, #d94d4b, #982a31);
   color: #fff;
-  box-shadow: 0 0 14px rgb(239 68 68 / 45%);
 }
 .sow-hud__operation-action[data-command="scuttle_fleet"] {
-  border-color: rgb(222 133 129 / 42%);
   color: #f0aaa5;
 }
 
@@ -2614,19 +2675,17 @@ html[dir="rtl"] #sow-hud-dev-layer {
   min-height: 58px;
   padding: 8px 12px;
   border-radius: var(--sow-tactical-surface-radius-compact);
+  /* One tone says the state: choosing, placed, running out, last seconds. */
+  --sow-deploy-tone: var(--sow-gold);
   background:
-    linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--sow-gold) 18%, transparent) 0%,
-      color-mix(in srgb, var(--sow-gold) 5%, transparent) 62%,
-      rgb(10 12 16 / 92%) 100%
+    radial-gradient(
+      75% 150% at 0% 0%,
+      color-mix(in srgb, var(--sow-deploy-tone) 22%, transparent),
+      transparent 100%
     ),
-    var(--sow-tactical-surface-subcard-bg);
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 48%, transparent);
-  border-top-color: color-mix(in srgb, var(--sow-gold-bright) 72%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 12%),
-    0 6px 20px rgb(0 0 0 / 45%);
+    rgb(4 6 9 / 34%);
+  border: 1px solid color-mix(in srgb, var(--sow-deploy-tone) 30%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
   text-align: start;
   transition:
     border-color 0.2s ease,
@@ -2639,31 +2698,17 @@ html[dir="rtl"] #sow-hud-dev-layer {
 }
 
 .sow-hud__deploy-panel[data-spawned="true"] {
+  --sow-deploy-tone: #7fd044;
   cursor: pointer;
-  border-color: color-mix(in srgb, #63c02d 56%, transparent);
-  border-top-color: color-mix(in srgb, #a4ea4a 76%, transparent);
-  background:
-    linear-gradient(
-      115deg,
-      rgb(99 192 45 / 18%) 0%,
-      rgb(99 192 45 / 5%) 62%,
-      rgb(10 12 16 / 92%) 100%
-    ),
-    var(--sow-tactical-surface-subcard-bg);
 }
 
 .sow-hud__deploy-panel[data-urgency="warning"] {
-  border-color: rgb(251 191 36 / 62%);
-  border-top-color: #fde047;
+  --sow-deploy-tone: #f59e0b;
 }
 
 .sow-hud__deploy-panel[data-urgency="critical"] {
-  border-color: rgb(248 113 113 / 74%);
-  border-top-color: #fca5a5;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 12%),
-    0 0 18px rgb(239 68 68 / 28%),
-    0 6px 20px rgb(0 0 0 / 50%);
+  --sow-deploy-tone: #ef4444;
+  border-color: color-mix(in srgb, var(--sow-deploy-tone) 72%, transparent);
 }
 
 .sow-hud__deploy-badge {
@@ -2672,37 +2717,19 @@ html[dir="rtl"] #sow-hud-dev-layer {
   width: 38px;
   height: 38px;
   border-radius: 7px;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 52%, transparent);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sow-gold) 24%, transparent),
-    color-mix(in srgb, var(--sow-gold) 6%, transparent)
-  );
-  color: var(--sow-gold-bright);
+  border: 1px solid color-mix(in srgb, var(--sow-deploy-tone) 50%, #14161b);
+  background:
+    radial-gradient(
+      90% 80% at 50% 0%,
+      color-mix(in srgb, var(--sow-deploy-tone) 30%, transparent),
+      transparent 100%
+    ),
+    var(--sow-tactical-track-bg);
+  color: color-mix(in srgb, var(--sow-deploy-tone) 72%, #fff);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 16%),
-    0 0 12px color-mix(in srgb, var(--sow-gold) 22%, transparent);
+    0 2px 5px rgb(0 0 0 / 45%);
   flex: 0 0 auto;
-}
-
-.sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-badge {
-  border-color: rgb(164 234 74 / 52%);
-  background: linear-gradient(
-    180deg,
-    rgb(99 192 45 / 28%),
-    rgb(36 110 16 / 14%)
-  );
-  color: #c4ff66;
-}
-
-.sow-hud__deploy-panel[data-urgency="critical"] .sow-hud__deploy-badge {
-  border-color: rgb(248 113 113 / 64%);
-  background: linear-gradient(
-    180deg,
-    rgb(239 68 68 / 28%),
-    rgb(153 27 27 / 16%)
-  );
-  color: #fca5a5;
 }
 
 .sow-hud__deploy-icon {
@@ -2729,10 +2756,11 @@ html[dir="rtl"] #sow-hud-dev-layer {
 .sow-hud__deploy-locate {
   margin-inline-start: auto;
   padding: 3px 9px;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 48%, transparent);
+  border: 1px solid var(--sow-button-dark-border);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  background: rgb(0 0 0 / 35%);
-  color: var(--sow-gold-bright);
+  background: var(--sow-button-dark-bg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
+  color: #fff8e8;
   font: inherit;
   font-size: 11px;
   font-weight: 800;
@@ -2764,18 +2792,14 @@ html[dir="rtl"] #sow-hud-dev-layer {
 
 .sow-hud__deploy-title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Never cut off: a long language wraps to a second, balanced line. */
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: 13px;
   font-weight: 850;
   letter-spacing: 0.06em;
   line-height: 1.15;
-  color: var(--sow-gold-bright);
-}
-
-.sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-title {
-  color: #f5f1e8;
+  color: #fff8e8;
 }
 
 .sow-hud__deploy-status {
@@ -2802,7 +2826,7 @@ html[dir="rtl"] #sow-hud-dev-layer {
   height: 8px;
   overflow: hidden;
   border-radius: 999px;
-  border: 1px solid var(--sow-tactical-track-accent-border);
+  border: 1px solid var(--sow-tactical-track-border);
   background: var(--sow-tactical-track-bg);
   box-shadow: var(--sow-tactical-track-shadow);
 }
@@ -2814,8 +2838,12 @@ html[dir="rtl"] #sow-hud-dev-layer {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  background: var(--sow-fill-construction-gradient);
-  box-shadow: var(--sow-fill-construction-shadow);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sow-deploy-tone) 62%, #fff),
+    var(--sow-deploy-tone) 55%,
+    color-mix(in srgb, var(--sow-deploy-tone) 70%, #000)
+  );
   transform-origin: left center;
   transform: scaleX(var(--sow-bar-ratio, 0));
   will-change: transform;
@@ -2846,24 +2874,6 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   }
 }
 
-.sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-fill {
-  background: linear-gradient(90deg, #2e8815 0%, #63c02d 55%, #c4ff66 100%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 42%),
-    0 0 10px rgb(99 192 45 / 38%);
-}
-
-.sow-hud__deploy-panel[data-urgency="warning"] .sow-hud__deploy-fill {
-  background: linear-gradient(90deg, #d97706 0%, #f59e0b 55%, #fde047 100%);
-}
-
-.sow-hud__deploy-panel[data-urgency="critical"] .sow-hud__deploy-fill {
-  background: linear-gradient(90deg, #b91c1c 0%, #ef4444 55%, #fca5a5 100%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 45%),
-    0 0 12px rgb(239 68 68 / 55%);
-}
-
 .sow-hud__deploy-timer-wrap {
   display: flex;
   align-items: center;
@@ -2872,24 +2882,9 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   min-height: 42px;
   padding: 4px 12px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 44%, transparent);
-  background: rgb(7 8 11 / 88%);
-  box-shadow:
-    inset 0 2px 5px rgb(0 0 0 / 72%),
-    0 1px 0 rgb(255 255 255 / 7%);
-}
-
-.sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-timer-wrap {
-  border-color: rgb(164 234 74 / 48%);
-}
-
-.sow-hud__deploy-panel[data-urgency="warning"] .sow-hud__deploy-timer-wrap {
-  border-color: rgb(251 191 36 / 70%);
-}
-
-.sow-hud__deploy-panel[data-urgency="critical"] .sow-hud__deploy-timer-wrap {
-  border-color: rgb(248 113 113 / 85%);
-  background: rgb(32 8 10 / 90%);
+  border: 1px solid var(--sow-tactical-track-border);
+  background: var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
 }
 
 .sow-hud__deploy-timer {
@@ -2964,9 +2959,16 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   border-bottom: 0;
   border-top-color: var(--sow-tactical-surface-accent-border);
   border-radius: 18px 18px 0 0;
-  background: var(--sow-panel-card);
+  background:
+    radial-gradient(
+      90% 240px at 0% 0%,
+      color-mix(in srgb, var(--sow-sheet-tint, var(--sow-gold)) 13%, transparent) 0%,
+      transparent 100%
+    ),
+    var(--sow-panel-card);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 12%),
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
     var(--sow-surface-shadow);
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
@@ -3022,18 +3024,29 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   animation: sow-hud-sheet-slot-cascade 260ms cubic-bezier(0.16, 1, 0.3, 1) 65ms both;
 }
 
-/* The settings sheet hosts fixed-position dropdowns (language, graphics). A
+/* Settings and rankings host fixed-position dropdowns. A
    filter or a held transform on the sheet or its scroll body makes it their
    containing block, which clips the listbox inside the body. Keep the entrance
    animation, not the held transform; no blur, as in the main menu settings. */
-.sow-hud__settings.sow-hud__sheet {
+:is(.sow-hud__settings, .sow-hud__leaderboard).sow-hud__sheet {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   animation-fill-mode: backwards;
 }
 
-.sow-hud__settings.sow-hud__sheet:not(.hidden) > .sow-hud__sheet-body {
+.sow-hud__settings.sow-hud__sheet:not(.hidden) > .sow-hud__sheet-body,
+.sow-hud__leaderboard.sow-hud__sheet:not(.hidden) > .sow-hud__leaderboard-toolbar {
   animation-fill-mode: backwards;
+}
+
+.sow-hud__leaderboard {
+  --sow-sheet-tint: var(--sow-tint-rankings);
+}
+.sow-hud__settings {
+  --sow-sheet-tint: var(--sow-tint-settings);
+}
+.sow-hud__inbox {
+  --sow-sheet-tint: var(--sow-tint-inbox);
 }
 
 .sow-hud__sheet.hidden,
@@ -3075,12 +3088,16 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   min-height: 52px;
   margin: 0;
   padding: 8px 10px 8px 14px;
-  border-bottom: 1px solid var(--sow-line);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sow-gold) 8%, transparent) 0%,
-    transparent 100%
-  );
+  border-bottom: 1px solid rgb(0 0 0 / 55%);
+  /* Engraved rule: dark border below, lit hairline above it. */
+  background:
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--sow-sheet-tint, var(--sow-gold)) 62%, transparent),
+        rgb(255 255 255 / 8%) 62%,
+        transparent
+      )
+      0 100% / 100% 1px no-repeat;
 }
 .sow-hud__sheet-title-group {
   display: flex;
@@ -3096,10 +3113,18 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--sow-gold) 36%, rgb(255 255 255 / 12%));
-  background: color-mix(in srgb, var(--sow-gold) 12%, rgb(255 255 255 / 4%));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
-  color: var(--sow-gold-bright);
+  border: 1px solid color-mix(in srgb, var(--sow-sheet-tint, var(--sow-gold)) 46%, #14161b);
+  background:
+    radial-gradient(
+      90% 80% at 50% 0%,
+      color-mix(in srgb, var(--sow-sheet-tint, var(--sow-gold)) 24%, transparent),
+      transparent 100%
+    ),
+    var(--sow-tactical-track-bg);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 16%),
+    0 2px 5px rgb(0 0 0 / 45%);
+  color: var(--sow-sheet-tint, var(--sow-gold-bright));
 }
 .sow-hud__sheet-title-icon {
   width: 18px;
@@ -3111,7 +3136,8 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--sow-gold-bright);
+  color: #fff8e8;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -3255,7 +3281,8 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   align-items: center;
   gap: 8px;
   padding: 4px 14px 10px;
-  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  border-bottom: 1px solid rgb(0 0 0 / 50%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 6%);
   overflow-x: auto;
   overflow-y: visible;
   scrollbar-width: none;
@@ -3278,16 +3305,16 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   height: 32px;
   padding: 4px 8px;
   font-size: 12px;
-  background: rgb(255 255 255 / 4%);
-  border: 1px solid rgb(255 255 255 / 10%);
+  background: var(--sow-tactical-track-bg);
+  border: 1px solid var(--sow-tactical-track-border);
   border-radius: 8px;
+  box-shadow: var(--sow-tactical-track-shadow);
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease;
 }
-.sow-hud__leaderboard-toolbar .sow-control-dropdown__trigger:hover {
-  background: rgb(255 255 255 / 8%);
-  border-color: rgb(255 255 255 / 22%);
+.sow-hud__leaderboard-toolbar .sow-control-dropdown__trigger:is(:hover, [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--sow-gold) 55%, transparent);
 }
 .sow-hud__leaderboard-toolbar
   .sow-control-dropdown.is-filtered
@@ -3332,14 +3359,15 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   min-height: 54px;
   overflow: hidden;
   padding: 8px 12px;
-  border: 1px solid rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 6%);
   border-radius: 12px;
-  background: rgb(255 255 255 / 3%);
+  background: linear-gradient(90deg, rgb(255 255 255 / 6%), rgb(255 255 255 / 1.5%) 70%), rgb(4 6 9 / 34%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%);
   font-size: 15px;
   cursor: pointer;
 }
 .sow-hud__player-card:hover {
-  background: rgb(255 255 255 / 5%);
+  background: linear-gradient(90deg, rgb(255 255 255 / 10%), rgb(255 255 255 / 3%) 70%), rgb(4 6 9 / 34%);
   border-color: color-mix(in srgb, var(--sow-gold) 38%, transparent);
 }
 .sow-hud__player-identity {
@@ -3366,7 +3394,10 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   border-radius: 8px;
   overflow: hidden;
   background: rgb(0 0 0 / 40%);
-  border: 1px solid rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 20%);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 62%),
+    0 2px 5px rgb(0 0 0 / 45%);
   display: grid;
   place-items: center;
 }
@@ -3420,7 +3451,7 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   color: var(--sow-gold-bright);
 }
 .sow-hud__player-troops {
-  color: #c0d4be;
+  color: #b4e07f;
 }
 .sow-hud__player-actions {
   display: flex;
@@ -3443,15 +3474,20 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   height: 14px;
 }
 .sow-hud__player-card.is-me {
-  border-color: color-mix(in srgb, var(--sow-gold) 40%, transparent);
-  background: color-mix(in srgb, var(--sow-gold) 7%, transparent);
+  border-color: color-mix(in srgb, var(--sow-gold) 58%, transparent);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--sow-gold) 24%, transparent), transparent 78%),
+    rgb(4 6 9 / 34%);
+}
+.sow-hud__player-card.is-me .sow-hud__player-avatar-wrap {
+  border-color: var(--sow-gold);
 }
 .sow-hud__player-card.is-dead {
   opacity: 0.4;
   filter: grayscale(1);
 }
 
-/* Leaderboard team cards: one neon card per team, tiled on the 2x2 board */
+/* Leaderboard team cards: one color-washed card per team, tiled on the 2x2 board */
 .sow-hud__player-card.sow-hud__team-summary {
   --sow-team-rgb: 148, 163, 184;
   display: grid;
@@ -3470,8 +3506,8 @@ html[dir="rtl"] .sow-hud__deploy-fill {
     radial-gradient(120% 90% at 0% 0%, rgba(var(--sow-team-rgb), 0.24), transparent 70%),
     linear-gradient(180deg, rgba(var(--sow-team-rgb), 0.08), rgba(0, 0, 0, 0.38));
   box-shadow:
-    0 0 18px rgba(var(--sow-team-rgb), 0.3),
-    inset 0 0 22px rgba(var(--sow-team-rgb), 0.12);
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    0 4px 12px rgb(0 0 0 / 40%);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   transition:
@@ -3487,8 +3523,8 @@ html[dir="rtl"] .sow-hud__deploy-fill {
 .sow-hud__player-card.sow-hud__team-summary:hover {
   border-color: rgba(var(--sow-team-rgb), 0.95);
   box-shadow:
-    0 0 24px rgba(var(--sow-team-rgb), 0.45),
-    inset 0 0 22px rgba(var(--sow-team-rgb), 0.18);
+    inset 0 1px 0 rgb(255 255 255 / 20%),
+    0 6px 16px rgb(0 0 0 / 50%);
 }
 .sow-hud__player-card.sow-hud__team-summary:focus-visible {
   outline: 2px solid rgba(var(--sow-team-rgb), 0.9);
@@ -3533,7 +3569,7 @@ html[dir="rtl"] .sow-hud__deploy-fill {
   font: 800 42px/0.95 var(--sow-ui-font);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
-  text-shadow: 0 0 14px rgba(var(--sow-team-rgb), 0.55);
+  text-shadow: 0 2px 4px rgb(0 0 0 / 70%);
 }
 @media (max-width: 599px) {
   .sow-hud__player-card.sow-hud__team-summary {
@@ -3579,7 +3615,6 @@ html[dir="rtl"] .sow-hud__deploy-fill {
     color-mix(in srgb, var(--sow-gold) 15%, transparent) 0%,
     rgba(255, 255, 255, 0.03) 100%
   );
-  box-shadow: 0 0 14px color-mix(in srgb, var(--sow-gold) 18%, transparent);
 }
 .sow-hud__duelist-badge {
   display: inline-flex;
@@ -5033,7 +5068,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     font-size: 14px;
     border: 1px solid rgb(255 255 255 / 7%);
     border-radius: 9px;
-    background: rgb(255 255 255 / 3%);
+    background: linear-gradient(180deg, rgb(255 255 255 / 5%), rgb(255 255 255 / 1.5%)), rgb(4 6 9 / 34%);
     transition:
       border-color 140ms ease,
       background-color 140ms ease;
@@ -5043,7 +5078,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
   }
   .sow-hud__settings .sow-hud__setting-row:hover {
     border-color: color-mix(in srgb, var(--sow-gold) 28%, rgb(255 255 255 / 12%));
-    background: rgb(255 255 255 / 5%);
+    background: linear-gradient(180deg, rgb(255 255 255 / 9%), rgb(255 255 255 / 3%)), rgb(4 6 9 / 34%);
   }
   .sow-hud__settings .sow-hud__setting-card--slider {
     gap: 5px;
@@ -5213,7 +5248,7 @@ html[dir="rtl"] .sow-hud__dev-play::before {
     font-size: 12.5px;
     border: 1px solid rgb(255 255 255 / 7%);
     border-radius: 8px;
-    background: rgb(255 255 255 / 3%);
+    background: linear-gradient(180deg, rgb(255 255 255 / 5%), rgb(255 255 255 / 1.5%)), rgb(4 6 9 / 34%);
   }
   .sow-hud__settings .sow-hud__setting-row + .sow-hud__setting-row {
     border-top: 1px solid rgb(255 255 255 / 7%);
@@ -10664,7 +10699,8 @@ html[dir="rtl"] .sow-hud__notification.is-leaving {
   .sow-hud__deploy-locate {
     padding: 3px 7px;
   }
-  .sow-hud__deploy-locate-label {
+  .sow-hud__deploy-locate-label,
+  .sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-title {
     display: none;
   }
   .sow-hud__deploy-timer-wrap,
@@ -11193,6 +11229,14 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__dock-inner {
   order: 2;
   flex: 1 0 100%;
 }
+/* Small screens say one thing at a time: the order first, then only READY. */
+#sow-hud[data-compact="true"]
+  :is(
+    .sow-hud__deploy-locate-label,
+    .sow-hud__deploy-panel[data-spawned="true"] .sow-hud__deploy-title
+  ) {
+  display: none;
+}
 
 /* Compact troop rail: taller slider so the ratio is easy to drag. */
 #sow-hud[data-compact="true"] .sow-hud__rail-card {
@@ -11501,8 +11545,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
     letter-spacing: 0.03em;
   }
   #sow-hud[data-compact="true"] .sow-hud__deploy-status {
-    padding: 1px 5px;
-    font-size: 8px;
+    padding: 1px 6px;
+    font-size: 10px;
   }
   #sow-hud[data-compact="true"] .sow-hud__deploy-locate {
     padding: 2px 6px;
@@ -12440,8 +12484,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   background: var(--sow-panel-card);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 14%),
-    0 -10px 38px rgb(0 0 0 / 74%),
-    0 0 28px color-mix(in srgb, var(--sow-era-accent) 18%, transparent);
+    inset 0 -1px 0 rgb(0 0 0 / 55%),
+    0 -10px 38px rgb(0 0 0 / 74%);
   backdrop-filter: blur(var(--sow-tactical-surface-blur));
   -webkit-backdrop-filter: blur(var(--sow-tactical-surface-blur));
   color: #f4efe2;
@@ -12601,8 +12645,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   letter-spacing: 0.02em;
   color: #fff8e8;
   text-shadow:
-    0 0 18px color-mix(in srgb, var(--sow-era-accent) 52%, transparent),
-    0 2px 10px #000c;
+    0 1px 0 rgb(0 0 0 / 80%),
+    0 3px 10px #000c;
 }
 
 .sow-era__prompt {
@@ -12629,12 +12673,21 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   grid-template-columns: 52px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 28%, var(--sow-tactical-surface-border));
-  border-inline-start: 3px solid color-mix(in srgb, var(--sow-era-accent) 78%, transparent);
+  padding-block: 9px;
+  padding-inline: 13px 11px;
+  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 30%, #14161b);
   border-radius: var(--sow-tactical-surface-radius-compact);
-  background: var(--sow-tactical-surface-subcard-bg);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 4px 12px rgb(0 0 0 / 38%);
+  background:
+    radial-gradient(
+      70% 130% at 0% 0%,
+      color-mix(in srgb, var(--sow-era-accent) 13%, transparent),
+      transparent 100%
+    ),
+    var(--sow-tactical-surface-subcard-bg);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 9%),
+    inset 0 -1px 0 rgb(0 0 0 / 50%),
+    0 4px 12px rgb(0 0 0 / 38%);
   color: inherit;
   font: inherit;
   text-align: start;
@@ -12656,7 +12709,7 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-era__card.is-safe {
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--sow-era-accent) 12%, transparent), transparent 65%),
+    linear-gradient(135deg, color-mix(in srgb, var(--sow-era-accent) 22%, transparent), transparent 70%),
     var(--sow-tactical-surface-subcard-bg);
 }
 
@@ -12713,7 +12766,10 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
     radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--sow-era-accent) 26%, transparent), transparent 72%),
     var(--sow-tactical-track-bg);
   color: var(--sow-era-accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 2px 5px rgb(0 0 0 / 45%);
 }
 
 .sow-era__card-glyph {
@@ -12794,8 +12850,9 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   align-items: center;
   gap: 10px;
   padding: 8px 12px 10px;
-  border-top: 1px solid var(--sow-tactical-surface-border);
-  background: rgb(0 0 0 / 18%);
+  border-top: 1px solid rgb(0 0 0 / 55%);
+  background: rgb(0 0 0 / 24%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
 }
 
 .sow-era__timer {
@@ -12809,7 +12866,12 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 .sow-era__timer i {
   display: block;
   height: 100%;
-  background: var(--sow-era-accent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sow-era-accent) 70%, #fff),
+    var(--sow-era-accent) 55%,
+    color-mix(in srgb, var(--sow-era-accent) 72%, #000)
+  );
   transform-origin: left center;
   animation-name: sow-era-timer;
   animation-timing-function: linear;
@@ -12912,9 +12974,10 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   gap: 6px;
   min-height: 34px;
   padding: 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--sow-era-accent) 24%, var(--sow-tactical-surface-border));
+  border: 1px solid var(--sow-tactical-track-border);
   border-radius: 8px;
-  background: var(--sow-tactical-surface-subcard-bg);
+  background: var(--sow-tactical-track-bg);
+  box-shadow: var(--sow-tactical-track-shadow);
   color: rgba(244, 239, 226, 0.88);
   font: 900 11px/1.1 inherit;
   letter-spacing: 0.04em;
@@ -12943,9 +13006,15 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 
 .sow-council__preset.is-active {
   border-color: var(--sow-era-accent);
-  background: color-mix(in srgb, var(--sow-era-accent) 24%, rgb(12 16 22 / 94%));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sow-era-accent) 46%, #14181f),
+    color-mix(in srgb, var(--sow-era-accent) 22%, #0d1015)
+  );
   color: #fff8eb;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    0 2px 5px rgb(0 0 0 / 45%);
 }
 
 .sow-council__grid {
@@ -12957,7 +13026,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
 .sow-council__module {
   grid-template-columns: 44px minmax(0, 1fr) auto;
   min-height: 60px;
-  padding: 9px 11px;
   gap: 10px;
 }
 
@@ -13050,7 +13118,6 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
     justify-items: center;
     text-align: center;
     padding: 24px 10px 12px;
-    border-inline-start-width: 1px;
     border-top: 2px solid color-mix(in srgb, var(--sow-era-accent) 75%, transparent);
   }
   .sow-era__cards .sow-era__card-art {
@@ -13108,7 +13175,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   .sow-era__cards .sow-era__card {
     grid-template-columns: 40px minmax(0, 1fr);
     gap: 7px;
-    padding: 7px 8px;
+    padding-block: 7px;
+    padding-inline: 10px 8px;
     min-height: 0;
   }
   .sow-era__cards .sow-era__card-art {
@@ -13149,7 +13217,8 @@ html[dir="rtl"] #sow-hud[data-compact="true"] .sow-hud__request-toasts {
   .sow-council__module {
     grid-template-columns: 36px minmax(0, 1fr) auto;
     min-height: 44px;
-    padding: 6px 8px;
+    padding-block: 6px;
+    padding-inline: 10px 8px;
     gap: 7px;
   }
   .sow-council__module-icon {

@@ -3566,10 +3566,11 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 
 .sow-purchase-modal__copy h2 {
   max-width: 13ch;
-  color: #fff;
+  color: #fff8e8;
   font-size: clamp(32px, 4vw, 52px);
   line-height: 0.94;
   text-wrap: balance;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 65%);
 }
 
 .sow-purchase-modal__price {
@@ -3577,13 +3578,13 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   align-items: center;
   gap: 8px;
   margin: 0;
-  color: #fde047;
+  color: #f5d898;
   font-size: clamp(26px, 4vw, 40px);
   font-variant-numeric: tabular-nums;
 }
 
 .sow-purchase-modal__price--crown {
-  color: #fde047;
+  color: #f5d898;
 }
 
 .sow-purchase-modal__price--gem {
@@ -4056,18 +4057,22 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   min-width: 0;
   overflow: hidden;
   padding: clamp(12px, 2.4vw, 24px);
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  border-inline-start: 3px solid var(--sow-control-accent-bright);
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 32%, #17191f);
   border-radius: 10px;
-  background: var(--sow-tactical-surface-card-bg);
-  box-shadow:
-    var(--sow-tactical-modal-shadow),
-    0 0 24px color-mix(in srgb, var(--sow-tactical-accent) 14%, transparent);
+  background: radial-gradient(
+        320px 200px at 0% 0%,
+        color-mix(in srgb, var(--sow-tactical-accent) 18%, transparent),
+        transparent 76%
+      ),
+    linear-gradient(180deg, rgb(23 26 33 / 96%), rgb(10 11 15 / 97%));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 18px 40px rgb(0 0 0 / 58%);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   justify-content: flex-start;
   gap: 0;
+  padding-inline-start: calc(clamp(12px, 2.4vw, 24px) + 2px);
 }
 
 .sow-purchase-modal.is-leader .sow-purchase-modal__copy .sow-menu__modal-head {
@@ -4133,6 +4138,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
     width: auto;
     max-height: calc(100% - 24px);
     padding: clamp(10px, 3.4vw, 16px);
+    padding-inline-start: calc(clamp(10px, 3.4vw, 16px) + 2px);
   }
 
   .sow-purchase-modal.is-leader .sow-purchase-modal__copy .sow-menu__modal-head {
