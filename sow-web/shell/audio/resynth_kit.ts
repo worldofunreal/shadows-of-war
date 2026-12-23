@@ -79,6 +79,7 @@ export function renderCalibratedNoiseBand(
     hop: number,
     band: CalibratedNoiseBand,
     seedBase: number,
+    envSmooth = 1,
 ): void {
     const [hz, width, peakInt, normInt, corrInt, startFr, qL, qR] = band;
     const nFr = qL.length;
@@ -99,8 +100,8 @@ export function renderCalibratedNoiseBand(
 
     let s0 = (seedBase | 0) || 1337;
     let s1 = ((Math.imul(seedBase, 0x9e3779b1) ^ 0x5bd1e995) | 0) || 7919;
-    let Ln1 = 0, Ln2 = 0, Lx1 = 0, Lx2 = 0, Ly1 = 0, Ly2 = 0;
-    let Rn1 = 0, Rn2 = 0, Rx1 = 0, Rx2 = 0, Ry1 = 0, Ry2 = 0;
+    let Ln1 = 0, Ln2 = 0, Lx1 = 0, Lx2 = 0, Ly1 = 0, Ly2 = 0, smL = 0;
+    let Rn1 = 0, Rn2 = 0, Rx1 = 0, Rx2 = 0, Ry1 = 0, Ry2 = 0, smR = 0;
     const { left, right } = target;
 
     for (let i = -warm; i < endSmp - startSmp; i++) {
@@ -130,8 +131,15 @@ export function renderCalibratedNoiseBand(
             const frac = pos - f0;
             const eL = ((qL[f0] + (qL[f1] - qL[f0]) * frac) / 255) * peak * norm;
             const eR = ((qR[f0] + (qR[f1] - qR[f0]) * frac) / 255) * peak * norm;
-            left[startSmp + i] += Ly * eL;
-            right[startSmp + i] += Ry * eR;
+            if (envSmooth < 1) {
+                smL += (eL - smL) * envSmooth;
+                smR += (eR - smR) * envSmooth;
+                left[startSmp + i] += Ly * smL;
+                right[startSmp + i] += Ry * smR;
+            } else {
+                left[startSmp + i] += Ly * eL;
+                right[startSmp + i] += Ry * eR;
+            }
         }
     }
 }
@@ -187,12 +195,13 @@ export function buildMixedBuffer(
     return buffer;
 }
 
-/** Play a mixed stereo `AudioBuffer` into `v.out` with optional micro `playbackRate` jitter. */
+/** Play a mixed stereo `AudioBuffer` into `v.out` with optional micro `playbackRate` jitter & low-pass cutoff. */
 export function playResynthBuffer(
     v: VoiceRenderCtx,
     buffer: AudioBuffer,
     gain: number,
     playbackRate = 1,
+    lowpassHz?: number,
 ): void {
     const rate = Math.max(0.5, Math.min(2.0, playbackRate));
     const src = v.ctx.createBufferSource();
@@ -200,7 +209,16 @@ export function playResynthBuffer(
     src.playbackRate.setValueAtTime(rate, v.now);
     const env = v.ctx.createGain();
     env.gain.setValueAtTime(gain, v.now);
-    src.connect(env);
+    if (lowpassHz != null && lowpassHz < 16000) {
+        const lp = v.ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(Math.max(180, lowpassHz), v.now);
+        lp.Q.setValueAtTime(0.65, v.now);
+        src.connect(lp);
+        lp.connect(env);
+    } else {
+        src.connect(env);
+    }
     env.connect(v.out);
     src.start(v.now);
     v.registerDuration(buffer.duration / rate);

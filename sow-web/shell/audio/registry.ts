@@ -395,8 +395,8 @@ export const CUE_REGISTRY: Record<AudioCueId, CueDefinition> = {
         category: "nuke",
         priority: "critical",
         spatial: true,
-        cooldownMs: 220,
-        gain: 0.88,
+        cooldownMs: 360,
+        gain: 0.72,
         voiceWeight: 3,
     },
 

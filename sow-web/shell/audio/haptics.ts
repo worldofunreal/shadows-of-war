@@ -15,7 +15,7 @@
  * iPhone, during taps only. Haptics ignore the audio mute, they are not sound.
  */
 
-import { AudioCue, AUDIO_EVENT_STRIDE, type AudioCueId, UiHeroBrowseSubtype } from "./types.ts";
+import { AudioCue, AUDIO_EVENT_STRIDE, type AudioCueId, NukeAudioLevel, UiHeroBrowseSubtype } from "./types.ts";
 
 type Pattern = number | readonly number[];
 
@@ -65,6 +65,20 @@ const SPEC: Partial<Record<AudioCueId, (subtype: number, intensity: number) => H
     // Match outcome.
     [AudioCue.Victory]: () => ({ pattern: [40, 60, 40, 60, 140], critical: true }),
     [AudioCue.Defeat]: () => ({ pattern: [220, 90, 90], critical: true }),
+
+    // Heavy physical arrivals & nuclear detonations (distinct per bomb class).
+    [AudioCue.DeployTroops]: () => ({ pattern: [22, 32, 38], critical: true }),
+    [AudioCue.TransportLaunch]: () => ({ pattern: 14 }),
+    [AudioCue.TransportLanded]: () => ({ pattern: [16, 26, 24] }),
+    [AudioCue.NukeImpact]: (subtype) => {
+        if (subtype === NukeAudioLevel.Hydrogen) {
+            return { pattern: [50, 50, 95, 55, 110], critical: true };
+        }
+        if (subtype === NukeAudioLevel.MirvWarhead) {
+            return { pattern: 24, critical: true };
+        }
+        return { pattern: [38, 45, 70], critical: true };
+    },
 };
 
 let busyUntil = 0;

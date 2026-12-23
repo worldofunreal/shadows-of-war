@@ -10,6 +10,8 @@ import {
     finalizePcm,
     type StereoPcm,
 } from "./modal_kit.ts";
+import { playNukeImpactFx } from "./nuke_fx.ts";
+import { playWaterSplash } from "./water_fx.ts";
 import {
     AbilityAudioFamily,
     BetrayalSubtype,
@@ -407,12 +409,15 @@ export const playEmote = (v: VoiceRenderCtx, kind: number) => pEmote(v, String(k
 export const playMatchPhaseStart = (v: VoiceRenderCtx, kind: number) => pPhase(v, String(kind), 0.9);
 export const playActionError = (v: VoiceRenderCtx) => pErr(v, "0", 0.82);
 
-export const playTransportLaunch = (v: VoiceRenderCtx) => pTLaunch(v, "0", 0.82);
-export const playTransportLanded = (v: VoiceRenderCtx) => pTLand(v, "0", 0.84);
+export const playTransportLaunch = (v: VoiceRenderCtx) =>
+    playWaterSplash(v, { durSec: 0.85, gain: 0.72, plungeMul: 0.95, sprayMul: 0.85, lpHz: 4600 });
+export const playTransportLanded = (v: VoiceRenderCtx) =>
+    playWaterSplash(v, { durSec: 0.72, gain: 0.68, plungeMul: 1.12, sprayMul: 0.68, lpHz: 3400 });
 export const playFleetOrder = (v: VoiceRenderCtx, sub: number) => pFOrder(v, sub === FleetOrderSubtype.Patrol ? "1" : "0", 0.84);
 export const playFleetRecallOrScuttle = (v: VoiceRenderCtx, sub: number) =>
     pFRecall(v, sub === FleetOrderSubtype.Scuttle ? "1" : "0", 0.84);
-export const playWarshipSpawned = (v: VoiceRenderCtx) => pWSpawn(v, "0", 0.86);
+export const playWarshipSpawned = (v: VoiceRenderCtx) =>
+    playWaterSplash(v, { durSec: 1.05, gain: 0.76, plungeMul: 1.2, sprayMul: 0.8, lpHz: 4200 });
 export const playNavalShot = (v: VoiceRenderCtx) => pNShot(v, "0", 0.82);
 export const playNavalImpact = (v: VoiceRenderCtx) => pNImp(v, "0", 0.84);
 export const playNavalSink = (v: VoiceRenderCtx) => pNSink(v, "0", 0.88);
@@ -428,5 +433,4 @@ export const playSamIntercept = (v: VoiceRenderCtx, bomb: number) =>
 /** Subtype: tier − 1 (bits 0–1) | (grains − 1) << 2, as `SfxState::play_sam_launch` packs it. */
 export const playSamLaunch = (v: VoiceRenderCtx, sub: number) =>
     pSamLaunch(v, `${clamp((sub & 3) + 1, 1, 3)}:${clamp(((sub >> 2) & 3) + 1, 1, 3)}`, 0.8);
-export const playNukeImpact = (v: VoiceRenderCtx, level: number, int: number) =>
-    pNImpact(v, `${level}:${Math.round(clamp(int, 0.2, 1) * 2) / 2}`, 0.95);
+export const playNukeImpact = (v: VoiceRenderCtx, level: number, int: number) => playNukeImpactFx(v, level, int);

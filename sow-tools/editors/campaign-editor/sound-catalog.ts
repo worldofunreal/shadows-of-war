@@ -228,12 +228,14 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
 
   // ── Naval & Trade (11–20) ────────────────────────────────────────────
   [AudioCue.TransportLaunch]: {
-    description: "Despacho de tropas por mar (barco de transporte anfibio).",
+    description:
+      "Base WaterSplash corta (0.85 s) en código puro sin sizzle (LPF 4.6 kHz, 4 capas oscilando ±14%) + háptico suave.",
     recipeFile: "recipes/naval.ts",
     defaultIntensity: 0.7,
   },
   [AudioCue.TransportLanded]: {
-    description: "Desembarco de tropas en la costa objetivo.",
+    description:
+      "Base WaterSplash corta y grave (0.72 s, LPF 3.4 kHz, oscilación ±14%) + háptico doble de desembarco.",
     recipeFile: "recipes/naval.ts",
     defaultIntensity: 0.75,
   },
@@ -258,7 +260,8 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     ],
   },
   [AudioCue.WarshipSpawned]: {
-    description: "Botadura de un nuevo buque de guerra en un Port.",
+    description:
+      "Botadura WaterSplash pesada (1.05 s, plunge ×1.2, LPF 4.2 kHz, oscilación ±14%).",
     recipeFile: "recipes/naval.ts",
     defaultIntensity: 0.8,
   },
@@ -405,7 +408,8 @@ const CUE_META: Partial<Record<AudioCueId, RawCueMeta>> = {
     defaultIntensity: 0.8,
   },
   [AudioCue.NukeImpact]: {
-    description: "Detonación nuclear (escala de sub-bass y onda expansiva por nivel).",
+    description:
+      "Resíntesis estéreo en código puro (Atom 0.82×, Hydrogen 2 olas 0.58×/0.46×, MIRV 1.05×) con oscilación ±12%, LPF por zoom de cámara, tope de 3 colas simultáneas y hápticos por arma.",
     recipeFile: "recipes/nukes.ts",
     defaultIntensity: 0.9,
     burstIntervalMs: 650,
