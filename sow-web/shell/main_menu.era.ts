@@ -4,6 +4,7 @@
 // and Compact Landscape Mobile without blocking the battlefield.
 import { primeEraSounds } from "./audio/era_fx.ts";
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
+import { avatarImageAttribute } from "./avatar-presentation.ts";
 import { buildingLine, eraName } from "./building-lines.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
 import { asset, esc } from "./main_menu.core.ts";
@@ -18,35 +19,34 @@ import { renderHudIcon } from "./sow-icons.ts";
 
 type Send = (type: string, extra?: Record<string, string | number | boolean>) => boolean;
 
-// Icons mirror the live effects in sow-core era.rs: one-time effects and permanent bonuses
-// use icons that describe the benefit each card grants.
-const CARD_ICONS: Record<string, string> = {
-  terra_nullius: "ring_attack",
-  squatters_rights: "gold",
-  good_fences: "inbox",
-  civilizing_mission: "attack",
-  spoils_of_war: "inbox",
-  bread_and_circuses: "gold",
-  divine_right: "attack",
-  feudal_obligations: "inbox",
-  hold_the_line: "defense",
-  tactical_withdrawal: "troops",
-  royal_treasury: "inbox",
-  maritime_economy: "trading_post",
-  proudly_landlocked: "troops",
-  mass_mobilization: "troops",
-  perimeter_doctrine: "defense",
-  coal_and_steel: "upgrade",
-  peaceful_atom: "nuke",
-  mechanized_advance: "attack",
-  impenetrable_terrain: "defense",
-  shock_and_awe: "ring_spawn",
-  overpressure: "nuke",
-  military_industrial_complex: "upgrade",
-  mission_accomplished: "nuke",
-  end_of_history: "defense",
-  trade_corridors: "trading_post",
-};
+// Canonical Card::key values with square art under assets/art/policies.
+const CARD_ART_KEYS = new Set([
+  "terra_nullius",
+  "squatters_rights",
+  "good_fences",
+  "civilizing_mission",
+  "spoils_of_war",
+  "bread_and_circuses",
+  "divine_right",
+  "feudal_obligations",
+  "royal_treasury",
+  "tactical_withdrawal",
+  "hold_the_line",
+  "maritime_economy",
+  "proudly_landlocked",
+  "mass_mobilization",
+  "perimeter_doctrine",
+  "coal_and_steel",
+  "peaceful_atom",
+  "mechanized_advance",
+  "impenetrable_terrain",
+  "shock_and_awe",
+  "overpressure",
+  "military_industrial_complex",
+  "mission_accomplished",
+  "end_of_history",
+  "trade_corridors",
+]);
 
 /**
  * The Council settings mask is owned by `sow-core/src/era.rs`: economy bits 0–1,
@@ -288,7 +288,14 @@ function locale(): string {
 }
 
 function cardIcon(card: string, cls: string): string {
-  return renderHudIcon(CARD_ICONS[card] || "upgrade", cls);
+  if (!CARD_ART_KEYS.has(card)) return renderHudIcon("upgrade", cls);
+  return (
+    '<img class="' +
+    esc(cls) +
+    '" ' +
+    avatarImageAttribute(asset("shell/policies/" + card + ".webp")) +
+    ' alt="" aria-hidden="true" decoding="async" loading="lazy">'
+  );
 }
 
 /** Painted scenes are published under shell/eras (Renaissance still uses its crest). */
@@ -1105,10 +1112,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (open) {
       treeHeadKey = "";
       treeBodyKey = "";
-      if (changed) playUiCue(AudioCue.UiModalOpen);
+      if (changed) playUiCue(AudioCue.UiModalOpen, 1);
       renderTree();
     } else if (changed) {
-      playUiCue(AudioCue.UiModalClose);
+      playUiCue(AudioCue.UiModalClose, 1);
     }
   }
 
@@ -1126,7 +1133,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const cleanMask = nextMask & 0b111_1111_1111;
     optimisticMask = cleanMask;
     treeHeadKey = "";
-    playUiCue(AudioCue.UiClick);
+    playUiCue(AudioCue.UiClick, 3);
     renderTree();
     clearOptimisticSoon();
     send("set_council_mask", { mask: cleanMask });
@@ -1265,7 +1272,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         }, delayMs);
       }
     } else {
-      playUiCue(AudioCue.UiModalOpen);
+      playUiCue(AudioCue.UiModalOpen, 1);
       show();
     }
   }

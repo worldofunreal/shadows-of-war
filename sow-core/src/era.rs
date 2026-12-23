@@ -583,9 +583,9 @@ impl CouncilEconomy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CouncilAttack {
     Off,
-    /// Hunts tribes with a modest troop reserve and answers incoming attacks.
+    /// Takes free land and answers incoming attacks; never starts on a tribe or player.
     Passive,
-    /// Farms tribes harder and attacks weak neighbors; naval and nuke settings are separate.
+    /// Hunts tribes and attacks weak neighbors; naval and nuke settings are separate.
     Balanced,
     /// The Ghost brain unfiltered: any non-ally; sea automation adds landings.
     Aggressive,
@@ -701,8 +701,8 @@ impl PlayerEraCards {
         }
     }
 
-    /// Open-world FFA practice enables balanced economy and sea landings/warships, keeps attack passive
-    /// (the automator only defends; the lessons teach every attack) and keeps nukes manual.
+    /// Open-world FFA practice starts with economy and attack off (the lessons teach every action,
+    /// then the automator lesson turns them on) and nukes manual.
     pub(crate) fn for_deploy_ffa_practice() -> Self {
         Self {
             mask: (CouncilEconomy::Off as u16)
@@ -1273,11 +1273,10 @@ impl SowEngine {
                             a.owner_id == target && a.target_owner == player_id && !a.retreating
                         })
                 };
-                let tribe = target == 0
-                    || self
-                        .state
-                        .player(target)
-                        .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot);
+                let tribe = self
+                    .state
+                    .player(target)
+                    .is_some_and(|p| p.player_type == crate::player::PlayerType::Bot);
                 // Balanced swallows only the weak: fewer troops by a margin and less land.
                 let fair_game = || {
                     cards.council_attack() == CouncilAttack::Aggressive
@@ -1290,10 +1289,10 @@ impl SowEngine {
                             })
                 };
                 (target == 0 || !allied(target))
-                    && (if tribe {
+                    && (if target == 0 {
                         rank(Skill::HuntTribes) > 0
                     } else {
-                        rank(Skill::Offensive) > 0 && fair_game()
+                        rank(Skill::Offensive) > 0 && (tribe || fair_game())
                     } || rank(Skill::Retaliation) > 0 && attacking_me())
             }
             GameplayIntent::LaunchNuke { target_tile, .. } => {

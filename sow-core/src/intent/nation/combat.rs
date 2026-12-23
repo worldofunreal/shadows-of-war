@@ -17,7 +17,7 @@ const BOT_NAVAL_CHANCE_SALT: u64 = 0x4E41_5641_4C00_0003;
 const BOT_NAVAL_SOURCE_SALT: u64 = 0x4E41_5653_5243_0001;
 const VANILLA_TRIBE_TARGET_SALT: u64 = 0x5452_4942_455F_0001;
 const HUMAN_ATTACK_GRACE_MS: f64 = 120_000.0;
-// Passive keeps 15% of its standing troops home while farming tribes.
+// A Passive posture keeps 15% of its standing troops home when it hits a tribe.
 const PASSIVE_TRIBE_ATTACK_CAP: f64 = 0.85;
 
 struct NavalDecisionContext<'a> {
@@ -996,8 +996,11 @@ impl SowEngine {
                                             && retaliation.is_ready_at(self.state.tick)
                                     });
                                 let ghost_style_allows = match attack_style {
+                                    // The player's Council leaves tribes to Balanced; AI
+                                    // Ghosts still farm them.
                                     Some(crate::era::CouncilAttack::Passive) => {
-                                        is_tribe_target || is_defensive_target
+                                        is_defensive_target
+                                            || is_tribe_target && (id == 0 || p_me.is_ai_controlled)
                                     }
                                     Some(crate::era::CouncilAttack::Balanced) => {
                                         is_tribe_target
