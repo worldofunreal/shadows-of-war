@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><path id="claw" d="M28 3C8 6 9 30 26 33L28 28C19 24 18 12 28 3ZM36 3C56 6 55 30 38 33L36 28C45 24 46 12 36 3Z M24 19Q32 14 40 19L39 23Q32 19 25 23Z"/></defs>
+  <use href="#claw"/><use href="#claw" transform="rotate(120 32 33)"/><use href="#claw" transform="rotate(240 32 33)"/>
+  <circle cx="32" cy="33" r="3"/>
+</svg>

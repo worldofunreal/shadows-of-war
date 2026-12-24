@@ -4,6 +4,7 @@ pub(crate) mod motion;
 pub mod world;
 
 mod frame;
+pub(crate) use frame::SkinPreview;
 mod surface;
 pub(crate) mod text_atlases;
 pub use sow_render as gpu;

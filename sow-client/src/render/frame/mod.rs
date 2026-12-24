@@ -3,7 +3,13 @@ use crate::render::gpu::MapGlobals;
 use crate::render::world::blasts::launch::{Splash, waterline};
 use blade_graphics as gpu;
 
+mod skin_scene;
+mod skin_preview;
 mod ui;
+pub(crate) use skin_preview::SkinPreview;
+
+/// Frames the prewarmed match draws behind the hero draft before it goes idle.
+const DRAFT_WARMUP_FRAMES: u32 = 180;
 
 fn territory_blend_mode(
     player_type: sow_core::player::PlayerType,
@@ -68,6 +74,14 @@ fn pack_player_territory_color(rgb: [f32; 3], blend_mode: f32) -> u32 {
 
 impl SowApp {
     pub fn render_frame(&mut self, _event_loop: &dyn winit::event_loop::ActiveEventLoop) {
+        // Behind the opaque hero draft the match only needs to warm up. Leave the GPU to the cards.
+        if self.intro_draft_prewarm.is_some()
+            && self.ui.app.splash_state.done
+            && self.ui.app.splash_state.frames_drawn >= DRAFT_WARMUP_FRAMES
+        {
+            return;
+        }
+
         #[cfg(target_arch = "wasm32")]
         if crate::asset_config::AssetConfig::js_global_bool("SOW_TUTORIAL_RENDERER_UPGRADE_READY")
             && let (Some(renderer), Some(render_ctx)) =
@@ -138,6 +152,11 @@ impl SowApp {
 
         let sf = wanted.as_ref().map(|v| v.scale_factor).unwrap_or(1.0);
         crate::viewport::Viewport::from_configured(self, sf).sync_to_app(self);
+
+        if self.skin_preview_shown() {
+            self.draw_skin_preview(frame, sf);
+            return;
+        }
 
         // Camera, map grid, world sprites and DOM anchors use one frame transform.
         let now = web_time::Instant::now();

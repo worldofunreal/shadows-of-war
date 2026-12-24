@@ -214,13 +214,13 @@ const FLASH_ANNEX_BIT: u32 = 0x4000_0000;
 /// not fade in when the map appears. Any real hidden tick is far below this.
 const FADE_HIDDEN_SENTINEL: u32 = u32::MAX;
 
-// Sixteen 64px columns hold the store silhouettes (styles 10-25).
+// Two rows of sixteen 64px cells. See rasterize-territory-skins.py.
 const SKIN_ATLAS_SIZE: gpu::Extent = gpu::Extent {
     width: 1024,
-    height: 64,
+    height: 128,
     depth: 1,
 };
-const SKIN_ATLAS: &[u8; 1024 * 64] = include_bytes!("territory_skins.r8");
+const SKIN_ATLAS: &[u8; 1024 * 128] = include_bytes!("territory_skins.r8");
 
 impl MapRenderer {
     pub fn new(

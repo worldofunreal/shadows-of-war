@@ -237,8 +237,8 @@ img[data-skin-icon] {
 }
 
 :root[data-sow-skin="tiger"], img[data-skin-icon="tiger"] {
-  --sow-tactical-accent: #ec9c4f;
-  --sow-tactical-accent-bright: #ffdbab;
+  --sow-tactical-accent: #ff710b;
+  --sow-tactical-accent-bright: #ffbc54;
   --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
   --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
   --sow-skin-icon-plate: var(--sow-tactical-accent);
@@ -330,6 +330,114 @@ img[data-skin-icon] {
   --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
   --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
   --sow-skin-icon-plate: var(--sow-tactical-accent-bright);
+}
+
+:root[data-sow-skin="death_march"], img[data-skin-icon="death_march"] {
+  --sow-tactical-accent: #dc2626;
+  --sow-tactical-accent-bright: #ffad92;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="golden_empire"], img[data-skin-icon="golden_empire"] {
+  --sow-tactical-accent: #ffb800;
+  --sow-tactical-accent-bright: #ffe59b;
+  --sow-skin-pattern-size: 52px 52px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="spartan"], img[data-skin-icon="spartan"] {
+  --sow-tactical-accent: #c5232c;
+  --sow-tactical-accent-bright: #ffa68b;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="black_eclipse"], img[data-skin-icon="black_eclipse"] {
+  --sow-tactical-accent: #9333ea;
+  --sow-tactical-accent-bright: #e4baff;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="sakura"], img[data-skin-icon="sakura"] {
+  --sow-tactical-accent: #ff82b2;
+  --sow-tactical-accent-bright: #ffe0ed;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="ronin"], img[data-skin-icon="ronin"] {
+  --sow-tactical-accent: #f04422;
+  --sow-tactical-accent-bright: #ffb187;
+  --sow-skin-pattern-size: 52px 52px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="royal_flush"], img[data-skin-icon="royal_flush"] {
+  --sow-tactical-accent: #00b878;
+  --sow-tactical-accent-bright: #98ffdd;
+  --sow-skin-pattern-size: 52px 52px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="toxic"], img[data-skin-icon="toxic"] {
+  --sow-tactical-accent: #a3e635;
+  --sow-tactical-accent-bright: #eeffad;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="frostborn"], img[data-skin-icon="frostborn"] {
+  --sow-tactical-accent: #67e8f9;
+  --sow-tactical-accent-bright: #ddfcff;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="all_seeing"], img[data-skin-icon="all_seeing"] {
+  --sow-tactical-accent: #a855f7;
+  --sow-tactical-accent-bright: #e6c7ff;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="black_flag"], img[data-skin-icon="black_flag"] {
+  --sow-tactical-accent: #cbd5e1;
+  --sow-tactical-accent-bright: #f8fafc;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
+}
+
+:root[data-sow-skin="sweetheart"], img[data-skin-icon="sweetheart"] {
+  --sow-tactical-accent: #f43f8f;
+  --sow-tactical-accent-bright: #ffc6df;
+  --sow-skin-pattern-size: 40px 40px;
+  --sow-skin-pattern-layer: var(--sow-skin-svg-layer);
+  --sow-skin-pattern-ink: var(--sow-tactical-accent-bright);
+  --sow-skin-icon-plate: var(--sow-tactical-accent);
 }
 
 html,
@@ -1831,3 +1939,18 @@ html[dir="rtl"] .sow-analytics-consent--game {
   }
 }
 
+/* One drawn X for every panel's close button, instead of a thin text glyph. */
+.sow-close-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+}
+.sow-close-icon .sow-hud__glyph-ink {
+  display: none;
+}
+.sow-close-icon .sow-hud__glyph-face {
+  stroke: currentColor;
+  stroke-width: 3;
+}

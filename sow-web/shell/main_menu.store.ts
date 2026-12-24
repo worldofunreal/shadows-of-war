@@ -5,7 +5,7 @@ import {
     beginPurchaseSuccessReveal,
     dismissPurchaseModal as dismissShopModal,
     renderPurchaseModal as renderShopModal,
-    renderStoreTabs,
+    renderStorePage,
     resolvePurchaseModal as resolveShopModal,
     storeLeaderById,
     storeSkinById,
@@ -18,6 +18,7 @@ export {
     openSkinPurchase,
     renderLeaderPurchase,
     renderSkinPickerModal,
+    renderSkinPreviewModal,
     renderSkinsButton,
     STORE_TAB_ORDER,
     type StoreTab,
@@ -552,15 +553,13 @@ export function renderStore() {
               esc(SOW_t("store.restore_purchases")) +
               "</button>"
             : "";
-    const bodyHtml = renderStoreTabs();
 
     return (
         "<main class='sow-menu__main sow-menu__main--store' data-screen-panel='store'><section class='sow-menu__store-slot' data-store-slot aria-label='" +
         esc(SOW_t("store.shop")) +
         "'>" +
-        restoreAction +
         renderFeedback() +
-        bodyHtml +
+        renderStorePage(undefined, restoreAction) +
         "</section></main>"
     );
 }

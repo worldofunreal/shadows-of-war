@@ -677,13 +677,6 @@ svg.sow-wiki__entry-sprite {
   background: none;
 }
 
-/* The narrowest phones have no room beside the balances; there the wiki opens from Settings. */
-@media (max-width: 399px) {
-  #sow-menu .sow-menu__topbar-wiki {
-    display: none;
-  }
-}
-
 @media (max-width: 600px) {
   .sow-wiki-dialog {
     width: 100vw;

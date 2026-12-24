@@ -4906,7 +4906,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           production || {},
         );
         const closeBtnHtml =
-          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>';
+          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">' + hudIcon("close", "sow-hud__close-icon") + "</button>";
         card.className = "sow-hud__building-card sow-era-scene is-city-card";
         card.innerHTML =
           '<div class="sow-hud__building-card-head">' +
@@ -5001,7 +5001,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
               "</span>"
             : "";
         const closeBtnHtml =
-          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">×</button>';
+          '<button type="button" class="sow-hud__close-btn sow-hud__sheet-btn sow-hud__building-card-close" data-command="close_map_context_menu" aria-label="Close">' + hudIcon("close", "sow-hud__close-icon") + "</button>";
         const upgradeAllBtnHtml =
           isCityOverview && building.upgrade_all_max
             ? '<button type="button" class="sow-hud__city-upgrade-all-btn" data-upgrade-city-all-max="' +

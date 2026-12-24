@@ -1,53 +1,19 @@
-/* Keep navigation fixed. Only the active catalog scrolls inside the menu stage. */
-#sow-menu [data-screen-panel="store"].sow-jest-shop {
-  container: jest-shop / size;
-  overflow: hidden;
-  padding-bottom: 0;
+/* Jest adds the gem packs to the shared store page (main_menu.profile.css). */
+.sow-jest-shop .sow-menu__status { margin: 0 0 8px; }
+
+/* Three tabs with icons share the width of a phone. */
+#sow-menu .sow-jest-shop .sow-store__tabs { font-size: clamp(11px, 3.1cqw, 14px); }
+
+.sow-jest-shop .sow-store__tab {
+  gap: 5px;
+  padding-inline: 4px;
+  letter-spacing: 0.03em;
 }
 
-#sow-menu .sow-jest-shop .sow-menu__store-slot {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  max-width: 1350px;
-  gap: clamp(5px, 1.6cqh, 14px);
-}
-
-.sow-jest-shop .sow-menu__status { margin: 0; }
-
-#sow-menu [data-screen-panel="store"].sow-jest-shop .sow-store__tabs {
-  position: relative;
-  flex: none;
-  width: min(100%, 1080px);
-  align-self: center;
-  background: linear-gradient(165deg, #241d30, #100f18 68%);
-  border-color: #75618478;
-  border-top-color: #d2ae7299;
-  box-shadow: inset 0 1px #ffe5ae12, 0 4px 12px #0006;
-}
-
-#sow-menu .sow-jest-shop button.sow-store__tab {
-  flex: 1 1 0;
+.sow-jest-shop .sow-store__tab-label {
   min-width: 0;
-  padding: 5px clamp(3px, .9cqw, 12px);
-  gap: clamp(4px, .8cqw, 10px);
-  min-height: clamp(40px, 7cqh, 54px);
-  font-size: clamp(11px, 1.3cqw, 14px);
-  line-height: 1.1;
-  letter-spacing: .03em;
-  text-align: center;
-  white-space: normal;
-  text-wrap: balance;
   overflow-wrap: anywhere;
-  color: #c4bdd4;
-  touch-action: manipulation;
-}
-
-#sow-menu .sow-jest-shop button.sow-store__tab.is-active {
-  color: #fff0c6;
-  border-color: #f5be6480;
-  background: linear-gradient(175deg, #60412f, #2e2030);
-  box-shadow: inset 0 1px #ffebb538, 0 0 10px #e8ad4728;
+  text-align: center;
 }
 
 .sow-vault__icon {
@@ -57,21 +23,13 @@
   pointer-events: none;
 }
 
-.is-active .sow-vault__icon { color: #ffcf73; }
-[data-store-tab="gems"].is-active .sow-vault__icon { color: #f2a0ff; }
-
-#sow-menu [data-screen-panel="store"].sow-jest-shop .sow-store__tabpanel {
-  flex: 1 1 0;
-  min-height: 0;
-  margin: 0;
+/* The packs fill the screen under the tab bar, and only scroll if five do not fit. */
+#sow-menu [data-screen-panel="store"] .sow-store__tabpanel[data-store-tabpanel="gems"] {
+  container: vault / size;
+  height: calc(100cqh - var(--sow-store-bar));
   padding: 2px 4px 6px;
   overflow: hidden auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #ad915c73 transparent;
 }
-
-.sow-jest-shop [data-store-tabpanel="gems"] { container: vault / size; }
 
 #sow-menu .sow-store__buy[data-top-up] {
   opacity: 1;
@@ -83,80 +41,8 @@
 #sow-menu [data-top-up] .sow-store__currency-amount--insufficient { color: #f5cffd; }
 [data-top-up]::after { content: "+"; color: #ffd9ff; font-size: 1.15em; }
 
-/* Keep the current price and currency together even below a struck-through price. */
-#sow-menu .sow-jest-shop .sow-store__buy-row .sow-store__buy,
-#sow-menu .sow-jest-shop .sow-store__leader-buy .sow-store__buy,
-#sow-menu .sow-skin-picker .sow-store__buy-row .sow-store__buy {
-  padding: 4px;
-  gap: 2px;
-  font-size: clamp(11px, 1.55cqw, 13px);
-  letter-spacing: 0;
-  line-height: 1.1;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-#sow-menu .sow-jest-shop .sow-store__buy .sow-store__currency-icon,
-#sow-menu .sow-skin-picker .sow-store__buy .sow-store__currency-icon {
-  width: 1.25em;
-  height: 1.25em;
-}
-
-.sow-jest-shop .sow-store__bundle-showcase {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
-}
-
-.sow-jest-shop .sow-store__bundle-copy { overflow-wrap: anywhere; }
-
-@container jest-shop (max-width: 900px) {
+@container sow-store (max-width: 900px) {
   .sow-jest-shop .sow-store__tab-badge { display: none; }
-  .sow-jest-shop .sow-store__leader-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 308px), 1fr));
-  }
-}
-
-@container jest-shop (max-width: 620px) and (min-height: 341px) {
-  #sow-menu .sow-jest-shop button.sow-store__tab {
-    flex-direction: column;
-    font-size: clamp(10px, 2.7cqw, 12px);
-    letter-spacing: 0;
-    gap: 3px;
-  }
-  #sow-menu .sow-jest-shop button.sow-store__tab[data-store-tab="bundles"] { flex-grow: 1.32; }
-}
-
-@container jest-shop (max-width: 620px) and (max-height: 340px) {
-  #sow-menu .sow-jest-shop button.sow-store__tab:not(.is-active) {
-    flex: 0 0 clamp(44px, 15cqw, 76px);
-  }
-  .sow-jest-shop .sow-store__tab:not(.is-active) .sow-store__tab-label { display: none; }
-}
-
-@container jest-shop (max-width: 620px) {
-  .sow-jest-shop .sow-store__bundle-card { grid-template-columns: minmax(0, 1fr); }
-  .sow-jest-shop .sow-store__bundle-rail {
-    width: 100%;
-    padding: 8px 10px;
-    border-inline-start: 0;
-    border-top: 1px solid #ffffff12;
-  }
-  .sow-jest-shop .sow-store__bundle-rail .sow-store__bundle-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .sow-jest-shop .sow-store__bundle-top { flex-wrap: wrap; }
-  .sow-jest-shop .sow-store__bundle-visual { gap: 10px; }
-  .sow-jest-shop .sow-store__bundle-portrait {
-    width: clamp(42px, 13cqw, 56px);
-    height: clamp(42px, 13cqw, 56px);
-  }
-  .sow-jest-shop .sow-store__bundle-portrait.is-skin img { width: 85%; height: 85%; }
-}
-
-@container jest-shop (max-height: 340px) {
-  #sow-menu .sow-jest-shop button.sow-store__tab { min-height: 34px; }
-  .sow-jest-shop .sow-store__bundle-main { padding: 8px; gap: 6px; }
-  .sow-jest-shop .sow-store__section-head--meta { margin-bottom: 4px; }
 }
 
 .sow-vault {
@@ -224,13 +110,6 @@
     linear-gradient(175deg, #241933, #15101f 68%, #100d18) padding-box,
     linear-gradient(150deg, var(--trim), var(--rim) 26%, #30283d 59%, var(--rim)) border-box;
   box-shadow: inset 0 0 0 2px #090711a6, 0 6px 12px #0006;
-}
-
-.sow-vault__pack.is-featured {
-  --trim: #ffe59b;
-  --rim: #cd8a39;
-  --glow: 234 119 252;
-  box-shadow: inset 0 0 0 2px #1d101c, inset 0 0 20px #ffc25c19, 0 0 16px #ffb74a30;
 }
 
 /* Double rim and a cut gold inlay along the leading edge. */
@@ -362,18 +241,12 @@
   }
 }
 
-.sow-vault__pack.is-featured .sow-vault__bonus {
-  color: #361709;
-  background: linear-gradient(#fff0a6, #ecaa3d);
-}
-
 #sow-menu .sow-vault .sow-vault__pack .sow-store__buy {
   position: relative;
   align-self: center;
   width: 100%;
   min-height: clamp(44px, 8cqh, 54px);
   padding: 5px 3px;
-  border-radius: 7px;
   font-size: clamp(14px, 1.8cqw, 20px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;

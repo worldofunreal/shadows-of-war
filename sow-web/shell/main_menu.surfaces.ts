@@ -1,6 +1,7 @@
 // Default render surfaces. Portal builds (Poki, Jest) replace this module with
 // main_menu.poki.ts or main_menu.jest.ts, which export the same names.
 
+import { renderHudIcon } from "./sow-icons.ts";
 import {
     MAIN_NAV_ITEMS,
     asset,
@@ -291,7 +292,7 @@ export function renderSettings() {
         "</div>" +
         "<button class='sow-menu__icon-button sow-menu__settings-close' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button>" +
         "</div>" +
         "<div class='sow-menu__settings-body'>" +
         "<div class='sow-menu__settings-col sow-menu__settings-col--primary'>" +
@@ -709,6 +710,7 @@ export {
     renderLeaderPurchase,
     renderPurchaseModal,
     renderSkinPickerModal,
+    renderSkinPreviewModal,
     renderSkinsButton,
     renderStore,
     resolvePurchaseModal,

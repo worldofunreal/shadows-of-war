@@ -1,3 +1,4 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import {
     asset,
     currentScreen,
@@ -1310,7 +1311,8 @@ function renderHeroBiographyTab(leader: MenuLeader): string {
 }
 
 export function renderHeroInfoModal() {
-    if (!menuUi.heroInfoOpen) return "";
+    // It steps aside while a purchase is confirmed, like the skin PREVIEW.
+    if (!menuUi.heroInfoOpen || menuUi.purchaseModal) return "";
     const activeId =
         menuUi.heroInfoLeaderId ||
         (menuUi.tempSelectedRandom
@@ -1383,7 +1385,7 @@ export function renderHeroInfoModal() {
         "')\"></div>" +
         "<button class='sow-menu__icon-button sow-hero-info__close' type='button' data-command='close_hero_info' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button>" +
         "<div class='sow-hero-info__banner-copy'>" +
         renderHeroStatusTags(activeLeader, false) +
         "<h2>" +
@@ -1395,6 +1397,7 @@ export function renderHeroInfoModal() {
         "<div class='sow-hero-info__body'>" +
         bodyMarkup +
         "</div>" +
+        (activeRandom ? "" : renderLeaderPurchase(activeLeader)) +
         "</section></div>"
     );
 }

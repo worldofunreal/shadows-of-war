@@ -17,6 +17,7 @@ impl SowApp {
 
     fn release_client_game_gpu(&mut self) {
         self.gfx.avatars.end_match();
+        self.release_skin_preview();
         if let Some(render_ctx) = self.gfx.render_ctx.as_mut() {
             if let Some(sp) = self.gfx.prev_sync_point.take() {
                 let _ = render_ctx.context.wait_for(&sp, !0);
@@ -487,6 +488,7 @@ impl SowApp {
                             // Keep phase in Splash (`EnterGame` + `done`) while the simulation
                             // remains paused at tick 0 behind the Hero Draft modal until committed.
                             self.sim.paused = true;
+                            self.ui.app.splash_state.frames_drawn = 0;
                         } else if self.ui.app.splash_state.target_phase.is_none() {
                             self.ui.app.splash_state.target_phase =
                                 Some(crate::ClientPhase::Playing);

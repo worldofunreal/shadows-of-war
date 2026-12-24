@@ -1,19 +1,12 @@
-<?xml version="1.0" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN"
- "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
-<svg version="1.0" xmlns="http://www.w3.org/2000/svg"
- width="56.000000pt" height="56.000000pt" viewBox="0 0 56.000000 56.000000"
- preserveAspectRatio="xMidYMid meet">
-<metadata>
-Created by potrace 1.16, written by Peter Selinger 2001-2019
-</metadata>
-<g transform="translate(0.000000,56.000000) scale(0.100000,-0.100000)"
-fill="#000000" stroke="none">
-<path d="M331 485 c-6 -16 -14 -36 -17 -44 -3 -11 -14 -5 -40 20 l-36 34 7
--46 c6 -43 5 -46 -29 -73 -20 -15 -36 -35 -36 -45 0 -13 -19 -27 -60 -45 -33
--15 -60 -31 -60 -36 0 -5 12 -17 26 -27 22 -14 33 -15 67 -6 54 15 59 9 13
--13 -53 -26 -45 -37 20 -29 52 6 58 5 85 -21 22 -21 29 -37 29 -66 0 -43 10
--47 63 -25 76 32 128 105 140 195 5 42 4 44 -45 83 -37 29 -59 58 -83 107
-l-33 67 -11 -30z"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <g id="cheek" fill-rule="evenodd">
+      <path d="M32 7Q23 6 18 10C5 0-1 14 8 23L4 32 9 30 3 41 10 39 9 46 17 49Q23 60 32 60V53Q27 57 23 51Q28 52 32 48V45L26 40Q22 39 20 43L18 38Q13 37 10 33L19 35Q14 31 13 26L23 32 26 37 29 35 26 25 16 18 28 21 26 17 20 14 29 15 32 7Z
+               M11 19Q5 10 15 13Z M17 26L24 28Q23 32 17 26Z"/>
+      <path d="M11 23 24 25 28 33 23 32Q18 32 11 23ZM17 26Q20 31 24 29L23 28Z"/>
+      <path d="M16 45Q19 38 26 41L31 46Q26 51 21 47L24 45Z"/>
+    </g>
+  </defs>
+  <use href="#cheek"/><use href="#cheek" transform="translate(64) scale(-1 1)"/>
+  <path d="M32 9 35 16 32 27 29 16ZM25 38Q32 35 39 38L32 45Z"/>
 </svg>

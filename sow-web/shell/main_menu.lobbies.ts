@@ -1,3 +1,4 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import { rankEmblem, rankLabel, rankTier, renderRankedDuel } from "./main_menu.ranked.ts";
 import { avatarBackgroundCss, avatarImageAttribute, setAvatarImage } from "./avatar-presentation.ts";
 import {
@@ -485,6 +486,10 @@ export function renderPublicPanel(listName: string) {
     return (
         "" +
         "<section class='sow-menu__public'>" +
+        (listName === "home"
+            ? "<button type='button' hidden class='sow-menu__primary sow-guide-public' data-command='join_matchmaking'>" +
+              esc(SOW_t("menu.join")) + "</button>"
+            : "") +
         "<div class='sow-menu__lobbies' data-lobby-list='" +
         safeList +
         "' data-patch-preserve='lobby-list-" +
@@ -2719,7 +2724,7 @@ export function renderCreateMapPanel(): string {
         title +
         "</h2><button class='sow-menu__icon-button' type='button' data-command='close_create_map' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button></div>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button></div>" +
         "<div class='sow-create__map-filters'>" +
         "<label class='sow-control-search sow-create__map-search'>" +
         "<span class='sow-control-search__icon' aria-hidden='true'>" +

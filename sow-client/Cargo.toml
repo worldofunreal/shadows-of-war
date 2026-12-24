@@ -33,6 +33,7 @@ web-time = { workspace = true }
 image = { workspace = true }
 url = { workspace = true }
 blade-graphics = { git = "https://github.com/ohsalmeron/blade", rev = "b44b94d63a541e91261896a23864d41d5929d799" }
+bytemuck = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 wasm-bindgen = { workspace = true }
 console_error_panic_hook = { workspace = true }

@@ -569,6 +569,8 @@ impl SowApp {
         }
 
         let placement_can_confirm = self.building_placement_can_confirm();
+        // Also true behind the hero draft, so the first pass over names and faces is paid there.
+        let draw_overlays = self.should_draw_world();
         let mut foreground_text_start = None;
         if let Some(text) = &mut self.gfx.text_renderer {
             text.begin_frame();
@@ -609,7 +611,7 @@ impl SowApp {
                     self.input.tabletop.is_some() && relief_on,
                 );
             }
-            if self.ui.app.phase == ClientPhase::Playing {
+            if draw_overlays {
                 let overlays_started_at = crate::diag::startup_perf_timer();
                 foreground_text_start = crate::render::world::render_overlays(
                     text,

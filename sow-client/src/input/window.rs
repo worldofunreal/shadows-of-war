@@ -14,6 +14,9 @@ impl SowApp {
         event_loop: &dyn winit::event_loop::ActiveEventLoop,
         event: WindowEvent,
     ) {
+        if self.skin_preview_event(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if let Some(render_ctx) = self.gfx.render_ctx.as_mut() {

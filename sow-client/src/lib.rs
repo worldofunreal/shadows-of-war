@@ -358,10 +358,11 @@ impl ApplicationHandler for SowApp {
 
         event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
 
-        if matches!(
+        if (matches!(
             self.ui.app.phase,
             ClientPhase::Playing | ClientPhase::Splash
-        ) && let Some(win) = self.active_window()
+        ) || self.skin_preview_shown())
+            && let Some(win) = self.active_window()
         {
             win.request_redraw();
         }

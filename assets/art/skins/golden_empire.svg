@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path d="M32 5 37 11 32 17 27 11Z M10 44 3 19 17 29 19 15 26 31 32 19 38 31 45 15 47 29 61 19 54 44Q32 39 10 44Z
+    M32 28 27 34 32 39 37 34Z M12 48Q32 43 52 48L51 54Q32 50 13 54Z" fill-rule="evenodd"/>
+  <defs>
+    <path id="lily" d="M32 1C10 22 32 26 30 40H26C26 15 0 14 2 31Q3 42 15 38Q7 27 18 30L23 40H18V46H26Q24 53 15 55Q23 59 29 53L32 63 35 53Q41 59 49 55Q40 53 38 46H46V40H41L46 30Q57 27 49 38Q61 42 62 31C64 14 38 15 38 40H34C32 26 54 22 32 1Z"/>
+  </defs>
+  <use href="#lily" transform="translate(0 4) scale(.21)"/>
+  <use href="#lily" transform="translate(50 4) scale(.21)"/>
+  <path d="M32 53 36 57 32 61 28 57Z"/>
+</svg>

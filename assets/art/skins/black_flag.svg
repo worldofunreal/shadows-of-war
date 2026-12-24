@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><path id="sabre" d="M3 10Q1 32 41 51L38 56 42 58 46 54 54 60 59 55 50 49 54 44 50 41 46 46Q13 31 3 10Z"/></defs>
+  <use href="#sabre"/><use href="#sabre" transform="translate(64) scale(-1 1)"/>
+  <path fill-rule="evenodd" d="M14 16Q16 3 32 3Q48 3 50 16L46 28 39 30 38 36H34V31H30V36H26L25 30 18 28Z M19 18Q20 29 29 23L31 18Z M36 21a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM32 23 29 28H35Z"/>
+  <path d="M13 14 9 6 3 9 10 15 4 17 10 21Z"/>
+</svg>

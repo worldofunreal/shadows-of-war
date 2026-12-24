@@ -1,3 +1,4 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import { avatarImageAttribute, setAvatarImage } from "./avatar-presentation.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
@@ -1448,7 +1449,7 @@ export function renderProfileMatchDetailModal(opts: {
             return (
                 "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
                 esc(tSafe("profile.close_match_details", "Close match details")) +
-                "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
+                "'>" + renderHudIcon("close", "sow-close-icon") + "</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
                 esc(tSafe("profile.match_details", "Match Details")) +
                 "</span><h2 id='sow-profile-detail-title'>" +
                 esc(tSafe("profile.loading_more", "Loading...")) +
@@ -1459,7 +1460,7 @@ export function renderProfileMatchDetailModal(opts: {
         return (
             "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
             esc(tSafe("profile.close_match_details", "Close match details")) +
-            "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
+            "'>" + renderHudIcon("close", "sow-close-icon") + "</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
             esc(tSafe("profile.match_details", "Match Details")) +
             "</span><h2 id='sow-profile-detail-title'>" +
             esc(tSafe("profile.unavailable", "Unavailable")) +
@@ -1483,7 +1484,7 @@ export function renderProfileMatchDetailModal(opts: {
     return (
         "<div class='sow-profile__detail-backdrop' data-menu-overlay='profile-detail'><section class='sow-profile__detail' role='dialog' aria-modal='true' aria-labelledby='sow-profile-detail-title' tabindex='-1'><span class='sow-profile__sheet-handle' aria-hidden='true'></span><button type='button' class='sow-profile__detail-close' data-command='close_match' aria-label='" +
         esc(tSafe("profile.close_match_details", "Close match details")) +
-        "'>×</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button><div class='sow-profile__detail-head'><span class='sow-profile__kicker'>" +
         esc(tSafe("profile.match_details", "Match Details")) +
         "</span><h2 id='sow-profile-detail-title'>" +
         esc((detail.mode || tSafe("profile.match", "Match")) + " · " + queueLabel) +

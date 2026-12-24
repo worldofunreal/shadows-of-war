@@ -125,7 +125,10 @@ interface MenuUi {
     profileNavStack: { accountId: string; tab: string }[];
     storeOpen: boolean;
     storeTab: import("./main_menu.shop.ts").StoreTab;
+    storeRarity: string;
     skinPickerOpen: boolean;
+    /** The skin worn by the live territory of PREVIEW. */
+    skinPreviewId: string | null;
     heroInfoOpen: boolean;
     heroInfoTab: "overview" | "biography" | "achievements";
     heroInfoLeaderId: string | null;
@@ -238,7 +241,9 @@ export const menuUi: MenuUi = {
     profileNavStack: [],
     storeOpen: false,
     storeTab: window.SOW_PORTAL === "jest" ? "gems" : "leaders",
+    storeRarity: "all",
     skinPickerOpen: false,
+    skinPreviewId: null,
     heroInfoOpen: false,
     heroInfoTab: "overview",
     heroInfoLeaderId: null,
@@ -1057,6 +1062,7 @@ export function currentScreen() {
 const MATCH_ENTRY_COMMANDS = new Set([
     "quick_match",
     "quick_match_ffa",
+    "join_matchmaking",
     "join_lobby",
     "join_with_password",
     "join_code",
@@ -1314,6 +1320,9 @@ export function screenRenderKey(screen: string): string {
 
         case "store":
             base.storeTab = menuUi.storeTab;
+            base.storeRarity = menuUi.storeRarity;
+            // The time left on the offers changes every minute.
+            base.storeMinute = Math.floor(Date.now() / 60_000);
             base.selected_skin = state.selected_skin;
             base.store_busy = state.store_busy;
             base.gems = state.gems;

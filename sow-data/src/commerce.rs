@@ -40,7 +40,7 @@ const JEST_GEM_BUNDLES: [(&str, u64, u64, &str); 5] = [
 // player ownership. Every style must be a distinct pattern, not a recolor.
 pub const INTRO_SKIN_ID: &str = "moon_rabbit";
 
-const SKINS: [(&str, &str, u64, u8); 25] = [
+const SKINS: [(&str, &str, u64, u8); 37] = [
     ("ember_vein", "Ember Vein", 500, 1),
     ("storm_grid", "Storm Grid", 1_000, 2),
     ("royal_lattice", "Royal Lattice", 1_500, 3),
@@ -68,6 +68,18 @@ const SKINS: [(&str, &str, u64, u8); 25] = [
     ("chameleon", "Lime Chameleon", 150, 23),
     ("boar", "Terracotta Boar", 150, 24),
     ("serpent", "Olive Serpent", 150, 25),
+    ("death_march", "Death March", 500, 26),
+    ("golden_empire", "Golden Empire", 500, 27),
+    ("spartan", "Spartan", 150, 28),
+    ("black_eclipse", "Black Eclipse", 500, 29),
+    ("sakura", "Sakura", 500, 30),
+    ("ronin", "Ronin", 150, 31),
+    ("royal_flush", "Royal Flush", 300, 32),
+    ("toxic", "Toxic", 150, 33),
+    ("frostborn", "Frostborn", 300, 34),
+    ("all_seeing", "All Seeing", 150, 35),
+    ("black_flag", "Black Flag", 150, 36),
+    ("sweetheart", "Sweetheart", 150, 37),
 ];
 
 /// Crowns per gem, the same exchange `Leader::price_gems` uses.
@@ -900,7 +912,9 @@ pub fn store_bundles(unix_seconds: u64) -> Vec<StoreBundleOffer> {
 
     // 3. Territory Pattern Pack (35% OFF, 3 Skins)
     let skin_seed = offer_hash(week, "skins_pack");
+    // Skins without a price are earned, never sold.
     let mut all_skins = skins();
+    all_skins.retain(|skin| skin.cost_gems > 0);
     all_skins.sort_by_key(|skin| offer_hash(skin_seed, &skin.id));
     let bundle_skins: Vec<SkinOffer> = all_skins.into_iter().take(3).collect();
     if bundle_skins.len() == 3 {
@@ -1191,9 +1205,9 @@ mod tests {
     #[test]
     fn skins_are_original_and_have_stable_prices() {
         let all = skins();
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 37);
         let styles = all.iter().map(|skin| skin.style).collect::<BTreeSet<_>>();
-        assert_eq!(styles, (1..=25).collect(), "each skin owns one distinct pattern");
+        assert_eq!(styles, (1..=37).collect(), "each skin owns one distinct pattern");
         assert!(all.iter().all(|skin| skin.cost_crowns == skin.cost_gems * CROWNS_PER_GEM));
         assert_eq!(
             skin_by_id("ember_vein").map(|skin| skin.cost_gems),

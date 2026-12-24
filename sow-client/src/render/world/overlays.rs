@@ -1268,30 +1268,30 @@ fn render_buildings(
         let elapsed = now.saturating_duration_since(started).as_secs_f32();
         let (reach, breath, shine) =
             crate::render::motion::building_target_glow_motion(elapsed, reduced_motion);
-        if !text.push_building_glow(
+        // A gold ring on the ground (all that shows while it is a plain marker) and light
+        // around its silhouette.
+        let (center, radius) = building_ground_ring_geometry(bx, by, size, input, sf);
+        text.push_selection_ring(
+            center,
+            radius.map(|r| r * (0.9 + 0.1 * reach)),
+            sf,
+            0.0,
+            0.0,
+            breath,
+            0.0,
+            [1.0, 0.72, 0.2, 0.95],
+            [1.0, 0.95, 0.72, 0.7 + 0.5 * breath],
+        );
+        text.push_building_glow(
             instance,
             building_scale,
             sf,
             [1.0, 0.72, 0.2, 1.0],
             [1.0, 0.95, 0.72],
-            reach,
+            1.5 * reach,
             breath,
             shine,
-        ) {
-            // Zoomed out to a plain marker: there is no silhouette, so a gold ring says it.
-            let (center, radius) = building_ground_ring_geometry(bx, by, size, input, sf);
-            text.push_selection_ring(
-                center,
-                radius.map(|r| r * (0.9 + 0.1 * reach)),
-                sf,
-                0.0,
-                0.0,
-                breath,
-                0.0,
-                [1.0, 0.72, 0.2, 0.95],
-                [1.0, 0.95, 0.72, 0.7 + 0.5 * breath],
-            );
-        }
+        );
     }
     // Render buildings destroyed by an active nuke or demolition through pre-wave seismic tremor,
     // impact squash-stretch & thermal flash, ballistic UV shard shatter, and structural collapse.

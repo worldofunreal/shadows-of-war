@@ -5,8 +5,9 @@
 // (window.SOW_jestStore in sdk/jest_portals.ts); heroes and skins are then
 // unlocked with gems or crowns as everywhere else.
 
+import { renderHudIcon } from "./sow-icons.ts";
 import { MenuSfx } from "./audio/index.ts";
-import { renderStoreTabs, type StoreTab } from "./main_menu.shop.ts";
+import { renderStorePage, type StoreTab } from "./main_menu.shop.ts";
 import {
     MAIN_NAV_ITEMS,
     asset,
@@ -57,6 +58,7 @@ export {
     renderLeaderPurchase,
     renderPurchaseModal,
     renderSkinPickerModal,
+    renderSkinPreviewModal,
     renderSkinsButton,
     resolvePurchaseModal,
     STORE_TAB_ORDER,
@@ -187,12 +189,10 @@ export function loadStoreCatalog() {
 
 function renderGemPacks(packs: JestGemPack[]) {
     const numbers = new Intl.NumberFormat(window.SOW_LOCALE);
-    const maxBonus = Math.max(...packs.map((pack) => pack.bonus_percent));
     const cards = packs.map((pack, index) => {
         const amount = numbers.format(pack.gems);
         const price = pack.price_label || SOW_t("store.buy");
         const bonus = pack.bonus_percent > 0 ? SOW_t("store.bonus_percent", { amount: pack.bonus_percent }) : "";
-        const featured = maxBonus > 0 && pack.bonus_percent === maxBonus;
         const pending = jestShop.buying === pack.product_id;
         const label = [
             pending ? SOW_t("store.loading_checkout") : SOW_t("store.buy"),
@@ -200,7 +200,7 @@ function renderGemPacks(packs: JestGemPack[]) {
             bonus,
             pack.price_label,
         ].filter(Boolean).join(", ");
-        return `<article class="sow-vault__pack${featured ? " is-featured" : ""}" style="--tier:${index}">
+        return `<article class="sow-vault__pack" style="--tier:${index}">
             <div class="sow-vault__display" aria-hidden="true">
                 <span class="sow-vault__halo"></span>
                 <img src="${esc(asset(pack.asset_path))}" width="128" height="128" alt="">
@@ -234,7 +234,6 @@ const tabIcons: Record<StoreTab, string> = {
     gems: "M3 9 7 4h10l4 5-9 11z M3 9h18 M12 20 8 9l4-5 4 5z",
     leaders: "M4 13V9a8 8 0 0 1 16 0v4l-2 8-4-3v-5l4-2 M6 11l4 2v5l-4 3z M12 2v6",
     skins: "M12 2 21 6v6q-1 6-9 10-8-4-9-10V6z M12 2v20 M3 6l9 7 9-7",
-    bundles: "M2 10V8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v2z M3 10v10h18V10 M7 4v16 M17 4v16 M11 10h2v4h-2z",
 };
 
 function renderShopIcon(tab: StoreTab) {
@@ -255,7 +254,7 @@ export function renderStore() {
     return `<main class="sow-menu__main sow-menu__main--store sow-jest-shop" data-screen-panel="store">
         <section class="sow-menu__store-slot" data-store-slot aria-label="${esc(SOW_t("store.shop"))}">
             ${renderFeedback()}
-            ${renderStoreTabs({ body: renderGems, icon: renderShopIcon })}
+            ${renderStorePage({ body: renderGems, icon: renderShopIcon })}
         </section>
     </main>`;
 }
@@ -314,9 +313,7 @@ function renderAccountControl() {
             ? ""
             : "<button class='sow-menu__secondary sow-menu__settings-signin' type='button' data-jest-command='jest_login'>" +
               esc(SOW_t("menu.sign_in")) +
-              "</button><p class='sow-menu__settings-hint'>" +
-              esc(SOW_t("menu.save_progress_existing_note")) +
-              "</p>")
+              "</button>")
     );
 }
 
@@ -342,7 +339,7 @@ export function renderSettings() {
         esc(SOW_t("menu.settings")) +
         "</h2></div><button class='sow-menu__icon-button sow-menu__settings-close' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button></div>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button></div>" +
         "<div class='sow-menu__settings-body'>" +
         "<div class='sow-menu__settings-col sow-menu__settings-col--primary'>" +
         "<section class='sow-menu__settings-section sow-menu__settings-section--preferences'><h3>" +

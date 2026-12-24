@@ -1,3 +1,4 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import { asset, currencyAsset, esc, menuUi, send } from "./main_menu.core.ts";
 import { skinIconAttributes, skinName } from "./main_menu.skins.ts";
 import { render } from "./main_menu.shell.ts";
@@ -702,7 +703,7 @@ export function renderMissionsModal(): string {
         "</div>" +
         "<button class='sow-menu__icon-button sow-missions__close' type='button' data-command='close_missions' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button>" +
         "</div>" +
         "<div class='sow-missions__tabs' role='tablist'>" +
         onboardingTabMarkup +

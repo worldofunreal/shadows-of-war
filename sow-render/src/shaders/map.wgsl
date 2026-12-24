@@ -388,7 +388,7 @@ fn apply_skin(base: vec3<f32>, light: vec2<f32>, owner_id: u32, world_pos: vec2<
     if style == 0u || globals.shader_params[__MAP_SKIN_OPACITY__].x <= 0.0 {
         return base;
     }
-    if style >= 10u && style <= 25u {
+    if style >= 10u && style <= 37u {
         if motif_pixels <= 4.0 {
             return base;
         }
@@ -399,11 +399,56 @@ fn apply_skin(base: vec3<f32>, light: vec2<f32>, owner_id: u32, world_pos: vec2<
         if style == 12u && fract(floor(cell.x) * 0.5) > 0.0 {
             motif.x = 1.0 - motif.x;
         }
-        // Keep the bilinear footprint inside this atlas cell.
-        let texel = vec2<f32>(f32(style - 10u) * 64.0, 0.0) + 0.5 + motif * 63.0;
-        let mask = textureSampleLevel(skin_texture, skin_sampler, texel / vec2<f32>(1024.0, 64.0), 0.0).r;
+        // Golden Empire alternates crowns with smaller fleurs-de-lis.
+        var slot = style - 10u;
+        if style == 27u && fract((floor(cell.x) + row) * 0.5) > 0.0 {
+            slot = 31u;
+            motif = clamp((motif - 0.5) * 1.55 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+        }
+        // Sample inside a single 64px cell, including on the second row.
+        let origin = vec2<f32>(f32(slot % 16u), f32(slot / 16u)) * 64.0;
+        let uv = (origin + 0.5 + motif * 63.0) / vec2<f32>(textureDimensions(skin_texture, 0));
+        let mask = textureSampleLevel(skin_texture, skin_sampler, uv, 0.0).r;
         let visibility = smoothstep(4.0, 10.0, motif_pixels);
-        return compose_skin(base, light, style, vec3<f32>(0.0), mask * 0.42 * visibility);
+        let ink = compose_skin(base, light, style, vec3<f32>(0.0), mask * 0.42 * visibility);
+
+        // The shared motion clock is zero at reduced motion and below High,
+        // both in a match and on the store's preview board.
+        let seconds = globals.relief_water_time;
+        if seconds <= 0.0 || motif_pixels <= 12.0 || style < 26u || style > 30u || style == 28u {
+            return ink;
+        }
+        let detail = smoothstep(12.0, 32.0, motif_pixels)
+            * clamp(globals.shader_params[__MAP_SKIN_OPACITY__].x * 0.01, 0.0, 1.0);
+        let p = motif - 0.5;
+        if style == 27u {
+            // One narrow warm reflection travels across several rows of metal.
+            let band = abs(fract(dot(grid, vec2<f32>(0.14, -0.065)) - seconds * 0.125) - 0.5);
+            let shine = 1.0 - smoothstep(0.0, 0.055, band);
+            return mix(ink, vec3<f32>(1.0, 0.72, 0.24), mask * shine * detail * 0.32);
+        }
+        if style == 29u {
+            // The moon crosses the disc, leaving the outer corona legible.
+            let moon = vec2<f32>(0.30 * sin(seconds * 0.62831853 + grid.y * 0.06), 0.0);
+            let phase = 1.0 - smoothstep(0.19, 0.23, length(p - moon));
+            let disc = 1.0 - smoothstep(0.22, 0.25, length(p));
+            return mix(ink, base, phase * disc * detail * 0.92);
+        }
+        let seed = material_hash(floor(cell));
+        if style == 26u {
+            // Paired embers, inside the eye sockets.
+            let eye = vec2<f32>(abs(p.x) - 0.145, p.y + 0.015);
+            let glow = 1.0 - smoothstep(0.0, 0.065, length(eye));
+            let pulse = 0.55 + 0.45 * sin(seconds * 3.141593 + seed * 6.283185);
+            return mix(ink, vec3<f32>(1.0, 0.13, 0.02), glow * pulse * detail * (1.0 - mask) * 0.48);
+        }
+        // Sakura: a petal drifts through the negative space between flowers.
+        let t = fract(seconds * 0.2 + seed);
+        let drift = vec2<f32>(0.37 + 0.06 * sin(6.283185 * t), t - 0.5);
+        let delta = p - drift;
+        let petal = 1.0 - smoothstep(0.023, 0.048, length(vec2<f32>(delta.x + delta.y * 0.45, delta.y * 0.65)));
+        let fade = smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.85, 1.0, t));
+        return mix(ink, vec3<f32>(1.0, 0.62, 0.78), petal * fade * detail * 0.62);
     }
     if style == 1u && globals.shader_params[__MAP_SKIN_STRIPE_ENABLED__].x > 0.5 {
         let width = globals.shader_params[__MAP_SKIN_STRIPE_WIDTH__].x;
@@ -1758,6 +1803,24 @@ fn shade_map(in: VertexOutput) -> vec3<f32> {
             }
             let flash_color = mix(flash_tint, albedo_linear, 1.0 - flash_val);
             base_color = mix(base_color, flash_color, shockwave * globals.shader_params[__MAP_CONQUEST_INTERIOR_FLASH__].x);
+            // Sparse sparks or petals on newly captured cells, below the outline.
+            if TERRITORY_SKINS && globals.relief_water_time > 0.0 && owner_id < 256u
+                && owner_id == tile_owner && !ability_flash && pixel_world < 0.25 {
+                let skin = player_skin_styles.styles[owner_id].x;
+                if skin == 26.0 || skin == 30.0 {
+                    let seed = material_hash(hex_center);
+                    let age = 1.0 - flash_val;
+                    let petal = skin == 30.0;
+                    let pos = vec2<f32>((seed - 0.5) * 0.46 + sin(age * 5.0) * 0.07, (age - 0.5) * select(-0.6, 0.5, petal));
+                    let d = local_pos - pos;
+                    let dist = length(vec2<f32>(d.x + d.y * 0.45, d.y * 0.6));
+                    let fleck = 1.0 - smoothstep(0.055, 0.1 + pixel_world * 0.45, dist);
+                    let tint = select(vec3<f32>(1.0, 0.22, 0.025), vec3<f32>(1.0, 0.58, 0.76), petal);
+                    let strength = smoothstep(0.52, 0.8, seed) * smoothstep(0.0, 0.2, age) * shockwave
+                        * clamp(globals.shader_params[__MAP_SKIN_OPACITY__].x * 0.01, 0.0, 1.0);
+                    base_color = mix(base_color, tint, fleck * strength);
+                }
+            }
         }
     }
 

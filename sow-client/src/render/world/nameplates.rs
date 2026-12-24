@@ -1553,6 +1553,12 @@ impl NameplateSystem {
         self.safe_area = safe_area;
     }
 
+    /// Reads names and portraits again on the next frame, keeping every prepared cache.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn resample(&mut self) {
+        self.sample_tick = None;
+    }
+
     pub(crate) fn set_emote_texts(
         &mut self,
         texts: [String; 4],

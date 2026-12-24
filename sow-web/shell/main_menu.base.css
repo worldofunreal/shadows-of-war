@@ -4185,7 +4185,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   #sow-menu .sow-menu__overlay.is-closing .sow-menu__modal,
   #sow-menu .is-tab-entering,
   #sow-menu .is-ach-refreshing,
-  #sow-menu .sow-store__skin.is-equipping,
+  #sow-menu .sow-store__card--skin.is-equipping,
   .sow-purchase-modal.is-equipping .sow-purchase-modal__art-image--skin {
     animation: none;
   }
@@ -4196,7 +4196,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 #sow-menu[data-reduced-motion="true"] .sow-menu__overlay.is-closing .sow-menu__modal,
 #sow-menu[data-reduced-motion="true"] .is-tab-entering,
 #sow-menu[data-reduced-motion="true"] .is-ach-refreshing,
-#sow-menu[data-reduced-motion="true"] .sow-store__skin.is-equipping,
+#sow-menu[data-reduced-motion="true"] .sow-store__card--skin.is-equipping,
 #sow-menu[data-reduced-motion="true"] .sow-purchase-modal.is-equipping .sow-purchase-modal__art-image--skin {
   animation: none !important;
 }
@@ -4796,170 +4796,84 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   animation: none !important;
 }
 
-/* Guided Advisor Floating Whisper */
-.sow-menu-whisper {
+/* Menu cues share the campaign stage, focus panel and animated hand. */
+#sow-menu .sow-menu-guide.sow-story {
   position: fixed;
-  right: 18px;
-  bottom: 84px;
-  width: min(312px, calc(100vw - 28px));
-  z-index: 44;
+  z-index: 70;
   pointer-events: none;
 }
-
+#sow-menu .sow-guide-name-done {
+  position: fixed;
+  z-index: 5;
+  min-width: 108px;
+  min-height: 44px;
+  box-shadow: var(--sow-tactical-card-shadow);
+}
+#sow-menu .sow-guide-public[hidden],
+#sow-menu .sow-guide-name-done[hidden],
+#sow-menu .sow-guide-public:not([hidden]) + .sow-menu__lobbies {
+  display: none;
+}
+#sow-menu .sow-guide-public:not([hidden]) {
+  width: 100%;
+  min-height: 56px;
+}
+#sow-menu .sow-menu-guide .sow-save-coach {
+  z-index: 5;
+  pointer-events: auto;
+}
+#sow-menu .sow-menu-guide :is(.sow-story__host, .sow-story-host-backdrop) {
+  --host-live-height: clamp(120px, 29svh, 250px);
+  --host-live-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+/* Move both parts of Six Sky together when teaching bottom navigation. */
+#sow-menu .sow-menu-guide.is-low-target .sow-story__stage {
+  transform: translateY(-53%);
+}
+#sow-menu .sow-menu-guide.at-bottom .sow-story__hand {
+  scale: 1 -1;
+}
+.sow-menu-whisper {
+  position: fixed;
+  z-index: 72;
+  top: max(10px, var(--sow-sat, env(safe-area-inset-top, 0px)));
+  right: max(12px, var(--sow-sar, env(safe-area-inset-right, 0px)));
+  display: flex;
+  align-items: center;
+  color: #fff6df;
+  background: var(--sow-tactical-surface-card-bg);
+  border: 1px solid var(--sow-tactical-surface-accent-border);
+  border-radius: var(--sow-tactical-surface-radius);
+  box-shadow: var(--sow-tactical-card-shadow);
+}
+.sow-menu-whisper.is-left {
+  right: auto;
+  left: max(12px, var(--sow-sal, env(safe-area-inset-left, 0px)));
+}
 .sow-menu-whisper[hidden] {
   display: none;
 }
-
-.sow-menu-whisper__card {
-  position: relative;
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: var(--sow-tactical-surface-radius);
-  background: var(--sow-tactical-surface-card-bg);
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
-  box-shadow:
-    var(--sow-tactical-card-shadow),
-    0 0 18px color-mix(in srgb, var(--sow-tactical-accent) 12%, transparent);
-  backdrop-filter: blur(var(--sow-tactical-surface-blur));
-  color: #f5f1e8;
-  animation: sow-whisper-in 0.22s ease-out both;
+#sow-menu .sow-menu-whisper button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
 }
-
-@keyframes sow-whisper-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.sow-menu-whisper__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sow-menu-whisper__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+#sow-menu .sow-menu-whisper button:hover {
   color: var(--sow-tactical-accent);
-  flex-shrink: 0;
 }
-
-.sow-menu-whisper__icon svg {
-  width: 14px;
-  height: 14px;
+#sow-menu .sow-menu-whisper .sow-menu-whisper__close {
+  border-inline-start: 1px solid var(--sow-tactical-surface-border);
 }
-
-.sow-menu-whisper__title {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.84rem;
-  font-weight: 800;
-  color: var(--sow-tactical-accent-bright);
-  line-height: 1.2;
-}
-
-.sow-menu-whisper__close {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--sow-control-muted);
-  font-size: 1rem;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.sow-menu-whisper__close:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-}
-
-.sow-menu-whisper__hint {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: rgba(245, 241, 232, 0.8);
-}
-
-.sow-menu-whisper__foot {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 2px;
-}
-
-.sow-menu-whisper__mute {
-  background: none;
-  border: 0;
-  padding: 2px 0;
-  font-family: inherit;
-  font-size: 0.71rem;
-  font-weight: 600;
-  color: var(--sow-control-muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.sow-menu-whisper__mute:hover {
-  color: #f5f1e8;
-}
-
-.is-whisper-target {
-  position: relative;
-  z-index: 41;
-  box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--sow-tactical-accent) 72%, transparent),
-    0 0 18px color-mix(in srgb, var(--sow-tactical-accent) 32%, transparent) !important;
-  animation: sow-whisper-pulse 2s ease-in-out infinite;
-}
-
-@keyframes sow-whisper-pulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 2px color-mix(in srgb, var(--sow-tactical-accent) 72%, transparent),
-      0 0 14px color-mix(in srgb, var(--sow-tactical-accent) 25%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--sow-tactical-accent-bright) 90%, transparent),
-      0 0 22px color-mix(in srgb, var(--sow-tactical-accent) 45%, transparent);
-  }
-}
-
-@media (max-width: 720px) {
-  .sow-menu-whisper {
-    right: 12px;
-    bottom: 72px;
-    width: min(296px, calc(100vw - 24px));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sow-menu-whisper__card,
-  .is-whisper-target {
-    animation: none !important;
-  }
+.sow-menu-whisper .sow-close-icon {
+  width: 18px;
+  height: 18px;
 }
 
 /* Mobile tile-GPU optimization (e.g. Galaxy S9 / Adreno / Mali coarse-pointer devices):
@@ -4979,7 +4893,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-hero-info__drawer,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-skin-picker__drawer,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-menu__modal,
-:root[data-sow-gpu-tier="low"] #sow-menu .sow-menu-whisper__card,
+:root[data-sow-gpu-tier="low"] #sow-menu .sow-menu-whisper,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-match-goals-toast {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -5004,9 +4918,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-purchase-modal__visual--bundle .sow-purchase-modal__art-image--bundle,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-purchase-modal__bundle-flyer {
   filter: none;
-}
-:root[data-sow-gpu-tier="low"] #sow-menu .is-whisper-target {
-  animation: none;
 }
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-menu__overlay.is-entering .sow-menu__modal::before {
   display: none;
@@ -5033,7 +4944,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   #sow-menu .sow-hero-info__drawer,
   #sow-menu .sow-skin-picker__drawer,
   #sow-menu .sow-menu__modal,
-  #sow-menu .sow-menu-whisper__card,
+  #sow-menu .sow-menu-whisper,
   #sow-menu .sow-match-goals-toast {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
@@ -5153,137 +5064,192 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 
 /* Save-progress card (main_menu.save-progress.ts) */
-.sow-save-progress__card {
-  width: min(100%, 400px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 22px 22px 18px;
+.sow-menu__overlay.sow-save-progress {
+  position: fixed;
+  z-index: 55;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at center, rgb(7 10 17 / 60%), rgb(3 5 10 / 90%));
+}
+
+.sow-menu__modal.sow-save-progress__card {
+  --crest: clamp(76px, 13dvh, 96px);
+  width: min(100%, 398px);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 30px clamp(18px, 6vw, 32px) 14px;
   text-align: center;
+  border-radius: 18px;
+  border-color: var(--sow-tactical-surface-accent-border);
+  border-top-color: var(--sow-gold-bright);
+  background:
+    radial-gradient(ellipse 68% 48% at 50% 0%, color-mix(in srgb, var(--sow-gold) 22%, transparent), transparent),
+    linear-gradient(180deg, #202127, #11141b 55%, #0a0c11);
+  box-shadow: inset 0 0 0 4px rgb(0 0 0 / 28%), var(--sow-tactical-modal-shadow);
 }
 
-.sow-save-progress__badge {
-  display: inline-flex;
-  align-items: center;
+.sow-save-progress__crest {
+  display: flex;
+  direction: ltr;
   justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
-  color: var(--sow-tactical-accent-bright);
+  align-items: center;
+  margin-bottom: 22px;
+  color: color-mix(in srgb, var(--sow-gold) 74%, #fff1bc);
 }
 
-.sow-save-progress__badge svg {
-  width: 26px;
-  height: 26px;
+.sow-save-progress__crest svg {
+  width: calc(var(--crest) * .75);
+  margin: 0 -6px;
+  filter: drop-shadow(0 2px 1px rgb(0 0 0 / 50%));
+}
+
+.sow-save-progress__crest svg:last-child {
+  transform: scaleX(-1);
+}
+
+.sow-save-progress__crest span {
+  position: relative;
+  z-index: 1;
+  width: var(--crest);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #16161b center / cover;
+  box-shadow:
+    0 0 0 2px #15120b, 0 0 0 5px currentColor,
+    0 0 0 8px #211e18, 0 0 0 9px var(--sow-tactical-surface-accent-border),
+    0 8px 23px rgb(0 0 0 / 75%);
 }
 
 .sow-save-progress__card h2 {
-  margin: 0;
-  font-size: 1.2rem;
-  line-height: 1.2;
+  font-size: clamp(20px, 5.5vw, 25px);
+  font-weight: 900;
+  line-height: 1.1;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: #fff7df;
+  text-shadow: 0 2px 2px #000;
 }
 
-.sow-save-progress__body {
-  margin: 0;
-  font-size: 0.92rem;
+#sow-save-progress-body {
+  margin: 10px auto 20px;
+  max-width: 32ch;
+  color: #dfdfdf;
+  font-size: 15px;
   line-height: 1.4;
-  color: #f5f1e8;
-}
-
-.sow-save-progress__note {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: var(--sow-control-muted);
+  text-wrap: balance;
 }
 
 .sow-save-progress__actions {
   display: grid;
-  grid-template-columns: 1fr 1.4fr;
-  gap: 10px;
-  width: 100%;
-  margin-top: 6px;
+  gap: 6px;
 }
 
-.sow-save-progress__actions button {
-  min-height: 46px;
+#sow-menu .sow-save-progress__actions button {
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 14px;
+  justify-content: center;
+  text-align: center;
+  font-size: 14px;
+  letter-spacing: .045em;
+  overflow-wrap: anywhere;
 }
 
-/* Portrait: thumb-reachable, primary action on top. */
-@media (orientation: portrait) {
-  .sow-save-progress__card {
-    width: min(100%, 360px);
-  }
-  .sow-save-progress__actions {
-    grid-template-columns: 1fr;
-  }
-  .sow-save-progress__actions [data-save-progress="accept"] {
-    order: -1;
-  }
+#sow-menu .sow-save-progress__actions .sow-menu__secondary {
+  min-height: 44px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: #c7c9cf;
+  font-size: 12px;
 }
 
-/* Compact landscape: short screens keep the card inside the height. */
-@media (orientation: landscape) and (max-height: 620px) {
-  .sow-save-progress__card {
-    width: min(100%, 440px);
-    gap: 6px;
-    padding: 14px 18px 12px;
+#sow-menu .sow-save-progress__actions .sow-menu__secondary:is(:hover, :focus-visible) {
+  background: rgb(255 255 255 / 7%);
+  color: white;
+}
+
+@media (orientation: landscape) and (max-height: 460px) {
+  .sow-menu__modal.sow-save-progress__card {
+    --crest: 54px;
+    width: min(100%, 448px);
+    padding: 20px 20px 16px;
   }
-  .sow-save-progress__badge {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+
+  .sow-save-progress__crest {
+    margin-bottom: 16px;
   }
-  .sow-save-progress__badge svg {
-    width: 20px;
-    height: 20px;
-  }
+
   .sow-save-progress__card h2 {
-    font-size: 1.05rem;
+    font-size: 20px;
   }
-  .sow-save-progress__actions button {
-    min-height: 40px;
+
+  #sow-save-progress-body {
+    margin: 6px auto 14px;
+    max-width: none;
+    font-size: 14px;
+  }
+
+  .sow-save-progress__actions {
+    grid-template-columns: 1.8fr 1fr;
+  }
+
+  #sow-menu .sow-save-progress__actions button {
+    min-height: 44px;
+    font-size: 12px;
+    padding-inline: 8px;
   }
 }
 
-/* Settings tour bubble and saved toast. Positioned by script beside the
-   control in landscape, above or below it in portrait. */
-.sow-save-coach__ring {
-  position: fixed;
-  z-index: 10000;
-  border-radius: 10px;
-  border: 2px solid var(--sow-tactical-accent-bright);
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--sow-tactical-accent) 24%, transparent),
-    0 0 22px color-mix(in srgb, var(--sow-tactical-accent) 40%, transparent);
-  pointer-events: none;
-  animation: sow-whisper-pulse 2s ease-in-out infinite;
-}
-
+/* The coach stays above the shared FocusPanel, next to the live Settings control. */
 .sow-save-coach {
   position: fixed;
-  z-index: 10001;
-  width: min(280px, calc(100vw - 24px));
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  z-index: 71;
+  box-sizing: border-box;
+  width: min(256px, calc(100vw - 24px));
+  padding: 16px;
   border-radius: var(--sow-tactical-surface-radius);
   background: var(--sow-tactical-surface-card-bg);
-  border: 1px solid var(--sow-tactical-surface-border);
-  border-top-color: var(--sow-tactical-surface-accent-border);
+  border: 1px solid var(--sow-tactical-surface-accent-border);
   box-shadow: var(--sow-tactical-card-shadow);
-  color: #f5f1e8;
+  color: #fff6df;
+  text-align: center;
   font-family: var(--sow-ui-font, "Work Sans", system-ui, sans-serif);
-  animation: sow-whisper-in 0.22s ease-out both;
 }
 
-.sow-save-coach[hidden],
-.sow-save-coach__ring[hidden] {
-  display: none;
+.sow-save-coach[data-mode="tour"]::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--sow-tactical-accent);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  pointer-events: none;
+}
+
+.sow-save-coach[data-arrow="top"]::before,
+.sow-save-coach[data-arrow="bottom"]::before {
+  left: clamp(18px, var(--arrow-at), 100% - 18px);
+  top: 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.sow-save-coach[data-arrow="bottom"]::before {
+  top: 100%;
+  transform: translate(-50%, -50%) rotate(225deg);
+}
+
+.sow-save-coach[data-arrow="left"]::before,
+.sow-save-coach[data-arrow="right"]::before {
+  top: clamp(18px, var(--arrow-at), 100% - 18px);
+  left: 0;
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.sow-save-coach[data-arrow="right"]::before {
+  left: 100%;
+  transform: translate(-50%, -50%) rotate(135deg);
 }
 
 .sow-save-coach[data-mode="toast"] {
@@ -5292,48 +5258,44 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   width: auto;
   max-width: calc(100vw - 24px);
   transform: translateX(-50%);
-  align-items: center;
+  color: var(--sow-tactical-accent-bright);
   pointer-events: none;
 }
 
 .sow-save-coach__title {
-  font-size: 0.9rem;
+  display: block;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.2;
-  color: var(--sow-tactical-accent-bright);
-}
-
-.sow-save-coach__hint {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.4;
-  color: rgba(245, 241, 232, 0.82);
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 .sow-save-coach__foot {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 12px;
 }
 
-.sow-save-coach__count {
-  margin-right: auto;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--sow-control-muted);
-  font-variant-numeric: tabular-nums;
+#sow-menu .sow-save-coach button.sow-save-coach__next {
+  width: 100%;
+  justify-content: center;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-family: inherit;
+  text-align: center;
 }
 
-.sow-save-coach__next {
-  min-height: 36px;
-  padding: 0 16px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sow-save-coach,
-  .sow-save-coach__ring {
-    animation: none !important;
+@media (orientation: landscape) and (max-height: 420px) {
+  .sow-save-coach[data-mode="tour"] {
+    width: min(224px, calc(100vw - 24px));
+    padding: 10px;
+  }
+  .sow-save-coach__title {
+    font-size: 14px;
+  }
+  .sow-save-coach__foot {
+    margin-top: 8px;
   }
 }

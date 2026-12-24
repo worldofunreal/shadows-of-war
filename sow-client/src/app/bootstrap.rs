@@ -161,6 +161,7 @@ impl SowApp {
                 surface,
                 render_ctx,
                 map_renderer,
+                skin_preview: None,
                 blast_renderer: None,
                 mover_renderer,
                 text_renderer,

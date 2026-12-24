@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <path id="mask" fill-rule="evenodd" d="M32 14 27 9 21 15Q10 13 4 2Q3 16 16 22L4 19 10 30 6 37 16 47 14 37 23 42 22 49 17 47 22 55 32 62V55L27 53 25 46 32 49V42L27 39 32 34V23L26 17 32 19Z M13 25 28 29Q24 37 13 25Z"/>
+  </defs>
+  <use href="#mask"/><use href="#mask" transform="translate(64) scale(-1 1)"/>
+  <path d="M32 9 36 14 32 17 28 14ZM32 31 37 37 32 36 27 37ZM25 42H39L32 46Z"/>
+</svg>

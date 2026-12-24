@@ -185,6 +185,7 @@ import {
     renderPurchaseModal,
     renderSettings,
     renderSkinPickerModal,
+    renderSkinPreviewModal,
     renderStore,
     requestAuthOtp,
     resetAuthFlow,
@@ -1119,7 +1120,7 @@ function renderTopbar() {
                 " class='sow-menu__currency sow-menu__" +
                 kind +
                 (shop ? " sow-control-crest' type='button' data-command='main_nav' data-nav-screen='store'" : "'") +
-                (window.SOW_PORTAL === "jest" ? " data-store-tab='" + (kind === "gems" ? "gems" : "leaders") + "'" : "") +
+                (window.SOW_PORTAL === "jest" && kind === "gems" ? " data-store-tab='gems'" : "") +
                 " data-sow-tooltip='" +
                 esc(String(amount)) +
                 "' data-sow-tooltip-title='" +
@@ -1153,7 +1154,7 @@ function renderTopbar() {
         "'><strong data-progression-level-value>" +
         esc(level) +
         "</strong></button></span>" +
-        "<label class='sow-menu__name'><input data-role='display-name' name='display_name' value=\"" +
+        "<label class='sow-menu__name'><input data-role='display-name' name='display_name' enterkeyhint='done' value=\"" +
         esc(name) +
         "\" maxlength='16' aria-label='" +
         esc(SOW_t("menu.display_name")) +
@@ -1177,9 +1178,6 @@ function renderTopbar() {
         "</small></span></span></button></div>" +
         "<div class='sow-menu__top-actions'>" +
         balances +
-        "<button class='sow-menu__topbar-settings sow-menu__topbar-wiki sow-control-crest' type='button' data-wiki='hub' data-sow-tooltip='" + esc(SOW_t("wiki.label")) + "' aria-label='" + esc(SOW_t("wiki.label")) + "'>" +
-        menuIcon("book") +
-        "</button>" +
         "<button class='sow-menu__topbar-settings sow-control-crest' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.settings")) +
         "'>" +
@@ -1393,11 +1391,13 @@ function removeOverlay(current: HTMLElement, key: string) {
         }
     }
     overlayReturnFocus.delete(current);
+    if (key === "save-progress" && (menuUi.settingsOpen || menuUi.authModalOpen)) return;
     if (restoreFocus && restoreFocus.isConnected && !root.hidden) restoreFocus.focus({ preventScroll: true });
 }
 
 const PANEL_RUNTIME_CLASSES = [
     "is-active",
+    "is-in-catalog",
     "sow-screen-panel--entering",
     "sow-screen-panel--leaving",
 ] as const;
@@ -1508,6 +1508,12 @@ function syncAllOverlays() {
         "skin-picker",
         typeof renderSkinPickerModal === "function" ? renderSkinPickerModal() : "",
     );
+    syncOverlay("skin-preview", renderSkinPreviewModal());
+    if (menuUi.skinPreviewId) {
+        // Buying swaps the prices for EQUIP, which can move the panel's window.
+        if (skinPreviewDrawn) sendSkinPreview();
+        syncBladeCanvasVisibility();
+    }
     syncOverlay(
         "hero-info",
         typeof renderHeroInfoModal === "function" ? renderHeroInfoModal() : "",
@@ -1745,8 +1751,45 @@ export interface RenderOptions {
     forceReplace?: boolean;
 }
 
-// A trip to Gems should not lose the player's place in a long roster.
+// A trip to another tab should not lose the player's place in a long roster.
 const storeScrollByTab = new Map<string, number>();
+
+/** Scroll position where the store's tab bar meets the top and only the catalogue is left on screen. */
+function storeCatalogTop(panel: HTMLElement) {
+    const body = panel.querySelector<HTMLElement>("[data-store-tabpanel]");
+    const bar = panel.querySelector<HTMLElement>(".sow-store__tabs");
+    return body && bar ? Math.max(0, body.offsetTop - bar.offsetHeight) : 0;
+}
+
+/** The tab bar is pinned below the offers too, but a tab is only lit once its list is on screen. */
+function syncStoreScroll(panel: HTMLElement | null) {
+    if (panel?.dataset.screenPanel !== "store") return;
+    panel.classList.toggle("is-in-catalog", panel.scrollTop >= storeCatalogTop(panel) - 4);
+}
+
+function scrollStoreTo(top: number, smooth: boolean) {
+    const panel = activeScreenPanel();
+    if (panel?.dataset.screenPanel !== "store") return;
+    panel.scrollTo({ top, behavior: smooth && !reducedRewardMotion() ? "smooth" : "auto" });
+    syncStoreScroll(panel);
+}
+
+root.addEventListener(
+    "scroll",
+    function (event) {
+        if (event.target instanceof HTMLElement) syncStoreScroll(event.target);
+    },
+    { capture: true, passive: true },
+);
+
+// Keeps the time left on the offers honest, and drops the ones that ended.
+window.setInterval(function () {
+    if (root.hidden || document.hidden) return;
+    resolvePurchaseModal();
+    if (!menuUi.storeOpen) return;
+    loadStoreCatalog();
+    syncMenuStateView();
+}, 60_000);
 
 function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = false) {
     if (!menuUi.state) return;
@@ -1761,6 +1804,7 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
         sowScreenMotion.show(stage, next, browser || !!settings.reduced_motion, function () {
             if (menuViewPending) syncMenuStateView();
         });
+        syncStoreScroll(next);
         return;
     }
     const current = activeScreenPanel();
@@ -1771,19 +1815,12 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
     const next = panelFromMarkup(renderScreenPanel(screen));
     if (!next) return;
     if (current && !forceReplace && current.dataset.screenPanel === screen) {
-        const oldPanel = screen === "store" && window.SOW_PORTAL === "jest"
-            ? current.querySelector<HTMLElement>("[data-store-tabpanel]") : null;
-        const previousTab = oldPanel?.dataset.storeTabpanel;
-        if (oldPanel && previousTab) storeScrollByTab.set(previousTab, oldPanel.scrollTop);
         patchElement(current, next, {
             preserveRootClasses: PANEL_RUNTIME_CLASSES,
             preserveElementClasses: OVERLAY_RUNTIME_CLASSES,
         });
         current.classList.add("is-active");
-        if (previousTab && previousTab !== menuUi.storeTab) {
-            const panel = current.querySelector<HTMLElement>("[data-store-tabpanel]");
-            if (panel) panel.scrollTop = storeScrollByTab.get(menuUi.storeTab) ?? 0;
-        }
+        syncStoreScroll(current);
     } else {
         if (current) current.replaceWith(next);
         else stage.appendChild(next);
@@ -1791,12 +1828,138 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
     }
 }
 
+/** True once the canvas holds the previewed territory instead of an old frame. */
+let skinPreviewDrawn = false;
+let sentSkinStage = "";
+
+function afterNextPaint(done: () => void) {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(done));
+}
+
+/** The panel's window in the menu, while the panel is up. */
+function skinPreviewStage() {
+    // The raised canvas would cover a notice.
+    if (root.querySelector("[data-menu-overlay='system-notice']")) return null;
+    return root.querySelector<HTMLElement>("[data-menu-overlay='skin-preview']:not(.is-closing) [data-skin-stage]");
+}
+
+/** The land's colour in PREVIEW, 0-1 per channel. A mixed colour computes to "color(srgb r g b)". */
+function skinLandColor(stage: HTMLElement) {
+    const color = getComputedStyle(stage).color;
+    const scale = color.startsWith("rgb") ? 255 : 1;
+    return (color.match(/[\d.]+/g) || []).slice(0, 3).map((channel) => Number(channel) / scale);
+}
+
+/** Tell the engine which skin to draw, in which colour, and which part of the canvas the panel shows. */
+function sendSkinPreview() {
+    const blade = document.getElementById("blade")?.getBoundingClientRect();
+    const panel = skinPreviewStage();
+    const stage = panel?.getBoundingClientRect();
+    if (!blade?.width || !blade.height || !panel || !stage) return;
+    const area = [
+        (stage.left - blade.left) / blade.width,
+        (stage.top - blade.top) / blade.height,
+        stage.width / blade.width,
+        stage.height / blade.height,
+    ];
+    const key = area.join();
+    if (key === sentSkinStage) return;
+    sentSkinStage = key;
+    send("preview_skin", { skin_id: menuUi.skinPreviewId, stage: area, color: skinLandColor(panel) });
+}
+
+// Only a requested, confirmed selection counts. Loading a profile, opening a
+// preview, switching accounts and removing a skin do not count as equips.
+let pendingSkinEquip: { id: string; account: string | null } | null = null;
+
+function requestSkinEquip(skinId: string) {
+    const state = menuUi.state;
+    pendingSkinEquip = state && skinId && state.selected_skin !== skinId
+        ? { id: skinId, account: state.account_id }
+        : null;
+    send("equip_skin", { skin_id: skinId });
+}
+
+function reconcileSkinEquip(state: MenuState) {
+    if (!pendingSkinEquip || state.store_busy) return;
+    const requested = pendingSkinEquip;
+    if (state.account_id !== requested.account || state.error || state.selected_skin === requested.id) {
+        pendingSkinEquip = null;
+    }
+    if (state.account_id === requested.account && state.selected_skin === requested.id) {
+        window.SOW_trackExperienceEvent?.({ name: "skin_equipped", props: { item_id: requested.id } });
+    }
+}
+
+function openSkinPreview(skinId: string) {
+    window.SOW_trackExperienceEvent?.({ name: "skin_preview", props: { item_id: skinId } });
+    menuUi.skinPreviewId = skinId;
+    sentSkinStage = "";
+    syncMenuSkinTheme(menuUi.state);
+    syncOverlaysOnly();
+    // Building the territory holds the page for a moment: let the panel appear first.
+    afterNextPaint(() => {
+        if (menuUi.skinPreviewId !== skinId) return;
+        sendSkinPreview();
+        afterNextPaint(() => {
+            if (menuUi.skinPreviewId !== skinId) return;
+            skinPreviewDrawn = true;
+            syncBladeCanvasVisibility();
+        });
+    });
+}
+
+/** Take off the previewed skin; the caller refreshes the overlays. */
+function leaveSkinPreview() {
+    if (!menuUi.skinPreviewId) return;
+    menuUi.skinPreviewId = null;
+    skinPreviewDrawn = false;
+    send("preview_skin");
+    syncMenuSkinTheme(menuUi.state);
+    syncBladeCanvasVisibility();
+}
+
+window.addEventListener("resize", () => {
+    if (!menuUi.skinPreviewId) return;
+    afterNextPaint(() => {
+        if (!menuUi.skinPreviewId) return;
+        sendSkinPreview();
+        syncBladeCanvasVisibility();
+    });
+});
+
+// Dragging the territory gives the canvas the keyboard, so Escape is read before it.
+document.addEventListener(
+    "keydown",
+    (event) => {
+        if (event.key !== "Escape" || !menuUi.skinPreviewId || menuUi.purchaseModal) return;
+        event.preventDefault();
+        event.stopPropagation();
+        MenuSfx.modalClose();
+        leaveSkinPreview();
+        syncOverlaysOnly();
+    },
+    true,
+);
+
 function syncBladeCanvasVisibility() {
     if (typeof document === "undefined") return;
     const blade = document.getElementById("blade");
     if (!blade) return;
     const menuCoversViewport = !root.hidden && Boolean(menuUi.state && menuUi.state.phase === "MainMenu");
-    const desired = menuCoversViewport ? "hidden" : "";
+    const stage = menuCoversViewport && skinPreviewDrawn ? skinPreviewStage() : null;
+    // The canvas rises over the menu, cut to the panel's window.
+    blade.classList.toggle("is-skin-preview", Boolean(stage));
+    if (stage) {
+        const canvas = blade.getBoundingClientRect();
+        const hole = stage.getBoundingClientRect();
+        blade.style.clipPath =
+            `inset(${hole.top - canvas.top}px ${canvas.right - hole.right}px ` +
+            `${canvas.bottom - hole.bottom}px ${hole.left - canvas.left}px round 7px)`;
+    } else if (blade.style.clipPath) {
+        blade.style.clipPath = "";
+    }
+    const desired = menuCoversViewport && !stage ? "hidden" : "";
     if (blade.style.visibility !== desired) {
         blade.style.visibility = desired;
     }
@@ -1816,6 +1979,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
     if (screen !== "heroes" && screen !== "store") {
         menuUi.heroInfoOpen = false;
         menuUi.heroInfoLeaderId = null;
+        leaveSkinPreview();
     }
     const prevScreen = menuUi.previousScreen;
     const screenChanged = prevScreen !== screen;
@@ -3192,7 +3356,7 @@ function offerUnlockedSkin(receipts: MenuRewardReceipt[], done: () => void): boo
     activeRewardStage = layer;
 
     function close(equip: boolean) {
-        if (equip) send("equip_skin", { skin_id: skinId });
+        if (equip) requestSkinEquip(skinId);
         done();
     }
     layer.querySelectorAll("[data-skin-continue]").forEach((btn) =>
@@ -4009,7 +4173,7 @@ function maybePresentMatchGoalToast(): void {
         markMatchGoalToastHandled(accountId, summary.matchId);
         return;
     }
-    if (!menuFlow.canGuide()) return;
+    if (!menuFlow.canGuide() || saveProgress.holdsGuides() || menuUi.settingsOpen) return;
 
     markMatchGoalToastHandled(accountId, summary.matchId);
     const guideVisible = Boolean(root.querySelector(".sow-menu-whisper:not([hidden])"));
@@ -4029,7 +4193,6 @@ function maybePresentMatchGoalToast(): void {
         menuUi.storeOpen ||
         menuUi.heroesOpen ||
         menuUi.campaignOpen ||
-        menuUi.settingsOpen ||
         menuUi.authModalOpen ||
         menuUi.missionsModalOpen ||
         menuUi.purchaseModal
@@ -4101,6 +4264,7 @@ function maybePresentRewards() {
     if (
         activeMatchGoalToast &&
         (activeMatchGoalToast.dataset.accountId !== menuUi.state.account_id ||
+            saveProgress.holdsGuides() ||
             root.hidden ||
             currentScreen() !== "home" ||
             menuUi.profileOpen ||
@@ -4138,6 +4302,7 @@ function maybePresentRewards() {
 }
 
 function menuGuideFacts() {
+    const lobby = menuUi.state?.waiting ? joinedLobby() : null;
     const profileStats = menuUi.state?.profile_stats;
     return {
         screen: currentScreen(),
@@ -4146,6 +4311,15 @@ function menuGuideFacts() {
         heroInfoOpen: Boolean(menuUi.heroInfoOpen),
         authModalOpen: Boolean(menuUi.authModalOpen),
         skinPickerOpen: Boolean(menuUi.skinPickerOpen),
+        skinPreviewOpen: Boolean(menuUi.skinPreviewId),
+        missionsTab: menuUi.activeMissionsTab || "onboarding",
+        canStartRoom: lobby?.kind === "Custom" && menuUi.state?.is_lobby_host && !lobby.is_counting_down,
+        createOffline: menuUi.createOffline,
+        createPrivate: menuUi.createPrivate,
+        mapPickerOpen: menuUi.createMapPickerOpen,
+        rankedPickerOpen: menuUi.rankedQueuePickerOpen,
+        rankedQueue: menuUi.selectedRankedQueue,
+        passwordOpen: menuUi.passwordLobbyId != null,
         profileOpen: Boolean(menuUi.profileOpen),
         storeOpen: Boolean(menuUi.storeOpen),
         purchaseModalOpen: Boolean(menuUi.purchaseModal),
@@ -4392,6 +4566,13 @@ root.addEventListener("click", function (event) {
         syncOverlaysOnly();
         return;
     }
+    const skinPreviewOverlay = clickedElement.closest("[data-menu-overlay='skin-preview']");
+    if (skinPreviewOverlay && clickedElement === skinPreviewOverlay) {
+        playUiCue(AudioCue.UiModalClose);
+        leaveSkinPreview();
+        syncOverlaysOnly();
+        return;
+    }
     const heroInfoOverlay = clickedElement.closest("[data-menu-overlay='hero-info']");
     if (heroInfoOverlay && clickedElement === heroInfoOverlay) {
         playUiCue(AudioCue.UiModalClose);
@@ -4459,6 +4640,25 @@ root.addEventListener("click", function (event) {
     if (!command) return;
     if (handleSystemNoticeCommand(command)) {
         MenuSfx.modalClose();
+        return;
+    }
+    // Buying and equipping keep the preview; any other way out of its panel leaves it.
+    if (
+        target.closest("[data-menu-overlay='skin-preview']") &&
+        !["open_skin_purchase", "equip_skin", "unequip_skin"].includes(command)
+    ) {
+        leaveSkinPreview();
+        syncOverlaysOnly();
+        if (command === "close_skin_preview") {
+            MenuSfx.modalClose();
+            return;
+        }
+    }
+    if (command === "preview_skin") {
+        if (target.dataset.skinId) {
+            MenuSfx.modalOpen();
+            openSkinPreview(target.dataset.skinId);
+        }
         return;
     }
     const experienceEvent = (
@@ -4604,13 +4804,19 @@ root.addEventListener("click", function (event) {
             return;
         }
         if (navScreen === "store") {
-            const destination = target.dataset.storeTab;
-            if (window.SOW_PORTAL === "jest" && (destination === "gems" || destination === "leaders"))
-                menuUi.storeTab = destination;
+            // Opens on the offers. Only a button that asks for gems goes straight to them.
+            const toGems = window.SOW_PORTAL === "jest" && target.dataset.storeTab === "gems";
+            const wasOpen = currentScreen() === "store";
+            if (toGems) menuUi.storeTab = "gems";
+            menuUi.heroInfoOpen = false;
+            menuUi.heroInfoLeaderId = null;
+            leaveSkinPreview();
             menuUi.profileOpen = false;
             menuUi.heroesOpen = false;
             menuUi.storeOpen = true;
             render();
+            const storePanel = activeScreenPanel();
+            if (storePanel) scrollStoreTo(toGems ? storeCatalogTop(storePanel) : 0, wasOpen);
             return;
         }
         menuUi.profileOpen = false;
@@ -5226,17 +5432,34 @@ root.addEventListener("click", function (event) {
     }
     /* POKI_SHARED_STORE_UNLOCK_BEGIN */
     if (command === "switch_store_tab") {
-        const prevTab = menuUi.storeTab;
+        const panel = activeScreenPanel();
         const tab = STORE_TAB_ORDER.find((id) => id === target.dataset.storeTab);
-        if (!tab || tab === prevTab) return;
+        if (!tab || !panel) return;
         MenuSfx.infoTab(target);
+        // The lit tab, not the stored one: a player who owns every hero starts on another tab.
+        const shownTab = panel.querySelector<HTMLElement>("[data-store-tabpanel]")?.dataset.storeTabpanel;
+        const prevTab = STORE_TAB_ORDER.find((id) => id === shownTab) || menuUi.storeTab;
+        const inCatalog = panel.classList.contains("is-in-catalog");
+        if (inCatalog) storeScrollByTab.set(prevTab, panel.scrollTop - storeCatalogTop(panel));
+        if (tab === prevTab) {
+            scrollStoreTo(storeCatalogTop(panel), true);
+            return;
+        }
         menuUi.storeTab = tab;
         render();
+        // From the offers the page travels down to the list; between lists each one keeps its place.
+        scrollStoreTo(storeCatalogTop(panel) + (inCatalog ? (storeScrollByTab.get(tab) ?? 0) : 0), !inCatalog);
         triggerTabBodyTransition(
             activeScreenPanel()?.querySelector<HTMLElement>("[data-store-tabpanel]") ?? null,
             computeTabSlideDirection(STORE_TAB_ORDER, prevTab, tab, isRtlDoc()),
             { durationMs: 260, reducedMotion: Boolean(menuUi.state?.settings?.reduced_motion) },
         );
+        return;
+    }
+    if (command === "filter_store_rarity") {
+        MenuSfx.filterChip(target);
+        menuUi.storeRarity = target.dataset.rarity || "all";
+        render();
         return;
     }
     if (command === "unlock_leader") {
@@ -5332,7 +5555,7 @@ root.addEventListener("click", function (event) {
                 target.closest<HTMLElement>("[data-skin-card]")?.classList.add("is-equipping");
                 target.closest<HTMLElement>(".sow-purchase-modal")?.classList.add("is-equipping");
             }
-            send("equip_skin", { skin_id: skinId });
+            requestSkinEquip(skinId);
             if (command === "equip_skin") {
                 const closePicker = menuUi.skinPickerOpen;
                 const closePurchasePrompt =
@@ -6631,7 +6854,7 @@ root.addEventListener("change", function (event) {
         return;
     }
     if (input.dataset.setting === "skin") {
-        if (!menuUi.state?.store_busy) send("equip_skin", { skin_id: input.value });
+        if (!menuUi.state?.store_busy) requestSkinEquip(input.value);
         return;
     }
     if (input.dataset.setting === "music_volume" || input.dataset.setting === "sfx_volume") {
@@ -6776,6 +6999,7 @@ export function syncMenuStateView() {
     const state = menuUi.state;
     if (!state) return;
     syncWikiPhase(state.phase);
+    if (state.phase !== "MainMenu") leaveSkinPreview();
     if (state.phase === "Playing") {
         menuViewPending = false;
         if (!root.hidden) {
@@ -6815,6 +7039,7 @@ export function syncMenuStateView() {
         menuUi.authModalOpen ||
         menuUi.purchaseModal ||
         menuUi.skinPickerOpen ||
+        menuUi.skinPreviewId ||
         menuUi.heroInfoOpen ||
         menuUi.profileMatchDetail ||
         menuUi.passwordLobbyId != null ||
@@ -6835,6 +7060,7 @@ function handleMenuStateUpdate(raw: string, parsed: MenuState) {
     const hadRankedMatchup = Boolean(menuUi.state?.ranked_matchup);
     menuUi.lastRaw = raw;
     menuUi.state = parsed;
+    reconcileSkinEquip(parsed);
     reconcileMissionClaimResult(menuUi.state);
     if (menuUi.state?.settings) {
         syncAudioSettings(menuUi.state.settings);

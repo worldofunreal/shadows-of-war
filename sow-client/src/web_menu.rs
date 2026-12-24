@@ -146,6 +146,12 @@ enum WebMenuCommand {
         #[serde(default)]
         action: Option<TutorialMarkerAction>,
     },
+    /// The tutorial hand pressed the map at this CSS point: show the order ping there.
+    TutorialTapPing {
+        x: f32,
+        y: f32,
+        style: String,
+    },
     /// The building the tutorial hand asks to tap; it glows on the map.
     SetTutorialBuildingGlow {
         #[serde(default)]
@@ -208,6 +214,16 @@ enum WebMenuCommand {
     },
     EquipSkin {
         skin_id: String,
+    },
+    /// Show a skin on the shop's territory in the skin's own color, inside a window of the
+    /// canvas given as fractions (left, top, width, height); no id hides it.
+    PreviewSkin {
+        #[serde(default)]
+        skin_id: Option<String>,
+        #[serde(default)]
+        stage: [f32; 4],
+        #[serde(default)]
+        color: [f32; 3],
     },
     SaveDisplayName {
         name: String,
@@ -1769,6 +1785,29 @@ impl SowApp {
                             building_id.map(|id| (id, web_time::Instant::now()));
                     }
                 }
+                WebMenuCommand::TutorialTapPing { x, y, style } => {
+                    if self.ui.tutorial_active {
+                        let sf = (crate::web_canvas::device_pixel_ratio() as f32).max(0.01);
+                        let [world_x, world_y] = self.input.screen_to_world([x * sf, y * sf]);
+                        self.ui.click_markers.push(crate::app::ClickMarker {
+                            world_x,
+                            world_y,
+                            origin_world: None,
+                            start_time: web_time::Instant::now(),
+                            kind: match style.as_str() {
+                                "attack" => crate::app::ClickMarkerKind::TroopOrder {
+                                    target_owner: u16::MAX,
+                                    strength: 1.0,
+                                },
+                                "move" => crate::app::ClickMarkerKind::WarshipMove,
+                                _ => crate::app::ClickMarkerKind::TroopOrder {
+                                    target_owner: 0,
+                                    strength: 0.0,
+                                },
+                            },
+                        });
+                    }
+                }
                 WebMenuCommand::SetTutorialMarker {
                     player_id,
                     action,
@@ -1878,39 +1917,13 @@ impl SowApp {
                         );
                         continue;
                     }
-                    if campaign.is_intro_tutorial() {
-                        self.progress.mark_tutorial_completed();
-                    }
                     if !sow_data::campaign::episode_is_published(campaign.episode_id()) {
                         self.ui.app.main_menu_state.error_message =
                             Some(crate::ui::UiText::new("tutorial.unavailable"));
                         continue;
                     }
-                    let already_completed = self
-                        .progress
-                        .completed_episodes
-                        .contains(campaign.episode_id());
-                    // The draft is a match choice. Only a first completion awards the starter.
-                    let drafted = self.sim.config.player_leader;
-                    if !already_completed
-                        && campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID
-                        && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&drafted.id())
-                    {
-                        let id = sow_data::commerce::leader_id(drafted).to_string();
-                        self.progress.intro_draft_leader = Some(id.clone());
-                        self.progress.owned_leaders.insert(id);
-                        self.progress.preferred_leader = Some(drafted);
-                        self.progress.prefer_random_leader = false;
-                        // The completion endpoint commits ownership and preference together.
-                        self.progress.leader_selection_pending = false;
-                        self.ui
-                            .app
-                            .main_menu_state
-                            .set_selected_leader(drafted, true);
-                    }
-                    self.progress.complete_episode(campaign.episode_id());
-                    self.progress.record_campaign_streak_win();
-                    self.save_local_progress();
+                    let already_completed = campaign.is_completed(&self.progress);
+                    self.record_campaign_completion(campaign);
                     self.pending_campaign_exit = None;
                     if already_completed {
                         self.complete_campaign_replay(campaign.episode_id());
@@ -2021,6 +2034,13 @@ impl SowApp {
                 }
                 WebMenuCommand::EquipSkin { skin_id } => {
                     self.process_ui_actions(Some(UiAction::EquipSkin(skin_id)));
+                }
+                WebMenuCommand::PreviewSkin {
+                    skin_id,
+                    stage,
+                    color,
+                } => {
+                    self.set_skin_preview(skin_id.as_deref(), stage, color);
                 }
                 WebMenuCommand::SaveDisplayName { name } => {
                     self.process_ui_actions(Some(UiAction::SaveDisplayName(name)));
@@ -10341,6 +10361,8 @@ struct MenuInputs {
     store_busy: bool,
     progress: crate::player_progress::PlayerProgress,
     rotation_period: u64,
+    /// The daily offers change with it, so the payload has to follow.
+    offer_day: u64,
     free_leaders: Vec<String>,
     account_id: Option<String>,
     profile_ready: bool,
@@ -10357,8 +10379,8 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
     let state = &app.ui.app.main_menu_state;
     let splash = &app.ui.app.splash_state;
     let selected_leader = state.selected_leader;
-    let rotation_period =
-        sow_data::commerce::rotation_period((js_sys::Date::now().max(0.0) / 1000.0) as u64);
+    let now_secs = (js_sys::Date::now().max(0.0) / 1000.0) as u64;
+    let rotation_period = sow_data::commerce::rotation_period(now_secs);
     let visible_route = state.visible_route();
     let identity = crate::store_portals::load_identity(&state.player_name);
     let account_id = if identity.provider == "sow" {
@@ -10422,6 +10444,7 @@ fn menu_inputs(app: &SowApp) -> MenuInputs {
         store_busy: state.store_busy,
         progress: app.progress.clone(),
         rotation_period,
+        offer_day: sow_data::commerce::offer_day(now_secs),
         free_leaders: if state.store_catalog.rotation_period == rotation_period {
             state.store_catalog.free_leaders.clone()
         } else {
@@ -10612,6 +10635,11 @@ fn menu_payload(inputs: &MenuInputs) -> serde_json::Value {
         "ranked_matchup": inputs.ranked_matchup,
         "match_preparing": inputs.match_preparing,
         "player_name": inputs.player_name,
+        "generated_player_name": sow_data::ANIMAL_NAMES.iter().any(|animal| {
+            inputs.player_name.strip_prefix(animal).is_some_and(|suffix| {
+                suffix.len() == 4 && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        }),
         "selected_leader": leader_id(inputs.selected_leader),
         "selected_leader_name": inputs.selected_leader.display_name(),
         "selected_civilization": inputs.selected_leader.civilization(),

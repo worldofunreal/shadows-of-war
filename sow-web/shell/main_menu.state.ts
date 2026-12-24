@@ -410,6 +410,7 @@ export interface MenuState {
     profile_ready: boolean;
     menu_guides: unknown;
     name_save_pending: boolean;
+    generated_player_name: boolean;
     quick_match_revision: number;
     menu_guide_save_pending: boolean;
     achievements: unknown;

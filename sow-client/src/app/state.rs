@@ -64,6 +64,8 @@ pub struct GraphicsState {
     pub surface: Option<blade_graphics::Surface>,
     pub render_ctx: Option<crate::render::gpu::RenderContext>,
     pub map_renderer: Option<crate::render::gpu::MapRenderer>,
+    /// The shop's PREVIEW; made on first use and released when a match loads.
+    pub(crate) skin_preview: Option<Box<crate::render::SkinPreview>>,
     pub blast_renderer: Option<crate::render::gpu::BlastRenderer>,
     pub mover_renderer: Option<crate::render::gpu::MoverRenderer>,
     pub text_renderer: Option<crate::render::gpu::TextRenderer>,

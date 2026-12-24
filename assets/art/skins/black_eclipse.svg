@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><path id="ray" d="M32 1 36 12 28 12Z M20 8 26 13 21 15Z"/></defs>
+  <g><use href="#ray"/><use href="#ray" transform="rotate(45 32 32)"/><use href="#ray" transform="rotate(90 32 32)"/><use href="#ray" transform="rotate(135 32 32)"/><use href="#ray" transform="rotate(180 32 32)"/><use href="#ray" transform="rotate(225 32 32)"/><use href="#ray" transform="rotate(270 32 32)"/><use href="#ray" transform="rotate(315 32 32)"/></g>
+  <path d="M32 14a18 18 0 1 0 0 36 18 18 0 1 0 0-36ZM31 18C15 27 21 46 39 45 18 55 5 23 31 18Z" fill-rule="evenodd"/>
+</svg>

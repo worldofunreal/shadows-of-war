@@ -1,6 +1,7 @@
 // Poki-only menu surface. It overrides the shared shell's account and store
 // views so the Poki artifact stays anonymous, non-commercial, and external-link safe.
 
+import { renderHudIcon } from "./sow-icons.ts";
 import {
     MAIN_NAV_ITEMS,
     esc,
@@ -42,6 +43,7 @@ export {
     renderLeaderPurchase,
     renderPurchaseModal,
     renderSkinPickerModal,
+    renderSkinPreviewModal,
     renderSkinsButton,
     renderStore,
     requestAuthOtp,
@@ -140,7 +142,7 @@ export function renderSettings() {
         esc(SOW_t("menu.settings")) +
         "</h2></div><button class='sow-menu__icon-button sow-menu__settings-close' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.close")) +
-        "'>×</button></div>" +
+        "'>" + renderHudIcon("close", "sow-close-icon") + "</button></div>" +
         "<div class='sow-menu__settings-body'>" +
         "<div class='sow-menu__settings-col sow-menu__settings-col--primary'>" +
         "<section class='sow-menu__settings-section sow-menu__settings-section--preferences'><h3>" +
