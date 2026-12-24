@@ -58,6 +58,8 @@
     "tutorial_exit_early",
     "campaign_episode_complete",
     "store_open",
+    "skin_preview",
+    "skin_equipped",
     "store_buy_tap",
     "store_checkout_open",
     "store_purchase_complete",
@@ -312,9 +314,17 @@
       return { mode: props.mode, duration_bucket: props.duration_bucket };
     }
     if (
+      (name === "skin_preview" || name === "skin_equipped") &&
+      Object.keys(props).length === 1 &&
+      typeof props.item_id === "string" &&
+      /^[a-z][a-z0-9_]{0,63}$/.test(props.item_id)
+    ) {
+      return { item_id: props.item_id };
+    }
+    if (
       ["store_buy_tap", "store_checkout_open", "store_purchase_complete"].includes(name) &&
       Object.keys(props).length === 3 &&
-      ["gem_pack", "leader", "skin"].includes(props.kind) &&
+      ["gem_pack", "leader", "skin", "bundle"].includes(props.kind) &&
       typeof props.item_id === "string" &&
       /^[a-z][a-z0-9_]{0,63}$/.test(props.item_id) &&
       ["usd", "gems", "crowns"].includes(props.currency)
@@ -461,7 +471,8 @@
         keepalive,
         signal: controller.signal,
       });
-      if (!response.ok) return;
+      // 400/422 rejects the payload itself: resending it can never succeed.
+      if (!response.ok && response.status !== 400 && response.status !== 422) return;
       queue = queue.filter((event) => !sentIds.has(event.event_id));
       persistQueue();
     } catch {

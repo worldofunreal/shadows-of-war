@@ -69,11 +69,14 @@ pub const EVENT_NAMES: &[&str] = &[
     "match_started_client",
     "match_ended_client",
     "tutorial_start",
+    "tutorial_hero_selected",
     "tutorial_step",
     "tutorial_dialog_choice",
     "tutorial_exit_early",
     "campaign_episode_complete",
     "store_open",
+    "skin_preview",
+    "skin_equipped",
     "store_buy_tap",
     "store_checkout_open",
     "store_purchase_complete",
@@ -236,6 +239,12 @@ fn valid_props(name: &str, props: &serde_json::Value) -> bool {
     let Some(props) = props.as_object() else {
         return false;
     };
+    if name == "tutorial_hero_selected" {
+        let id = |key| props.get(key).and_then(serde_json::Value::as_str);
+        return props.len() == 2
+            && id("episode_id").is_some_and(is_episode_id)
+            && id("hero_id").is_some_and(is_episode_id);
+    }
     if name == "tutorial_step" {
         if props.len() == 1 {
             return props
@@ -290,13 +299,20 @@ fn valid_props(name: &str, props: &serde_json::Value) -> bool {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(is_episode_id);
     }
+    if matches!(name, "skin_preview" | "skin_equipped") {
+        return props.len() == 1
+            && props
+                .get("item_id")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(is_episode_id);
+    }
     if matches!(
         name,
         "store_buy_tap" | "store_checkout_open" | "store_purchase_complete"
     ) {
         let text = |key| props.get(key).and_then(serde_json::Value::as_str);
         return props.len() == 3
-            && matches!(text("kind"), Some("gem_pack" | "leader" | "skin"))
+            && matches!(text("kind"), Some("gem_pack" | "leader" | "skin" | "bundle"))
             && text("item_id").is_some_and(is_episode_id)
             && matches!(text("currency"), Some("usd" | "gems" | "crowns"));
     }

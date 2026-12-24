@@ -1,11 +1,33 @@
 use super::state::SowApp;
 
 impl SowApp {
-    pub(crate) fn skip_intro_tutorial(&mut self) {
-        if self.progress.mark_tutorial_skipped() {
-            self.save_local_progress();
+    // A first-run skip and a win commit the same draft and queue the same
+    // one-time campaign receipt. Replay rewards are only requested on a win.
+    pub(crate) fn record_campaign_completion(&mut self, campaign: crate::campaign::CampaignId) {
+        if campaign.is_intro_tutorial() {
+            self.progress.mark_tutorial_completed();
         }
-        self.persist_tutorial_completion(true);
+        // The draft is a match choice. Only a first completion awards the starter.
+        let drafted = self.sim.config.player_leader;
+        if !campaign.is_completed(&self.progress)
+            && campaign.episode_id() == sow_data::campaign::INTRO_EPISODE_ID
+            && sow_data::campaign::INTRO_HERO_DRAFT_POOL.contains(&drafted.id())
+        {
+            let id = sow_data::commerce::leader_id(drafted).to_string();
+            self.progress.intro_draft_leader = Some(id.clone());
+            self.progress.owned_leaders.insert(id);
+            self.progress.preferred_leader = Some(drafted);
+            self.progress.prefer_random_leader = false;
+            // The completion endpoint commits ownership and preference together.
+            self.progress.leader_selection_pending = false;
+            self.ui
+                .app
+                .main_menu_state
+                .set_selected_leader(drafted, true);
+        }
+        self.progress.complete_episode(campaign.episode_id());
+        self.progress.record_campaign_streak_win();
+        self.save_local_progress();
     }
 
     pub(crate) fn reset_progress_session(&mut self) {

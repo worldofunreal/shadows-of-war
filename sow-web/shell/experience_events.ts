@@ -37,6 +37,8 @@
         "tutorial_exit_early",
         "campaign_episode_complete",
         "store_open",
+        "skin_preview",
+        "skin_equipped",
         "store_buy_tap",
         "store_checkout_open",
         "store_purchase_complete",
@@ -193,9 +195,15 @@
             return { episode_id: props.episode_id };
         }
         if (
+            (name === "skin_preview" || name === "skin_equipped") &&
+            exactKeys(props, ["item_id"]) && isId(props.item_id)
+        ) {
+            return { item_id: props.item_id };
+        }
+        if (
             STORE_ITEM_EVENTS.includes(name) &&
             exactKeys(props, ["kind", "item_id", "currency"]) &&
-            isOneOf(props.kind, ["gem_pack", "leader", "skin"]) &&
+            isOneOf(props.kind, ["gem_pack", "leader", "skin", "bundle"]) &&
             isId(props.item_id) &&
             isOneOf(props.currency, ["usd", "gems", "crowns"])
         ) {

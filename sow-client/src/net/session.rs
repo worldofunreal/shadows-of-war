@@ -265,11 +265,6 @@ impl SowApp {
         let keep_parked = was_offline && !self.menu_has_lobby_intent();
         let parked_socket = self.net.parked_client.take().filter(|_| keep_parked);
         let was_spectating = self.ui.is_spectating;
-        let campaign_episode = if was_playing && was_offline && self.ui.tutorial_active {
-            self.pending_campaign_exit.take()
-        } else {
-            None
-        };
         if was_playing
             && was_offline
             && self.ui.tutorial_active
@@ -285,15 +280,25 @@ impl SowApp {
             && self.sim.my_player_id.is_some())
         .then(|| self.sim.my_lobby_id)
         .flatten();
-        let intro_tutorial_skipped = was_playing
+        if voluntary
+            && was_playing
             && was_offline
             && !was_spectating
             && self.ui.tutorial_active
             && self.ui.tutorial_campaign.is_intro_tutorial()
-            && !crate::campaign::CampaignId::intro_completed(&self.progress);
-        if intro_tutorial_skipped {
-            self.skip_intro_tutorial();
+            && !self.ui.tutorial_campaign.is_completed(&self.progress)
+        {
+            let campaign = self.ui.tutorial_campaign;
+            self.record_campaign_completion(campaign);
+            self.pending_campaign_exit = Some(campaign.episode_id().to_owned());
+            self.profile_action_retry_at = Some(web_time::Instant::now());
+            self.poll_profile_actions(web_time::Instant::now());
         }
+        let campaign_episode = if was_playing && was_offline && self.ui.tutorial_active {
+            self.pending_campaign_exit.take()
+        } else {
+            None
+        };
         let exit_leader = self.ui.app.splash_state.loader_leader;
         let exit_random_art = self.ui.app.splash_state.use_random_art;
         let prepared = self.menu_return.take().filter(|context| {

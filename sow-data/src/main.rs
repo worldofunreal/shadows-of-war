@@ -3294,17 +3294,25 @@ async fn handle_event(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    for event in &batch.events {
-        if let Err(reason) = event.validate(now_ms) {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": reason })),
-            )
-                .into_response();
+    // Drop only the invalid events: failing the whole batch makes the client
+    // resend it forever and lose every valid event queued behind it.
+    let received = batch.events.len();
+    let mut first_rejection = None;
+    let mut accepted_events = batch.events;
+    accepted_events.retain(|event| match event.validate(now_ms) {
+        Ok(()) => true,
+        Err(reason) => {
+            first_rejection
+                .get_or_insert_with(|| (event.name.chars().take(64).collect::<String>(), reason));
+            false
         }
+    });
+    if let Some((name, reason)) = first_rejection {
+        warn!(
+            "[analytics] dropped {} of {received} events; first {name:?}: {reason}",
+            received - accepted_events.len()
+        );
     }
-
-    let accepted_events = batch.events;
     if accepted_events.is_empty() {
         return (StatusCode::OK, Json(serde_json::json!({ "accepted": 0 }))).into_response();
     }
