@@ -1040,7 +1040,7 @@
         "idle": "breathe",
         "side": "left"
       },
-      "next": "br_city_lv2",
+      "next": "deploy_ffa_farm_intro",
       "objective": "development"
     },
     {
@@ -1797,7 +1797,7 @@
         "side": "auto"
       },
       "pause_game": false,
-      "next": "deploy_ffa_city_districts_intro",
+      "next": "br_city_lv2",
       "objective": "diplomacy",
       "hold_after_complete_ms": 2600
     },
@@ -4819,7 +4819,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_offer_intro",
-      "else": "deploy_ffa_city_districts_intro",
+      "else": "br_city_lv2",
       "objective": "diplomacy"
     },
     {
@@ -4929,7 +4929,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_farm_ready",
-      "else": "deploy_ffa_farm_intro",
+      "else": "deploy_ffa_city_districts_intro",
       "objective": "development"
     },
     {
