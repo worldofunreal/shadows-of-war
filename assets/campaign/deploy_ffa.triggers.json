@@ -4599,6 +4599,7 @@
         "kind": "world",
         "target": "assault",
         "gesture": "tap",
+        "policy": "manual",
         "show_label": false
       },
       "next": "deploy_ffa_end",

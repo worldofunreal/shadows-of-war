@@ -35,7 +35,7 @@ The counts describe guides by authored objective before runtime handoffs. They a
 | Navigation | Four guides | First landing eliminates target, second uses Fleet on a different shore |
 | Naval | Eight guides | City completion refreshes Port eligibility. Losing the site takes the availability branch. Lose a Warship and retry |
 | Nuclear | Twenty-eight guides | Tower before SAM, wrong building, repeated loss of frame, missile tracking |
-| Victory | One frontier guide tagged `dominate` | Free conquest and early match end |
+| Victory | One manual guide tagged `dominate`: the player owns the camera, because every guide shot drops map taps and kept building cards from opening | Free conquest, opening building cards after zooming or panning home, and early match end |
 
 Seven additional UI guides use `automator`. Preserve panels and check handoff on close. For a new or reordered step, compare inferred policy and subject, interrupt the first move, pan away twice and rotate. Watch for a premature cutout, a lingering previous subject or a tap instruction over a HUD control. Do not mark device acceptance from compilation.
 
