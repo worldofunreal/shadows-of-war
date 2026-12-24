@@ -21,6 +21,7 @@ use crate::app::{
     CascadeIcon, DeathNameplateAnimation, DeathNameplateReward, RoutineFeedback, SowApp,
     StreakCategory, WorldFeedback, WorldImpact,
 };
+use crate::render::world::blasts::launch::{Splash, waterline};
 use sow_core::game::UnitType;
 use sow_core::protocol::SimSnapshot;
 use sow_render::text::NameplateStatusSprite;
@@ -65,12 +66,15 @@ fn stage_activity_streak(
 impl SowApp {
     /// The Era whose weapon rides on `player`'s attack fire (docs/attack-themes.md).
     pub(crate) fn weapon_era(&self, player: u16) -> sow_core::era::Era {
+        /// "Player's Era" in the `vfx_weapon_era` options.
+        const OWN_ERA: u8 = 9;
         let forced = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_weapon_era) as u8;
-        if let Some(era) = forced
-            .checked_sub(1)
-            .and_then(sow_core::era::Era::from_index)
-        {
-            return era;
+        if forced != OWN_ERA {
+            // Off shows the fire alone, like Ancient.
+            return forced
+                .checked_sub(1)
+                .and_then(sow_core::era::Era::from_index)
+                .unwrap_or(sow_core::era::Era::Ancient);
         }
         self.sim
             .engine
@@ -241,6 +245,16 @@ impl SowApp {
                             .and_then(|mr| mr.owners.get(tile_idx).copied())
                             == Some(my_id);
                     if my_id != 0 && (owner_id == my_id || landed_on_me) {
+                        if vfx_blasts
+                            && !self.ui.app.settings_state.reduced_motion
+                            && let Some(engine) = self.sim.engine.as_ref()
+                        {
+                            self.ui.blast_scene.spawn_splash(
+                                Splash::BoatIn,
+                                waterline(&engine.state.map, y * map_w + x),
+                                now_instant,
+                            );
+                        }
                         self.sfx.play_transport_landed(
                             now_instant,
                             self.spatial_sound_params(x as f32 + 0.5, y as f32 + 0.5),
@@ -394,10 +408,11 @@ impl SowApp {
                 } if my_id != 0 && owner_id == my_id => {
                     let (x, y) =
                         crate::render::world::movers::tile_to_world(tile, self.sim.map_w.max(1));
-                    if !self.ui.app.settings_state.reduced_motion {
+                    if vfx_blasts && !self.ui.app.settings_state.reduced_motion {
+                        self.ui.mover_scene.hull_born(fleet_id, now_instant);
                         self.ui
-                            .mover_scene
-                            .warship_launch_pulse([x, y], owner_id, now_instant);
+                            .blast_scene
+                            .spawn_splash(Splash::Warship, [x, y], now_instant);
                     }
                     self.ui.app.hud_state.push_warship_launch(fleet_id);
                     self.sfx

@@ -86,7 +86,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
         // Particles carry speed in `lifetime_secs`, not opacity.
         if (inst.kind > 16.5 && inst.kind < 20.5) || (inst.kind > 22.5 && inst.kind < 25.5)
             || abs(inst.kind - 30.0) < 0.5 || abs(inst.kind - 32.0) < 0.5
-            || (inst.kind > 33.5 && inst.kind < 44.5) || (inst.kind > 44.5 && inst.kind < 55.5) {
+            || (inst.kind > 33.5 && inst.kind < 44.5) || (inst.kind > 44.5 && inst.kind < 58.5) {
             opacity = 1.0;
         }
     } else if inst.kind > 11.5 {
@@ -122,7 +122,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: BlastInstance) -> VertexOutput 
     // Upright in screen space, except the ground glow under the fire head.
     let stretch = select(globals.board_y_scale, 1.0,
         inst.kind > 13.5 && (inst.kind < 20.5 || inst.kind > 21.5) && abs(inst.kind - 33.0) > 0.5
-            && abs(inst.kind - 44.0) > 0.5);
+            && abs(inst.kind - 44.0) > 0.5 && abs(inst.kind - 56.0) > 0.5);
     let world = inst.world_pos + offset * inst.bound_radius * vec2<f32>(1.0, stretch);
 
     var out: VertexOutput;
@@ -1350,6 +1350,9 @@ fn forage_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
 }
 
 fn attack_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind > 55.5 {
+        return launch_offset(local, inst);
+    }
     if inst.kind > 51.5 {
         return arms_offset(local, inst);
     }
@@ -1621,6 +1624,7 @@ fn shade_attack(in: VertexOutput) -> BlastColor {
     let seed = in.params.w;
     let heat = in.radii_age.z;
     let u = clamp(age / max(life, 0.001), 0.0, 1.0);
+    if kind > 55.5 { return shade_launch(in); }
     if kind > 51.5 { return shade_arms(in); }
     if kind > 44.5 { return shade_sam(in); }
     if kind > 33.5 { return shade_nuke(in); }
@@ -2742,6 +2746,91 @@ fn shade_arms(in: VertexOutput) -> BlastColor {
     if e == 5 { return arms_tank(p, age, u, 0.6, seed); }
     if e == 6 { return arms_drone(p, age, u, in.radii_age.y, seed); }
     return arms_muzzle(p, age, life, seed);
+}
+
+// ── Warship launch (docs/warship-launch-vfx.md) ─────────────────────────────
+
+fn launch_offset(local: vec2<f32>, inst: BlastInstance) -> vec2<f32> {
+    if inst.kind < 56.5 {
+        return local * vec2<f32>(1.0, 0.62);
+    }
+    if inst.kind < 57.5 {
+        return local * 0.62 - vec2<f32>(0.0, 0.36);
+    }
+    // Drop: thrown off the hull's sides, streak quad along its own flight.
+    let life = max(inst.expand_dur, 0.001);
+    let u = clamp(inst.age_secs / life, 0.0, 1.0);
+    let h = hash11(inst.seed * 97.0);
+    let d = vec2<f32>(cos(inst.inner_radius), sin(inst.inner_radius) * 0.45);
+    let lift = (0.34 + 0.5 * h) * inst.outer_radius;
+    let pos = d * (0.16 + inst.lifetime_secs * u) - vec2<f32>(0.0, 4.0 * lift * u * (1.0 - u));
+    let vel = d * inst.lifetime_secs - vec2<f32>(0.0, 4.0 * lift * (1.0 - 2.0 * u));
+    let ax = normalize(vel + vec2<f32>(1e-4, 0.0));
+    let q = local * vec2<f32>(0.035 + 0.035 * length(vel), 0.03 + 0.022 * h) * (1.0 - 0.45 * u);
+    return pos + ax * q.x + vec2<f32>(-ax.y, ax.x) * q.y;
+}
+
+// Foam on the water: two broken ripples running out over a patch that thins into lace.
+fn launch_foam(p: vec2<f32>, t: f32, u: f32, seed: f32) -> BlastColor {
+    let r = length(p);
+    let q = p * 5.0 + vec2<f32>(seed * 31.0, seed * 17.0);
+    let n = fbm3(q + vec2<f32>(t * 0.5, -t * 0.3));
+    let grain = vnoise2(q * 2.6 - vec2<f32>(t * 0.6, 0.0));
+    let wob = (n - 0.5) * 0.12;
+    let r1 = 0.94 * (1.0 - exp(-3.0 * t));
+    let r2 = 0.74 * (1.0 - exp(-3.0 * max(t - 0.16, 0.0)));
+    let w = 0.035 + 0.05 * u;
+    let ripple1 = (1.0 - smoothstep(0.0, w, abs(r + wob - r1))) * smoothstep(0.02, 0.1, t);
+    let ripple2 = (1.0 - smoothstep(0.0, w, abs(r + wob - r2))) * smoothstep(0.18, 0.28, t) * 0.7;
+    let ripples = max(ripple1, ripple2) * (0.35 + 0.9 * grain) * (1.0 - u) * (1.0 - u);
+    let reach = 0.16 + 0.46 * (1.0 - exp(-5.5 * t));
+    let holes = smoothstep(0.15 + 0.5 * u, 0.42 + 0.5 * u, n * 0.65 + grain * 0.45);
+    let patchy = (1.0 - smoothstep(reach * 0.62, reach, r + wob * 1.5)) * holes * (1.0 - smoothstep(0.55, 1.0, u));
+    let a = clamp(max(ripples, patchy * 0.92), 0.0, 1.0) * (1.0 - smoothstep(0.9, 1.0, r));
+    let rgb = mix(vec3<f32>(0.5, 0.74, 0.86), vec3<f32>(0.95, 0.99, 1.0), clamp(0.25 + grain * 0.9, 0.0, 1.0));
+    return BlastColor(rgb, a, 0.0);
+}
+
+// Water thrown up around the hull. The back half draws under the ship and the lower front half
+// over it, so the hull rises out of the crown.
+fn launch_splash(p: vec2<f32>, u: f32, seed: f32, height: f32, front: bool) -> BlastColor {
+    let open = 1.0 - (1.0 - u) * (1.0 - u);
+    // The crown leans out as it climbs, like water pushed aside by a hull.
+    let rx = (0.3 + 0.4 * open) * (0.86 + 0.42 * clamp(0.58 - p.y, 0.0, 1.0));
+    let s = p.x / rx;
+    if abs(s) >= 1.0 { return BlastColor(vec3<f32>(0.0), 0.0, 0.0); }
+    let bulge = sqrt(1.0 - s * s);
+    let base = 0.58 + select(-0.2, 0.17, front) * bulge * open;
+    let key = seed * 41.0 + select(0.0, 19.0, front);
+    // Separate jets, not a wall: broad lobes carrying thin spikes.
+    let lobes = vnoise1(s * 3.4 + key);
+    let spikes = vnoise1(s * 11.0 + key * 1.7);
+    let jump = 4.0 * u * (1.0 - u) * height;
+    let top = jump * (0.3 + 0.85 * lobes + 0.45 * spikes * spikes) * select(1.0, 0.5, front) 
+        * (0.6 + 0.5 * abs(s)) * smoothstep(0.0, 0.7, bulge);
+    let y = base - p.y;
+    let v = y / max(top, 0.02);
+    let n = fbm3(vec2<f32>(p.x * 7.0 + key, p.y * 4.5 + u * 5.0));
+    // Torn from the top down as it falls back.
+    let tear = smoothstep(0.1 + 0.55 * u, 0.36 + 0.55 * u, n + 0.42 * (1.0 - v));
+    let body = smoothstep(-0.05, 0.04, y) * (1.0 - smoothstep(0.72, 1.0, v)) * tear;
+    let crest = smoothstep(0.35, 0.9, v) + 0.5 * n;
+    let rgb = mix(vec3<f32>(0.46, 0.72, 0.86), vec3<f32>(0.97, 1.0, 1.0), clamp(crest, 0.0, 1.0));
+    let a = body * mix(0.62, 0.95, clamp(crest, 0.0, 1.0)) * (1.0 - smoothstep(0.75, 1.0, u)) * smoothstep(0.0, 0.2, bulge);
+    return BlastColor(rgb, a, 0.0);
+}
+
+fn shade_launch(in: VertexOutput) -> BlastColor {
+    let kind = in.params.z;
+    let p = in.local_pos;
+    let age = in.radii_age.w;
+    let u = clamp(age / max(in.params.x, 0.001), 0.0, 1.0);
+    let seed = in.params.w;
+    if kind < 56.5 { return launch_foam(p, age, u, seed); }
+    if kind < 57.5 { return launch_splash(p, u, seed, in.radii_age.z, in.radii_age.y > 0.5); }
+    let r = length(p);
+    let rgb = mix(vec3<f32>(1.0), vec3<f32>(0.6, 0.83, 0.93), smoothstep(0.2, 0.9, r));
+    return BlastColor(rgb, (1.0 - smoothstep(0.55, 1.0, r)) * (1.0 - smoothstep(0.8, 1.0, u)), 0.0);
 }
 
 fn shade_out(in: VertexOutput) -> BlastColor {

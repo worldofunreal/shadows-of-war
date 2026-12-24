@@ -123,7 +123,7 @@ Atacar es lo que más se repite, así que el spam es parte del diseño:
 | --- | --- |
 | Tap A en 0, B (mismo objetivo) en 40 ms | Un cerillo, calor 1.3, una sola resolución con el origen de B |
 | Taps a 5 Hz durante 2 s sobre un rival | 10 cerillos con 4 vivos a la vez, chorro más denso que siempre apunta al último tap, calor en el tope, una sacudida |
-| Expansión neutral y ataque a rival a la vez | Dos empujes: Forage hacia el wilderness y Fuego con el arma de tu era hacia el rival. Cada casilla alimenta la cabeza más cercana. |
+| Expansión neutral y ataque a rival a la vez | Dos empujes: Forage hacia el wilderness y Fuego hacia el rival. Cada casilla alimenta la cabeza más cercana. |
 | Tap sin frontera de contacto | Cerillo solo, sin ráfaga, chorro ni quemado |
 | Tutorial en pausa | El cerillo y la ráfaga corren con el reloj visual. El chorro se apaga a 0.5 s sin ganancias y revive con el primer tick. |
 

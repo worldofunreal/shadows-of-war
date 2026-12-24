@@ -16,6 +16,8 @@ const POOL: [usize; 3] = [90, 220, 340];
 /// The ground keeps burning this long after the pillar (map.wgsl, 128 ticks).
 const TAIL: f32 = 2.2;
 const PILLAR_LIFE: f32 = 0.95;
+/// The final column is off until its art holds up (docs/annex-vfx.md).
+const PILLAR: bool = false;
 
 #[derive(Clone, Copy)]
 pub(super) struct Annex {
@@ -425,7 +427,9 @@ impl BlastScene {
             ..pillar
         };
         fx.ring.push_back(flash);
-        fx.ring.push_back(pillar);
+        if PILLAR {
+            fx.ring.push_back(pillar);
+        }
 
         // The Era's weapon closes in with the wave.
         let shots = [4.0, 9.0, 14.0][tier] * (0.3 + 0.7 * size);

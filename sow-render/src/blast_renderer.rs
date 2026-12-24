@@ -74,6 +74,11 @@ pub const BLAST_KIND_ARMS_SHOT: f32 = 53.0;
 pub const BLAST_KIND_ARMS_HIT: f32 = 54.0;
 pub const BLAST_KIND_ARMS_UNIT: f32 = 55.0;
 
+// A warship leaving its Port (docs/warship-launch-vfx.md).
+pub const BLAST_KIND_LAUNCH_FOAM: f32 = 56.0;
+pub const BLAST_KIND_LAUNCH_SPLASH: f32 = 57.0;
+pub const BLAST_KIND_LAUNCH_DROP: f32 = 58.0;
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct BlastGlobals {

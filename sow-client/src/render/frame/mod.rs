@@ -1,5 +1,6 @@
 use crate::app::SowApp;
 use crate::render::gpu::MapGlobals;
+use crate::render::world::blasts::launch::{Splash, waterline};
 use blade_graphics as gpu;
 
 mod ui;
@@ -1243,6 +1244,19 @@ impl SowApp {
                                     &self.sim.fog_visible,
                                     &dev.shader_params,
                                 );
+                                for (fleet_id, tile) in self.ui.mover_scene.take_boat_departures() {
+                                    if dev.vfx_blasts
+                                        && !reduced
+                                        && let Some(engine) = self.sim.engine.as_ref()
+                                    {
+                                        self.ui.mover_scene.hull_born(fleet_id, now);
+                                        self.ui.blast_scene.spawn_splash(
+                                            Splash::BoatOut,
+                                            waterline(&engine.state.map, tile),
+                                            now,
+                                        );
+                                    }
+                                }
                                 let launches = self.ui.mover_scene.take_sam_launches();
                                 for launch in &launches {
                                     if dev.vfx_blasts {

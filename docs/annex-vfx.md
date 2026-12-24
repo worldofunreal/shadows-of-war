@@ -17,10 +17,10 @@ El core entrega de golpe una zona encerrada con `GameEvent::TileCaptureBatch` (2
 | Ola | F–T | El suelo se quema de la orilla al centro |
 | Color | con la ola | Cada casilla cambia de dueño a la vista cuando le llega el fuego. El dueño real cambia desde el tick |
 | Llamas | con la ola | Bolas (17) jaladas al centro y humo (20) |
-| Llamarada | T, 0.95 s | Columna (52) en la casilla más profunda, corona de brasas y golpe de cámara |
+| Llamarada | T, 0.95 s | Corona de brasas y golpe de cámara en la casilla más profunda. La columna (52) está apagada (`PILLAR` en `annex.rs`) hasta que su arte convenza |
 | Luz | F/2–T+0.8 | Charco (21) que se junta y revienta |
 | Salida | T–T+2 | Humo, brasas y orilla al rojo |
-| Arma | con la ola | Salva de la era del que captura, de la orilla hacia dentro (`docs/attack-themes.md`) |
+| Arma | con la ola | Salva de la era del que captura, de la orilla hacia dentro (`docs/attack-themes.md`). Apagada por defecto |
 
 ## Ola de color
 

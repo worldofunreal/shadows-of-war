@@ -270,11 +270,12 @@ macro_rules! selection {
     };
 }
 
-/// Forces the weapon an attack shows, to review each Era without advancing to it.
+/// Era weapons are off for players until their art holds up. Pick one Era to review it, or the
+/// player's own.
 const WEAPON_ERAS: &[ParamOption] = &[
     ParamOption {
         value: 0.0,
-        label: "Player's Era",
+        label: "Off",
     },
     ParamOption {
         value: 1.0,
@@ -307,6 +308,10 @@ const WEAPON_ERAS: &[ParamOption] = &[
     ParamOption {
         value: 8.0,
         label: "Future",
+    },
+    ParamOption {
+        value: 9.0,
+        label: "Player's Era",
     },
 ];
 

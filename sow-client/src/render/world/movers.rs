@@ -574,6 +574,18 @@ struct SamWake {
     seed: u32,
 }
 
+const BIRTH_SECS: f32 = 1.2;
+
+/// A new hull surges out of the splash, overshoots and settles. Returns its scale and how far it
+/// leaps, in sprite sizes.
+fn birth_motion(age: f32) -> (f32, f32) {
+    let t = age.max(0.0);
+    let scale = 0.2 + 0.8 * crate::render::motion::spring_overshoot(t);
+    let hop = 0.3 * (t / 0.45 * std::f32::consts::PI).sin().max(0.0) * f32::from(t < 0.45);
+    let settle = ((BIRTH_SECS - t) / 0.2).clamp(0.0, 1.0);
+    (1.0 + (scale - 1.0) * settle, hop)
+}
+
 struct WarshipLaunchPulse {
     center: [f32; 2],
     owner_id: u16,
@@ -659,6 +671,10 @@ const SAM_RECOIL_SECS: f32 = 0.15;
 
 pub struct MoverScene {
     launch_pulses: Vec<WarshipLaunchPulse>,
+    /// Own hulls surging out of their launch splash (docs/warship-launch-vfx.md).
+    births: Vec<(u64, web_time::Instant)>,
+    /// Own troop boats that just set out, with the tile they left from.
+    boat_departures: Vec<(u64, u32)>,
     sam_launches: Vec<SamLaunch>,
     sam_exhausts: Vec<SamExhaust>,
     sam_meta: HashMap<u64, SamMeta>,
@@ -713,6 +729,8 @@ impl MoverScene {
             map_w: 1,
             located_fleet: None,
             launch_pulses: Vec::new(),
+            births: Vec::new(),
+            boat_departures: Vec::new(),
             sam_launches: Vec::new(),
             sam_exhausts: Vec::new(),
             sam_meta: HashMap::new(),
@@ -720,6 +738,14 @@ impl MoverScene {
             sam_wakes: Vec::new(),
             sam_aims: HashMap::new(),
         }
+    }
+
+    pub(crate) fn hull_born(&mut self, fleet_id: u64, now: web_time::Instant) {
+        self.births.push((fleet_id, now));
+    }
+
+    pub(crate) fn take_boat_departures(&mut self) -> Vec<(u64, u32)> {
+        std::mem::take(&mut self.boat_departures)
     }
 
     pub fn warship_launch_pulse(
@@ -868,6 +894,16 @@ impl MoverScene {
                 || fog_visible.contains(fleet.current_tile);
             if is_visible {
                 alive.insert(fleet.id);
+                // Boats already at sea on joining a match have left their first tiles behind.
+                if fleet.owner_id == my_id
+                    && fleet.unit_type == UnitType::TransportShip
+                    && !fleet.retreating
+                    && fleet.path_cursor <= 3
+                    && !self.id_to_idx.contains_key(&fleet.id)
+                {
+                    let shore = fleet.path.first().copied().unwrap_or(fleet.current_tile);
+                    self.boat_departures.push((fleet.id, shore));
+                }
                 self.ingest_fleet(fleet, map_w, my_id);
             }
         }
@@ -1656,6 +1692,8 @@ impl MoverScene {
         }
         self.launch_pulses
             .retain(|pulse| pulse.started.elapsed().as_secs_f32() < 0.6);
+        self.births
+            .retain(|(_, born)| born.elapsed().as_secs_f32() < BIRTH_SECS);
         self.sam_wakes
             .retain(|wake| wake.started.elapsed().as_secs_f32() < SAM_WAKE_SECS);
         if params.trails_enabled && !hide_projectiles {
@@ -1814,6 +1852,14 @@ impl MoverScene {
                 })
                 .unwrap_or(0.0);
             sprite_size *= 1.0 + locate_strength * 0.08;
+            let mut leap = 0.0;
+            if slot.is_fleet
+                && let Some((_, born)) = self.births.iter().find(|(fleet_id, _)| fleet_id == id)
+            {
+                let (scale, hop) = birth_motion(born.elapsed().as_secs_f32());
+                leap = hop * sprite_size;
+                sprite_size *= scale;
+            }
 
             let [sx, sy] = params.input.world_to_screen(world_pos);
             let sprite_margin = margin
@@ -2128,7 +2174,9 @@ impl MoverScene {
             } else {
                 self.sam_aims.get(id).copied()
             };
-            let sprite_pos = if slot.arc_trail {
+            let sprite_pos = if slot.is_fleet {
+                [wx, wy - leap]
+            } else if slot.arc_trail {
                 nuke_board_point(table, self.nuke_arcs.get(id), progress, [wx, wy])
             } else if let Some(aim) = &sam_aim {
                 Self::sam_board_point(table, aim, [wx, wy])

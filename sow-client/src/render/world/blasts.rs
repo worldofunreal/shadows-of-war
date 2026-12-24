@@ -1,6 +1,7 @@
 mod attack;
 mod defense;
 mod deploy;
+pub(crate) mod launch;
 mod nuke;
 
 pub(crate) use attack::AttackTheme;
@@ -471,6 +472,7 @@ pub struct BlastScene {
     attack: attack::AttackFx,
     defense: defense::DefenseFx,
     deploy: deploy::DeployFx,
+    launch: launch::LaunchFx,
     nuke: nuke::NukeFx,
     ground_blasts: Vec<ActiveBlast>,
     air_blasts: Vec<ActiveBlast>,
@@ -498,6 +500,7 @@ impl BlastScene {
         self.attack = Default::default();
         self.defense = Default::default();
         self.deploy = Default::default();
+        self.launch = Default::default();
         self.nuke = Default::default();
         self.ground_blasts.clear();
         self.air_blasts.clear();
@@ -513,6 +516,7 @@ impl BlastScene {
     #[inline]
     pub fn has_active(&self) -> bool {
         self.deploy.active()
+            || self.launch.active()
             || self.attack.active()
             || self.defense.active()
             || self.nuke.active()
@@ -1229,6 +1233,7 @@ impl BlastScene {
         });
 
         self.deploy.pack(params, &mut push);
+        self.launch.pack(params, &mut push);
         self.attack.pack(params, &mut push);
         self.defense.pack(params, &mut push);
         // Under the core burst, whose flash and ring stay on top.

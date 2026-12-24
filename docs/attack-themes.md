@@ -6,7 +6,9 @@ El motor del ataque (seguir el frente, spam, pool, reloj, instancias) está en `
 
 `AttackTheme::pick(target_owner)`: **Wilderness** es siempre Forage y **un rival** es siempre Fuego. La era del atacante no cambia el tema: suma su arma encima (`blasts/attack/arms.rs`) y nunca quita una capa del fuego. Las armas tienen su propio pool (24/60/110), así que tampoco le roban partículas.
 
-## Armas por era (construido)
+## Armas por era (construido, apagado)
+
+**Apagadas para los jugadores** hasta que su arte convenza al owner: todo ataque a un rival muestra solo el fuego. Para verlas, panel de desarrollo, "Attack weapon Era" (`vfx_weapon_era`): una era concreta o "Player's Era" (9). El valor por defecto es "Off" (0).
 
 Kinds por papel, con la era en `outer_radius`: 53 disparo, 54 impacto, 55 unidad o boca de fuego. Salvas mientras el frente está vivo, y otra al cerrar un cerco (`docs/annex-vfx.md`).
 
@@ -20,8 +22,6 @@ Kinds por papel, con la era en `outer_radius`: 53 disparo, 54 impacto, 55 unidad
 | Atomic | Tanques que avanzan y disparan | 0.95 s | 1/2/2 |
 | Modern | Drones con misiles | 1.0 s | 2/3/4 |
 | Future | Láser que barre el frente | 0.32 s | 1/1/2 |
-
-Para revisar una sin avanzar de era: panel de desarrollo, "Attack weapon Era" (`vfx_weapon_era`).
 
 ## Contrato de un tema (`Look`)
 
@@ -46,7 +46,7 @@ Las vidas son de cada kind, en `timing()`, siempre con sesgo `mín + rango · b�
 ### Construir un tema
 
 1. Escribir su sección aquí: papel por papel, kind, vida, movimiento, material, suelo, cámara y escuela de sonido.
-2. Reservar kinds consecutivos en `sow-render/src/blast_renderer.rs`. Ocupados: Fuego 16–21 y 26, Forage 22–25 y 27, defensa 28–33 (`docs/defense-vfx.md`), 34–51 nukes, ciudades y SAM (`docs/nuke-vfx.md`, `docs/city-wipe-vfx.md`, `docs/sam-vfx.md`), 52 rodeo y 53–55 armas. El siguiente libre es 56.
+2. Reservar kinds consecutivos en `sow-render/src/blast_renderer.rs`. Ocupados: Fuego 16–21 y 26, Forage 22–25 y 27, defensa 28–33 (`docs/defense-vfx.md`), 34–51 nukes, ciudades y SAM (`docs/nuke-vfx.md`, `docs/city-wipe-vfx.md`, `docs/sam-vfx.md`), 52 rodeo, 53–55 armas y 56–58 botadura (`docs/warship-launch-vfx.md`). El siguiente libre es 59.
 3. Añadir sus rangos a `timing()`.
 4. En `blast.wgsl`: movimiento en `attack_offset` (o un `<tema>_offset` como `forage_offset`) y material en `shade_attack` (o un `shade_<tema>`). Revisar en `vs_main` las dos condiciones por rango de kind: las partículas fijan opacidad 1 (su `lifetime_secs` es velocidad) y todo menos la luz va vertical en pantalla.
 5. Declarar su `Look`, añadirlo a `look()` y a su brazo de `pick`.
