@@ -1,14 +1,16 @@
 // Jest guests are asked once when the tutorial ends, then once after three
 // later matches. Declining the first prompt or closing Jest's login dialog
-// shows the Settings login control. The third prompt is the final reminder.
+// shows the Settings login control. The three-match reminder is the last prompt.
 // Registered players are never asked. Runs in the menu guide phase, after the
 // match return sequence, and holds other menu guides while it is on screen.
 
 import { MenuSfx } from "./audio/index.ts";
-import { esc, menuUi, portalOffersSignIn } from "./main_menu.core.ts";
+import { avatarBackgroundCss } from "./avatar-presentation.ts";
+import { avatarImage, esc, menuUi, portalOffersSignIn, root } from "./main_menu.core.ts";
+import { hideMenuCue, showMenuCue } from "./main_menu.guide-view.ts";
 
 type Prompt = "tutorial" | "third";
-type Tour = "account" | "settings";
+type Tour = "account" | "close";
 
 interface SaveRecord {
     tutorialEnded?: boolean;
@@ -23,12 +25,6 @@ interface Dependencies {
     openSignIn: () => void;
     openSettings: () => void;
     sync: () => void;
-}
-
-interface Stop {
-    target: string;
-    title: string;
-    hint: string;
 }
 
 const STORAGE_PREFIX = "sow_save_progress_v1:";
@@ -83,11 +79,12 @@ function save(record: SaveRecord) {
 
 export function createSaveProgress(deps: Dependencies) {
     let prompt: Prompt | null = null;
-    let tour: { kind: Tour; stops: Stop[]; index: number } | null = null;
+    let tour: Tour | null = null;
     let loginStarted = false;
     let wasGuest: boolean | null = null;
     let coach: HTMLElement | null = null;
-    let ring: HTMLElement | null = null;
+    let highlighted: HTMLElement | null = null;
+    let jestLogin: "pending" | "show-settings" | null = null;
     let frame = 0;
     let toastTimer = 0;
 
@@ -100,14 +97,21 @@ export function createSaveProgress(deps: Dependencies) {
         }
         if (guest !== null) wasGuest = guest;
         if (tour) {
-            if (!menuUi.settingsOpen) endTour();
+            if (!menuUi.settingsOpen || guest === false) endTour();
             return;
         }
         if (prompt) {
             if (guest === false) closePrompt();
             return;
         }
-        if (guest === null || !deps.canPresent()) return;
+        if (guest === null || jestLogin === "pending" || !deps.canPresent()) return;
+        if (jestLogin === "show-settings") {
+            jestLogin = null;
+            if (guest) {
+                startTour();
+                return;
+            }
+        }
         const record = load();
         if (guest && record.tutorialEnded && !record.tutorialAsked) {
             openPrompt("tutorial");
@@ -134,7 +138,7 @@ export function createSaveProgress(deps: Dependencies) {
             record.tutorialEnded = true;
             save(record);
         } else if (event.name === "match_ended_client") {
-            if (event.props && event.props.mode === "tutorial") return;
+            if (event.props?.mode === "tutorial" || event.props?.mode === "campaign") return;
             const record = load();
             if (record.thirdAsked) return;
             record.matches = (record.matches || 0) + 1;
@@ -150,6 +154,7 @@ export function createSaveProgress(deps: Dependencies) {
         save(record);
         MenuSfx.modalOpen();
         deps.sync();
+        root.querySelector<HTMLButtonElement>("[data-save-progress='accept']")?.focus({ preventScroll: true });
     }
 
     function closePrompt() {
@@ -157,58 +162,63 @@ export function createSaveProgress(deps: Dependencies) {
         deps.sync();
     }
 
-    function accept() {
+    async function accept() {
         const kind = prompt;
-        closePrompt();
+        if (!kind) return;
         loginStarted = true;
-        if (isJest() && typeof window.SOW_jestLogin === "function") {
-            void Promise.resolve()
-                .then(() => window.SOW_jestLogin!(kind === "third" ? "third_match" : "tutorial_end"))
-                .then((registered) => {
-                    if (registered || kind !== "tutorial") return;
-                    loginStarted = false;
-                    startTour("account", accountStops());
-                })
-                .catch(() => {
-                    if (kind === "tutorial") {
-                        loginStarted = false;
-                        startTour("account", accountStops());
-                    }
-                });
-        } else {
+        if (!isJest()) {
+            prompt = null;
             deps.openSignIn();
+            return;
         }
+
+        // Keep the other menu guides behind the platform dialog until it resolves.
+        jestLogin = "pending";
+        closePrompt();
+        let registered = false;
+        try {
+            registered = Boolean(await window.SOW_jestLogin?.(kind === "third" ? "third_match" : "tutorial_end"));
+        } catch {
+            // A dismissed or unavailable dialog leaves the player a guest.
+        }
+        // Some portals restore visibility after the popup promise resolves.
+        jestLogin = !registered && kind === "tutorial" ? "show-settings" : null;
+        if (!registered) loginStarted = false;
+        deps.sync();
     }
 
     function decline() {
-        const kind = prompt;
+        if (!prompt) return;
         MenuSfx.modalClose();
-        closePrompt();
-        if (kind === "tutorial") startTour("account", accountStops());
-        // The third-match reminder is the last nudge. "Not now" simply closes it.
+        if (prompt === "tutorial") {
+            // Open Settings and retire the prompt in the same overlay sync.
+            prompt = null;
+            startTour();
+        } else {
+            closePrompt();
+        }
     }
 
-    function accountStops(): Stop[] {
-        return [
-            {
-                target: ".sow-menu__settings-signin",
-                title: t("menu.save_progress_tour_account_title", "Log in anytime here"),
-                hint: t("menu.save_progress_tour_account_hint", "Your progress stays on this account."),
-            },
-        ];
-    }
-
-    function startTour(kind: Tour, stops: Stop[]) {
-        tour = { kind, stops, index: 0 };
+    function startTour() {
+        tour = "account";
         if (!menuUi.settingsOpen) deps.openSettings();
-        window.requestAnimationFrame(renderCoach);
-    }
-
-    function nextStop() {
-        if (!tour) return;
-        tour.index += 1;
-        if (tour.index >= tour.stops.length) endTour();
-        else renderCoach();
+        const el = ensureCoach();
+        el.dataset.mode = "tour";
+        el.setAttribute("role", "region");
+        el.setAttribute("aria-labelledby", "sow-save-coach-title");
+        el.innerHTML =
+            "<strong class='sow-save-coach__title' id='sow-save-coach-title'>" +
+            esc(t("menu.save_progress_tour_account_title", "Log in anytime here")) +
+            "</strong><div class='sow-save-coach__foot'>" +
+            "<button type='button' class='sow-menu__primary sow-save-coach__next'>" +
+            esc(t("menu.save_progress_got_it", "Got it")) + "</button></div>";
+        el.querySelector("button")!.onclick = () => {
+            tour = "close";
+            el.hidden = true;
+            root.querySelector<HTMLButtonElement>(".sow-menu__settings-close")?.focus({ preventScroll: true });
+        };
+        el.hidden = true;
+        if (!frame) frame = window.requestAnimationFrame(follow);
     }
 
     function endTour() {
@@ -221,74 +231,52 @@ export function createSaveProgress(deps: Dependencies) {
         if (coach && coach.isConnected) return coach;
         coach = document.createElement("aside");
         coach.className = "sow-save-coach";
-        coach.setAttribute("role", "status");
         coach.hidden = true;
-        ring = document.createElement("div");
-        ring.className = "sow-save-coach__ring";
-        ring.setAttribute("aria-hidden", "true");
-        ring.hidden = true;
-        document.body.append(ring, coach);
+        root.appendChild(coach);
         return coach;
     }
 
-    function renderCoach() {
-        if (!tour) return;
-        const stop = tour.stops[tour.index];
-        const el = ensureCoach();
-        const last = tour.index === tour.stops.length - 1;
-        el.dataset.mode = "tour";
-        el.innerHTML =
-            "<strong class='sow-save-coach__title'>" +
-            esc(stop.title) +
-            "</strong><p class='sow-save-coach__hint'>" +
-            esc(stop.hint) +
-            "</p><div class='sow-save-coach__foot'>" +
-            (tour.stops.length > 1
-                ? "<span class='sow-save-coach__count'>" + (tour.index + 1) + " / " + tour.stops.length + "</span>"
-                : "") +
-            "<button type='button' class='sow-menu__primary sow-save-coach__next' data-save-progress='next'>" +
-            esc(last ? t("menu.save_progress_got_it", "Got it") : t("menu.save_progress_next", "Next")) +
-            "</button></div>";
-        // follow() shows it once the control is on screen.
-        el.hidden = true;
-        if (!frame) frame = window.requestAnimationFrame(follow);
-    }
-
-    // Re-place every frame: Settings scrolls and re-renders, and the layout
-    // changes between portrait, compact landscape and full landscape.
+    // Follow both the scrolling account row and the fixed Settings header.
     function follow() {
         frame = 0;
-        if (!tour || !coach || !ring) return;
-        const stop = tour.stops[tour.index];
-        const target = document.querySelector<HTMLElement>(stop.target);
-        if (target && target.getClientRects().length) {
-            if (coach.hidden) target.scrollIntoView({ block: "center", inline: "nearest" });
-            coach.hidden = false;
-            place(target.getBoundingClientRect(), coach, ring);
-        } else {
-            // Settings can redraw without the control for a moment: wait for it.
-            // Once the player is logged in it is gone for good.
-            if (guestState() === false) {
-                endTour();
-                return;
-            }
+        if (!tour || !coach) return;
+        if (!menuUi.settingsOpen || root.hidden) {
+            endTour();
+            return;
+        }
+        const closing = tour === "close";
+        const selector = closing ? ".sow-menu__settings-close" : ".sow-menu__settings-signin";
+        const target = root.querySelector<HTMLElement>(selector);
+        if (!target?.getClientRects().length) {
             coach.hidden = true;
-            ring.hidden = true;
+            hideMenuCue("settings");
+            if (guestState() === false) return endTour();
+        } else if (closing) {
+            showMenuCue("settings", "settings_close", target, t("hud.close_settings", "Close settings"), "pointing");
+        } else {
+            const entering = highlighted !== target || coach.hidden;
+            if (entering) {
+                highlighted = target;
+                target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+                root.appendChild(coach);
+                coach.hidden = false;
+            }
+            const rect = target.getBoundingClientRect();
+            const bounds = target.closest(".sow-menu__settings-body")?.getBoundingClientRect();
+            if (bounds && (rect.bottom <= bounds.top || rect.top >= bounds.bottom)) return endTour();
+            place(rect, coach);
+            const next = coach.querySelector("button")!;
+            showMenuCue("settings", "settings_account", next, "", "presenting", target, coach);
+            if (entering) next.focus({ preventScroll: true });
         }
         frame = window.requestAnimationFrame(follow);
     }
 
-    function place(rect: DOMRect, el: HTMLElement, outline: HTMLElement) {
+    function place(rect: DOMRect, el: HTMLElement) {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
         const margin = 12;
-        const gap = 12;
-        const pad = 6;
-        outline.style.left = Math.round(rect.left - pad) + "px";
-        outline.style.top = Math.round(rect.top - pad) + "px";
-        outline.style.width = Math.round(rect.width + pad * 2) + "px";
-        outline.style.height = Math.round(rect.height + pad * 2) + "px";
-        outline.hidden = false;
+        const gap = 18;
         const w = el.offsetWidth;
         const h = el.offsetHeight;
         const clamp = (value: number, size: number, limit: number) =>
@@ -297,36 +285,47 @@ export function createSaveProgress(deps: Dependencies) {
         // corner still gets a side where the bubble does not cover it.
         const centerX = clamp(rect.left + rect.width / 2 - w / 2, w, vw);
         const centerY = clamp(rect.top + rect.height / 2 - h / 2, h, vh);
-        const below = { left: centerX, top: rect.bottom + pad + gap };
-        const above = { left: centerX, top: rect.top - pad - gap - h };
-        const right = { left: rect.right + pad + gap, top: centerY };
-        const left = { left: rect.left - pad - gap - w, top: centerY };
+        const below = { left: centerX, top: rect.bottom + gap };
+        const above = { left: centerX, top: rect.top - gap - h };
+        const right = { left: rect.right + gap, top: centerY };
+        const left = { left: rect.left - gap - w, top: centerY };
         // Portrait stacks the bubble above or below; landscape keeps it beside
         // the control so it does not cover the rows the player is reading.
         const order = vh > vw ? [below, above, right, left] : [right, left, below, above];
         const fits = (p: { left: number; top: number }) =>
             p.left >= margin && p.top >= margin && p.left + w <= vw - margin && p.top + h <= vh - margin;
-        const pick = order.find(fits) || order[0];
-        el.style.left = Math.round(clamp(pick.left, w, vw)) + "px";
-        el.style.top = Math.round(clamp(pick.top, h, vh)) + "px";
+        const pick = order.find(fits) || (rect.top > vh - rect.bottom ? above : below);
+        const x = Math.round(clamp(pick.left, w, vw));
+        const y = Math.round(clamp(pick.top, h, vh));
+        const vertical = pick === above || pick === below;
+        const arrow = vertical ? rect.left + rect.width / 2 - x : rect.top + rect.height / 2 - y;
+        const side = pick === above ? "bottom" : pick === below ? "top" : pick === left ? "right" : "left";
+        if (el.dataset.arrow !== side) el.dataset.arrow = side;
+        const offset = Math.round(arrow) + "px";
+        if (el.style.getPropertyValue("--arrow-at") !== offset) el.style.setProperty("--arrow-at", offset);
+        if (el.style.left !== x + "px") el.style.left = x + "px";
+        if (el.style.top !== y + "px") el.style.top = y + "px";
     }
 
     function hideCoach() {
         if (frame) window.cancelAnimationFrame(frame);
         frame = 0;
         if (coach) coach.hidden = true;
-        if (ring) ring.hidden = true;
+        highlighted = null;
+        hideMenuCue("settings");
     }
 
     function showToast(text: string) {
         if (tour) endTour();
         const el = ensureCoach();
+        root.appendChild(el);
         el.dataset.mode = "toast";
+        el.setAttribute("role", "status");
+        el.removeAttribute("aria-labelledby");
         el.innerHTML = "<strong class='sow-save-coach__title'>" + esc(text) + "</strong>";
         el.style.left = "";
         el.style.top = "";
         el.hidden = false;
-        if (ring) ring.hidden = true;
         window.clearTimeout(toastTimer);
         toastTimer = window.setTimeout(function () {
             if (coach && coach.dataset.mode === "toast") coach.hidden = true;
@@ -341,44 +340,42 @@ export function createSaveProgress(deps: Dependencies) {
         const title = third
             ? t("menu.save_progress_last_title", "Don't lose your progress")
             : t("menu.save_progress_title", "Save your progress");
-        const body = jest
-            ? t("menu.save_progress_body_jest", "Log in with Jest to keep your heroes, gems and campaign.")
-            : t("menu.save_progress_body", "Log in to keep your heroes, gems and campaign.");
-        // A login can land on an account that already plays; that account's game is
-        // the one kept. A new account just keeps this guest's game.
-        const note =
-            "<p class='sow-save-progress__note'>" +
-            esc(
-                t(
-                    "menu.save_progress_existing_note",
-                    "If your account already has a game, that game is kept and this guest progress is replaced.",
-                ),
-            ) +
-            "</p>";
-        const last = third
-            ? "<p class='sow-save-progress__note'>" +
-              esc(t("menu.save_progress_last_note", "We won't ask again. You can log in from Settings.")) +
-              "</p>"
-            : "";
-        return (
-            "<div class='sow-menu__overlay sow-save-progress' data-menu-overlay='save-progress'>" +
-            "<section class='sow-menu__modal sow-save-progress__card' role='dialog' aria-modal='true' aria-labelledby='sow-save-progress-title'>" +
-            "<span class='sow-save-progress__badge' aria-hidden='true'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z'/><path d='M17 21v-8H7v8'/><path d='M7 3v5h8'/></svg></span>" +
-            "<h2 id='sow-save-progress-title'>" +
-            esc(title) +
-            "</h2><p class='sow-save-progress__body'>" +
-            esc(body) +
-            "</p>" +
-            note +
-            last +
-            "<div class='sow-save-progress__actions'>" +
-            "<button type='button' class='sow-menu__secondary' data-save-progress='decline'>" +
-            esc(t("menu.save_progress_not_now", "Not now")) +
-            "</button><button type='button' class='sow-menu__primary' data-save-progress='accept'>" +
-            esc(jest ? t("menu.save_progress_login_jest", "Log in with Jest") : t("menu.sign_in", "Log in")) +
-            "</button></div></section></div>"
-        );
+        const body = t("menu.save_progress_body", "Sign in to keep your heroes and gems.");
+        const signIn = jest ? t("menu.save_progress_login_jest", "Log in with Jest") : t("menu.sign_in", "Log in");
+        // Reuse the home portrait, including atlas placement and the random hero.
+        const wing = `<svg viewBox="0 0 76 44" fill="currentColor">
+            <path d="M76 7C51 11 21 9 0 1Q9 15 22 16L76 19Z"/>
+            <path opacity=".78" d="M76 21 18 18Q26 29 40 29L76 31Z"/>
+            <path opacity=".56" d="M76 33 36 31Q45 42 65 42H76Z"/>
+        </svg>`;
+        return `<div class="sow-menu__overlay sow-save-progress" data-menu-overlay="save-progress">
+            <section class="sow-menu__modal sow-save-progress__card" role="dialog" aria-modal="true"
+                aria-labelledby="sow-save-progress-title" aria-describedby="sow-save-progress-body">
+                <div class="sow-save-progress__crest" aria-hidden="true">
+                    ${wing}<span style="${avatarBackgroundCss(avatarImage())}"></span>${wing}
+                </div>
+                <h2 id="sow-save-progress-title">${esc(title)}</h2>
+                <p id="sow-save-progress-body">${esc(body)}</p>
+                <div class="sow-save-progress__actions">
+                    <button type="button" class="sow-menu__primary" data-save-progress="accept">${esc(signIn)}</button>
+                    <button type="button" class="sow-menu__secondary" data-save-progress="decline">${esc(t("menu.save_progress_not_now", "Not now"))}</button>
+                </div>
+            </section>
+        </div>`;
     }
+
+    root.addEventListener("keydown", function (event) {
+        if (!prompt || !(event.target instanceof Element) || !event.target.closest(".sow-save-progress")) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            decline();
+        } else if (event.key === "Tab") {
+            event.preventDefault();
+            const next = event.target.closest("[data-save-progress='accept']") ? "decline" : "accept";
+            root.querySelector<HTMLButtonElement>(`[data-save-progress='${next}']`)?.focus();
+        }
+    }, true);
 
     document.addEventListener("click", function (event) {
         const target = event.target instanceof Element ? event.target : null;
@@ -386,9 +383,8 @@ export function createSaveProgress(deps: Dependencies) {
         if (action) {
             event.preventDefault();
             const value = action.dataset.saveProgress;
-            if (value === "accept") accept();
+            if (value === "accept") void accept();
             else if (value === "decline") decline();
-            else if (value === "next") nextStop();
             return;
         }
         // Tapping the highlighted login button ends the tour (the login opens).
@@ -399,7 +395,7 @@ export function createSaveProgress(deps: Dependencies) {
     });
 
     window.addEventListener("resize", function () {
-        if (tour) renderCoach();
+        if (tour && coach) coach.hidden = true;
     });
 
     return {
@@ -408,7 +404,7 @@ export function createSaveProgress(deps: Dependencies) {
         render,
         /** Menu guides wait while the card or the tour is on screen. */
         holdsGuides: function () {
-            return prompt !== null || tour !== null;
+            return prompt !== null || jestLogin !== null || tour !== null;
         },
     };
 }

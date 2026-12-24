@@ -1,5 +1,6 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import { UI_TARGETS } from "./campaign/rules.ts";
-import { createFocusPanel, type FocusPanelController } from "./sow-focus-panel.ts";
+import { hideMenuCue, showMenuCue } from "./main_menu.guide-view.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
 import type {
     CampaignDefinition,
@@ -35,7 +36,7 @@ interface GuideDescriptor {
     titleKey: string;
     hintKey: string;
     overrideTitle?: string;
-    overrideHint?: string;
+    pose?: string;
     isBridge?: boolean;
 }
 
@@ -47,39 +48,10 @@ interface PendingGuideSave {
     menu_tips_disabled?: boolean;
 }
 
-const POST_MATCH_PRIORITY = [
-    "post_match_missions",
-    "daily_ops_unlock",
-    "weekly_ranked_unlock",
-];
-const ENTRY_GUIDES = [
-    "public_entry",
-    "custom_entry",
-    "ranked_entry",
-    "store_entry",
-    "skins_entry",
-];
-const PRE_MATCH_PRIORITY = [
-    "post_match_missions",
-    "welcome",
-    "ranked_entry",
-    "public_entry",
-    "custom_entry",
-    "store_entry",
-    "skins_entry",
-];
 const POST_MATCH_ORDER = [
-    "post_match_missions",
-    "daily_ops_unlock",
-    "welcome",
-    "ranked_entry",
-    "weekly_ranked_unlock",
-    "public_entry",
-    "custom_entry",
-    "store_entry",
-    "skins_entry",
+    "post_match_missions", "daily_ops_unlock", "public_entry", "custom_entry", "store_entry", "skins_entry",
 ];
-const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
+const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_ORDER];
 
 // Screens where each guided control is actually present. The render gate uses
 // this per-target map instead of a blanket home-only check so the heroes and
@@ -87,18 +59,11 @@ const ALL_GUIDE_IDS = ["welcome", ...POST_MATCH_PRIORITY, ...ENTRY_GUIDES];
 const GUIDE_TARGET_SCREENS: Record<string, string[]> = {
     menu_heroes: ["home"],
     menu_missions: ["home"],
-    menu_ranked: ["home"],
-    menu_browser: ["home"],
+    menu_lobby: ["home"],
     menu_store: ["home"],
     menu_create: ["browser", "create"],
     menu_skins: ["heroes"],
 };
-
-const WHISPER_SVG =
-    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-    "<path d='M12 2a7 7 0 0 0-4 12.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26A7 7 0 0 0 12 2Z'/>" +
-    "<path d='M9 21h6'/>" +
-    "</svg>";
 
 function escHtml(value: unknown): string {
     return String(value == null ? "" : value)
@@ -129,18 +94,25 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     let localTerminal: Record<string, boolean> = Object.create(null);
     let pendingSaves: Record<string, PendingGuideSave> = Object.create(null);
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let activeWhisper: GuideDescriptor | null = null;
+    let activeWhisper: (GuideDescriptor & { speech: string }) | null = null;
     let sessionSuppressed = false;
     let lastMatchesPlayed: number | null = null;
     let wasInMainMenu = false;
     let whisperHost: HTMLElement | null = null;
-    let focusPanel: FocusPanelController | null = null;
-    let focusParent: HTMLElement | null = null;
-    let highlightedTarget: Element | null = null;
+    let highlightedTarget: HTMLElement | null = null;
+    let followFrame = 0;
+    let heroPicked = false;
+    let nameDone: HTMLButtonElement | null = null;
+    let publicQueue: HTMLElement | null = null;
+    let equipRequestedFrom: CampaignRecord | null = null;
+    let guidedClaim: string | null = null;
     let lastRenderedKey = "";
 
     function resetAccountTracking(nextAccountId: string | null) {
         accountId = nextAccountId;
+        heroPicked = false;
+        equipRequestedFrom = null;
+        guidedClaim = null;
         localTerminal = Object.create(null);
         pendingSaves = Object.create(null);
         activeWhisper = null;
@@ -158,28 +130,16 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         return document.getElementById("sow-menu");
     }
 
-    function clearHighlight() {
-        if (highlightedTarget) {
-            highlightedTarget.classList.remove("is-whisper-target");
-            highlightedTarget = null;
-        }
-        const root = menuRoot();
-        if (root) {
-            root.querySelectorAll(".is-whisper-target").forEach(function (el) {
-                el.classList.remove("is-whisper-target");
-            });
-        }
-    }
-
     function hideWhisper() {
-        clearHighlight();
+        if (nameDone) nameDone.hidden = true;
+        if (publicQueue) publicQueue.hidden = true;
         activeWhisper = null;
-        lastRenderedKey = "";
-        if (focusPanel) focusPanel.close();
-        if (whisperHost) {
-            whisperHost.hidden = true;
-            whisperHost.innerHTML = "";
-        }
+        highlightedTarget = null;
+        sizeObserver?.disconnect();
+        if (followFrame) cancelAnimationFrame(followFrame);
+        followFrame = 0;
+        hideMenuCue("menu");
+        if (whisperHost) whisperHost.hidden = true;
     }
 
     function loadDefinition(): Promise<CampaignDefinition | null> {
@@ -334,19 +294,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             current_step: null,
             status: "completed",
         });
-        const panel = focusPanel;
-        if (panel && panel.isOpen) {
-            clearHighlight();
-            activeWhisper = null;
-            lastRenderedKey = "";
-            if (whisperHost) {
-                whisperHost.hidden = true;
-                whisperHost.innerHTML = "";
-            }
-            panel.complete(() => panel.close());
-            return;
-        }
-        hideWhisper();
+        if (activeWhisper?.guideId === desc.guideId) hideWhisper();
     }
 
     function dismissGuide(desc: GuideDescriptor, disableAll: boolean) {
@@ -389,22 +337,26 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     function maybeAutoCompleteObservedOutcomes(state: CampaignRecord, facts: CampaignRecord) {
         const screen = String(facts.screen || "");
         const missionsOpen = Boolean(facts.missionsOpen);
-        const skinPickerOpen = Boolean(facts.skinPickerOpen);
+
         const storeOpen = Boolean(facts.storeOpen);
         for (const guideId of ALL_GUIDE_IDS) {
             const desc = descriptorFor(guideId);
             if (!desc || isGuideTerminal(state, desc)) continue;
             if (desc.targetKey === "menu_heroes" && screen === "heroes") {
                 completeGuide(desc);
-            } else if (desc.targetKey === "menu_missions" && missionsOpen) {
+            } else if (desc.targetKey === "menu_missions" && missionsOpen &&
+                (desc.guideId !== "daily_ops_unlock" || facts.missionsTab === "daily")) {
                 completeGuide(desc);
-            } else if (desc.targetKey === "menu_browser" && screen === "browser") {
+            } else if (desc.targetKey === "menu_lobby" && Number(facts.matchesPlayed) > 0) {
                 completeGuide(desc);
-            } else if (desc.targetKey === "menu_create" && screen === "create") {
+            } else if (desc.targetKey === "menu_create" && Number(facts.matchesPlayed) >= 2 &&
+                (screen === "create" || (state.menu_return?.source === "multiplayer" && Number(facts.matchesPlayed) === 2))) {
                 completeGuide(desc);
             } else if (desc.targetKey === "menu_store" && (screen === "store" || storeOpen)) {
                 completeGuide(desc);
-            } else if (desc.targetKey === "menu_skins" && skinPickerOpen) {
+            } else if (desc.targetKey === "menu_skins" && equippedSkin(state) === "moon_rabbit") {
+                if (equipRequestedFrom) sessionSuppressed = true;
+                equipRequestedFrom = null;
                 completeGuide(desc);
             }
         }
@@ -415,40 +367,98 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         matchesPlayed: number,
         screen: string,
     ): GuideDescriptor | null {
-        const hasClaimableMission =
-            Array.isArray(state.missions) &&
-            state.missions.some((m: CampaignRecord) => Boolean(m?.completed && !m?.claimed));
-        if (hasClaimableMission && screen === "home") {
-            const missionsDesc = descriptorFor("post_match_missions");
-            if (missionsDesc && !isGuideTerminal(state, missionsDesc)) return missionsDesc;
+        const missions: CampaignRecord[] = Array.isArray(state.missions) ? state.missions : [];
+        const pending = (id: string) => {
+            const desc = descriptorFor(id);
+            return desc && !isGuideTerminal(state, desc) ? desc : null;
+        };
+        const intro = missions.find(m => m.id === "onboarding_1_tutorial");
+        const rabbit = missions.find(m => m.id === "onboarding_0_moon_rabbit");
+        const claim = [intro, rabbit].find(m => m?.completed && !m.claimed && !m.locked);
+        const skins = pending("skins_entry");
+        const publicGame = pending("public_entry") || skins;
+        const route = claim === rabbit ? skins : pending("post_match_missions") || publicGame;
+        const bridge = (desc: GuideDescriptor, targetKey: string, title: string, pose = "presenting") =>
+            ({ ...desc, targetKey, overrideTitle: title, pose, isBridge: true });
+
+        // Match participation is recorded before verified mission progress. Use
+        // participation to choose the next lesson, and the mission to award the skin.
+        const onTrack = skins && rabbit && !rabbit.claimed;
+        if (screen === "queue") {
+            return onTrack && matchesPlayed === 1 && latestFacts.canStartRoom
+                ? bridge(skins, "menu_start_room", tr("lobbies.start_game"), "pointing")
+                : null;
         }
-        if (ownsMoonRabbit(state) && equippedSkin(state) !== "moon_rabbit") {
-            const skinsDesc = descriptorFor("skins_entry");
-            if (skinsDesc && !isGuideTerminal(state, skinsDesc)) {
-                const skinTitle = moonRabbitTitle();
-                if (screen === "heroes") {
-                    return skinTitle ? { ...skinsDesc, overrideTitle: skinTitle } : skinsDesc;
+
+        // Only the active onboarding mission counts games. Claim directly from
+        // Home when possible so the first public game counts for Moon Rabbit.
+        if (latestFacts.missionsOpen && guidedClaim) {
+            const earned = missions.find(m => m.id === guidedClaim);
+            const guide = guidedClaim === rabbit?.id ? skins : publicGame;
+            if (earned?.claimed && guide) return bridge(guide, "menu_close_missions", tr("menu.close"), "pointing");
+        } else if (!latestFacts.missionsOpen) guidedClaim = null;
+        if (claim && route && (screen === "home" || latestFacts.missionsOpen)) {
+            if (state.store_busy) return null;
+            guidedClaim = claim.id;
+            const key = claim === rabbit ? "menu_claim_rabbit" : "menu_claim_intro";
+            if (latestFacts.missionsOpen && latestFacts.missionsTab !== "onboarding") {
+                return bridge(route, "menu_onboarding_tab", tr("missions.tab_onboarding"));
+            }
+            const title = tr(claim.title_key);
+            if (!latestFacts.missionsOpen && !visibleTarget(key)) return bridge(route, "menu_missions", title);
+            return bridge(route, key, tr("missions.claim") + " · " + title, "celebrate");
+        }
+        if (latestFacts.missionsOpen) {
+            return onTrack ? bridge(skins, "menu_close_missions", tr("menu.close"), "pointing") : null;
+        }
+        const rabbitOwned = ownsMoonRabbit(state);
+        if (matchesPlayed < 3 || (onTrack && !rabbitOwned)) {
+            if (!publicGame || latestFacts.skinPickerOpen) return null;
+            const next = (key: string, label: string, pose = "presenting") =>
+                bridge(publicGame, key, tr(label), pose);
+            if (matchesPlayed === 1) {
+                const identity = window.SOW_PLATFORM_IDENTITY;
+                const jestName = identity?.provider === "jest" && identity.registered && identity.username?.trim();
+                if (!jestName && (state.generated_player_name || state.name_save_pending)) {
+                    if (screen !== "home") return next("menu_home", "menu.battle");
+                    return bridge(publicGame, "menu_display_name", whisperText("menu.guide.welcome_name.title"), "thinking");
                 }
-                if (screen === "home") {
-                    return {
-                        ...skinsDesc,
-                        targetKey: "menu_heroes",
-                        overrideTitle: skinTitle || whisperText(skinsDesc.titleKey),
-                        overrideHint: whisperText(skinsDesc.hintKey),
-                        isBridge: true,
-                    };
+                if (screen === "home") return next("menu_browser", "lobbies.custom_game");
+                if (screen === "browser") return next("menu_create", "menu.create_game", "pointing");
+                if (screen === "create") {
+                    if (latestFacts.createOffline) return next("menu_online", "lobbies.online_lobby");
+                    if (latestFacts.createPrivate) return next("menu_public_room", "lobbies.public");
+                    return next("menu_create_room", "lobbies.create_lobby", "scheming");
                 }
             }
+            if (screen !== "home") return next("menu_home", "menu.battle");
+            if (matchesPlayed === 2) {
+                if (latestFacts.rankedPickerOpen) return next("menu_ranked_ffa", "lobbies.ranked_ffa", "pointing");
+                if (latestFacts.rankedQueue !== "RankedFFA") return next("menu_ranked_picker", "profile.ranked_modes");
+                return next("menu_ranked_play", "lobbies.ranked_ffa", "scheming");
+            }
+            // The public queue also works between lobby cards and when all are full.
+            const key = visibleTarget("menu_lobby") ? "menu_lobby" : "menu_public_queue";
+            return bridge(publicGame, key, whisperText("menu.guide.public_match.title"));
         }
-        const order = matchesPlayed >= 1 ? POST_MATCH_ORDER : PRE_MATCH_PRIORITY;
-        for (const guideId of order) {
-            if (guideId === "skins_entry" && ownedSkins(state).length === 0) continue;
-            const desc = descriptorFor(guideId);
-            if (!desc) continue;
-            if (isGuideTerminal(state, desc)) continue;
-            const allowed = GUIDE_TARGET_SCREENS[desc.targetKey] || ["home"];
-            if (!allowed.includes(screen)) continue;
-            return desc;
+
+        if (skins && rabbitOwned && equippedSkin(state) !== "moon_rabbit") {
+            if (latestFacts.skinPickerOpen) {
+                return bridge(skins, "menu_equip_rabbit", tr("store.equip") + " · " + moonRabbitTitle(), "celebrate");
+            }
+            if (screen === "home") return bridge(skins, "menu_heroes", tr("menu.heroes"));
+            if (screen === "heroes") {
+                if (!heroPicked && visibleTarget("menu_available_hero")) {
+                    return bridge(skins, "menu_available_hero", whisperText("menu.guide.welcome_heroes.title"), "thinking");
+                }
+                return bridge(skins, "menu_skins", whisperText(skins.titleKey), "pointing");
+            }
+        }
+        if (latestFacts.skinPickerOpen) return null;
+        for (const id of POST_MATCH_ORDER) {
+            if (id === "skins_entry") continue;
+            const desc = pending(id);
+            if (desc && GUIDE_TARGET_SCREENS[desc.targetKey]?.includes(screen)) return desc;
         }
         return null;
     }
@@ -469,40 +479,88 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         return el;
     }
 
-    function ensureFocusPanel(menuEl: HTMLElement): FocusPanelController {
-        if (focusPanel && focusParent === menuEl) return focusPanel;
-        if (focusPanel) focusPanel.destroy();
-        focusParent = menuEl;
-        focusPanel = createFocusPanel({
-            container: menuEl,
-            scoped: false,
-            zIndex: 40,
-            priority: 10,
-        });
-        return focusPanel;
+    function usableTarget(el: HTMLElement, key: string): boolean {
+        if (!el.getClientRects().length || el.matches(":disabled, [aria-disabled=true]")) return false;
+        if (el.closest(".is-closing, .sow-screen-panel--leaving, [inert]")) return false;
+        if (Boolean(el.closest("[data-menu-overlay='missions']")) !== Boolean(latestFacts.missionsOpen)) return false;
+        return key !== "menu_lobby" || !el.querySelector(".sow-menu__lobby-lock");
     }
 
-    function positionSpotlight(menuEl: HTMLElement, targetEl: Element) {
-        const panel = ensureFocusPanel(menuEl);
-        const rect = targetEl.getBoundingClientRect();
-        if (!rect || rect.width <= 0 || rect.height <= 0) {
-            panel.close();
+    function visibleTarget(key: string): HTMLElement | null {
+        const selector = UI_TARGETS[key];
+        if (!selector) return null;
+        for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+            if (usableTarget(el, key)) return el;
+        }
+        return null;
+    }
+
+    // Keep the native name input and its change/Enter save path. The hand
+    // moves to Done only once there is something to submit.
+    function guideName(input: HTMLInputElement, speech: string) {
+        const changed = input.value.trim() && input.value.trim() !== latestState?.player_name;
+        if (!changed || document.activeElement !== input) {
+            if (nameDone) nameDone.hidden = true;
+            showMenuCue("menu", "menu_display_name", input, speech, "thinking");
             return;
         }
-        panel.show({
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2,
-            width: rect.width,
-            height: rect.height,
-            pad: 6,
-            radius: 10,
-            dim: true,
-        });
+        if (!nameDone) {
+            nameDone = document.createElement("button");
+            nameDone.type = "button";
+            nameDone.className = "sow-menu__primary sow-guide-name-done";
+            nameDone.onpointerdown = e => e.preventDefault();
+            nameDone.onclick = () => {
+                if (highlightedTarget instanceof HTMLInputElement) highlightedTarget.blur();
+            };
+        }
+        if (!nameDone.isConnected) menuRoot()?.appendChild(nameDone);
+        const rect = input.getBoundingClientRect();
+        nameDone.textContent = tr("menu.done");
+        nameDone.hidden = false;
+        nameDone.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - nameDone.offsetWidth - 8)) + "px";
+        nameDone.style.top = rect.bottom + 16 + "px";
+        showMenuCue("menu", "menu_name_done", nameDone, whisperText("menu.guide.welcome_name.hint"),
+            "pointing", input, nameDone);
     }
 
-    function targetSelectorFor(targetKey: string): string {
-        return UI_TARGETS[targetKey] || "";
+    function followAction() {
+        followFrame = 0;
+        const guide = activeWhisper;
+        const control = highlightedTarget;
+        if (!guide || !control) return;
+        if (!control.isConnected || !control.matches(UI_TARGETS[guide.targetKey]) ||
+            !usableTarget(control, guide.targetKey)) {
+            renderState();
+            return;
+        }
+        if (guide.targetKey === "menu_display_name" && control instanceof HTMLInputElement) {
+            guideName(control, guide.speech);
+        } else {
+            showMenuCue("menu", guide.targetKey, control, guide.speech, guide.pose || "presenting");
+        }
+        if (whisperHost) {
+            const rect = control.getBoundingClientRect();
+            whisperHost.classList.toggle("is-left", rect.right > window.innerWidth / 2 && rect.top < 80);
+        }
+        if (control.closest(".sow-screen-panel--entering, .is-entering, .is-opening")) scheduleFollow();
     }
+
+    // The campaign view animates the hand itself. Measure a stationary menu
+    // only when its layout changes, including scroll inside a nested picker.
+    function scheduleFollow() {
+        if (activeWhisper && !followFrame) followFrame = requestAnimationFrame(followAction);
+    }
+    menuRoot()?.addEventListener("scroll", scheduleFollow, true);
+    for (const type of ["input", "focusin", "focusout"]) {
+        menuRoot()?.addEventListener(type, event => {
+            if (activeWhisper?.targetKey !== "menu_display_name" || event.target !== highlightedTarget) return;
+            if (type === "focusin" && highlightedTarget instanceof HTMLInputElement &&
+                highlightedTarget.value === latestState?.player_name) highlightedTarget.select();
+            scheduleFollow();
+        });
+    }
+    window.addEventListener("resize", scheduleFollow);
+    const sizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(scheduleFollow) : null;
 
     function renderState() {
         const state = latestState;
@@ -529,15 +587,16 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         }
         maybeAutoCompleteObservedOutcomes(state, facts);
         if (
-            facts.missionsOpen ||
             facts.settingsOpen ||
+            facts.passwordOpen ||
+            facts.mapPickerOpen ||
             facts.heroInfoOpen ||
             facts.authModalOpen ||
-            facts.skinPickerOpen ||
+            facts.skinPreviewOpen ||
             facts.profileOpen ||
             facts.storeOpen ||
             facts.purchaseModalOpen ||
-            state.waiting ||
+            (state.waiting && !facts.canStartRoom) ||
             state.ranked_search_active ||
             state.ranked_ffa_search_active ||
             state.match_preparing
@@ -563,87 +622,54 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         }
 
         const menuEl = menuRoot();
-        const selector = targetSelectorFor(candidate.targetKey);
-        const targetEl = selector ? document.querySelector(selector) : null;
-        if (!menuEl || !targetEl || !targetEl.getClientRects().length) {
+        if (nameDone && candidate.targetKey !== "menu_display_name") nameDone.hidden = true;
+        publicQueue = document.querySelector<HTMLElement>(UI_TARGETS.menu_public_queue);
+        if (publicQueue) publicQueue.hidden = candidate.targetKey !== "menu_public_queue";
+        const target = visibleTarget(candidate.targetKey);
+        // The picker closes synchronously. Wait for a fresh profile before
+        // pointing back at it on failure, or finishing on confirmed equip.
+        if (equipRequestedFrom && state !== equipRequestedFrom && !state.store_busy) equipRequestedFrom = null;
+        if (!menuEl || !target || equipRequestedFrom) {
             hideWhisper();
             return;
         }
-
-        const title = candidate.overrideTitle || whisperText(candidate.titleKey);
-        const hint = candidate.overrideHint || whisperText(candidate.hintKey);
-        const skipLabel = whisperText("menu.guide.skip") || "Dismiss";
-        const hideAllLabel = whisperText("menu.guide.hide_all") || "Hide all tips";
-        if (!title && !hint) {
-            hideWhisper();
+        const speech = candidate.overrideTitle || whisperText(candidate.hintKey) || whisperText(candidate.titleKey);
+        activeWhisper = { ...candidate, speech };
+        if (highlightedTarget !== target) {
+            highlightedTarget = target;
+            sizeObserver?.disconnect();
+            sizeObserver?.observe(target);
+            target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        }
+        if (candidate.isBridge) {
+            if (whisperHost) whisperHost.hidden = true;
+            scheduleFollow();
             return;
         }
-
-        activeWhisper = candidate;
-        if (highlightedTarget !== targetEl) {
-            clearHighlight();
-            targetEl.classList.add("is-whisper-target");
-            highlightedTarget = targetEl;
-        }
-        if (screen === "browser") {
-            // Keep the Create Game hint without dimming the live lobby list.
-            if (focusPanel) focusPanel.close();
-        } else {
-            positionSpotlight(menuEl, targetEl);
-        }
-
         const host = ensureWhisperHost(menuEl);
-        const renderKey = [candidate.guideId, title, hint, skipLabel, hideAllLabel].join("\0");
-        if (lastRenderedKey !== renderKey || host.hidden) {
-            lastRenderedKey = renderKey;
+        const skip = whisperText("menu.guide.skip") || "Dismiss";
+        const mute = whisperText("menu.guide.hide_all") || "Hide tips";
+        const key = [candidate.guideId, skip, mute].join("|");
+        if (lastRenderedKey !== key || !host.childElementCount) {
+            lastRenderedKey = key;
             host.dataset.whisperGuide = candidate.guideId;
             host.innerHTML =
-                "<div class='sow-menu-whisper__card'>" +
-                "<div class='sow-menu-whisper__head'>" +
-                "<span class='sow-menu-whisper__icon' aria-hidden='true'>" +
-                WHISPER_SVG +
-                "</span>" +
-                "<strong class='sow-menu-whisper__title'>" +
-                escHtml(title) +
-                "</strong>" +
-                "<button type='button' class='sow-menu-whisper__close' data-whisper-action='dismiss' aria-label='" +
-                escHtml(skipLabel) +
-                "' data-sow-tooltip='" +
-                escHtml(skipLabel) +
-                "'>×</button>" +
-                "</div>" +
-                "<p class='sow-menu-whisper__hint'>" +
-                escHtml(hint) +
-                "</p>" +
-                "<div class='sow-menu-whisper__foot'>" +
                 "<button type='button' class='sow-menu-whisper__mute' data-whisper-action='hide-all'>" +
-                escHtml(hideAllLabel) +
-                "</button>" +
-                "</div>" +
-                "</div>";
-            host.hidden = false;
+                escHtml(mute) + "</button>" +
+                "<button type='button' class='sow-menu-whisper__close' data-whisper-action='dismiss' aria-label='" +
+                escHtml(skip) + "'>" + renderHudIcon("close", "sow-close-icon") + "</button>";
         }
+        host.hidden = false;
+        scheduleFollow();
     }
 
-    let resizeRaf = 0;
-    window.addEventListener(
-        "resize",
-        function () {
-            if (!activeWhisper || !highlightedTarget || !whisperHost || whisperHost.hidden) return;
-            if (resizeRaf) return;
-            resizeRaf = requestAnimationFrame(function () {
-                resizeRaf = 0;
-                const menuEl = menuRoot();
-                if (!menuEl || !activeWhisper || !highlightedTarget) return;
-                if (latestFacts.screen === "browser") {
-                    if (focusPanel) focusPanel.close();
-                } else {
-                    positionSpotlight(menuEl, highlightedTarget);
-                }
-            });
-        },
-        { passive: true },
-    );
+    menuRoot()?.addEventListener("submit", event => {
+        if (activeWhisper?.isBridge && activeWhisper.targetKey !== "menu_create_room" &&
+            event.target instanceof HTMLFormElement && event.target.dataset.form === "create") {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    }, true);
 
     document.addEventListener(
         "click",
@@ -668,13 +694,31 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 return;
             }
 
-            if (activeWhisper) {
-                const selector = targetSelectorFor(activeWhisper.targetKey);
-                const targetEl = selector ? document.querySelector(selector) : null;
-                if (targetEl && (targetEl === eventTarget || targetEl.contains(eventTarget))) {
-                    completeGuide(activeWhisper);
-                }
+            if (!activeWhisper) return;
+            const key = activeWhisper.targetKey;
+            if (key === "menu_available_hero" && eventTarget.closest(UI_TARGETS[key])) {
+                // Any playable alternative counts, including a free rotation hero.
+                heroPicked = true;
+                return;
             }
+            if (!highlightedTarget?.contains(eventTarget)) {
+                // Keep first-run navigation on the highlighted action. Account
+                // controls, closing panels and leaving a queue remain available.
+                if (!activeWhisper.isBridge || !highlightedTarget?.isConnected ||
+                    !usableTarget(highlightedTarget, key) || !eventTarget.closest("#sow-menu") ||
+                    eventTarget.closest(".sow-guide-name-done, .sow-menu__name, [data-menu-overlay='system-notice']")) return;
+                const command = eventTarget.closest<HTMLElement>("[data-command]")?.dataset.command;
+                if (command === "toggle_settings" || command === "leave_lobby" || command?.startsWith("close_")) return;
+                if (command || eventTarget.closest("button, [role=button]")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    highlightedTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    scheduleFollow();
+                }
+                return;
+            }
+            if (key === "menu_equip_rabbit") equipRequestedFrom = latestState;
+            else if (!activeWhisper.isBridge) completeGuide(activeWhisper);
         },
         true,
     );

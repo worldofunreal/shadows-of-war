@@ -1,3 +1,4 @@
+import { renderHudIcon } from "./sow-icons.ts";
 import { campaignBaseExpressions, stepDimsOutside } from "./campaign/rules.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
 import { createFocusPanel } from "./sow-focus-panel.ts";
@@ -122,6 +123,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         lastRenderContext: CampaignRecord | null = null;
     let renderedWidth = 0,
         renderedHeight = 0;
+    let mapTap: { x: number; y: number; style: string } | null = null;
     let guideWasVisible = false,
         guidePositionStepId: string | null = null,
         guideMoveAnimation: Animation | null = null,
@@ -141,14 +143,17 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostNudgeStepId: string | null = null,
         hostNudgeFired = false,
         lastHostStepId: string | null = null,
-        // The pose last shown, kept across story gaps and dialogs, and what the step had asked for.
-        shownPose = { step: "", asked: "", sprite: "" },
+        // The pose last shown, kept across story gaps and dialogs, and the line it was picked for.
+        shownPose = { cue: "", line: "", sprite: "" },
+        poseTurn = 0,
         lastCalloutText = "",
         lastHostSprite: string | null = null,
         hostPosePendingName = "",
         hostPoseRequestId = 0,
         hostPokeIndex = 0,
         hostSwapAnimation: Animation | null = null,
+        hostLeaveAnimation: Animation | null = null,
+        hostExitTimer = 0,
         hostPokeAnimation: Animation | null = null;
     type BubbleAnimMode = "words" | "phrase";
     type BubbleState = {
@@ -453,7 +458,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<div class="sow-story__shade sow-layer" hidden></div>' +
         '<article class="sow-story__dialog" tabindex="-1" hidden>' +
         '<div class="sow-story__main"><div class="sow-story__portrait" hidden><img alt="" draggable="false"><span class="sow-story__portrait-line" aria-hidden="true"></span></div>' +
-        '<div class="sow-story__conversation"><header class="sow-story__heading"><span class="sow-story__lines" aria-hidden="true"></span><button class="sow-story__close" type="button" data-story-dismiss>×</button></header>' +
+        '<div class="sow-story__conversation"><header class="sow-story__heading"><span class="sow-story__lines" aria-hidden="true"></span><button class="sow-story__close" type="button" data-story-dismiss>' + renderHudIcon("close", "sow-close-icon") + '</button></header>' +
         '<div class="sow-story__scroll"><h2 class="sow-story__title" id="' +
         uid +
         '-title"></h2><p class="sow-story__body" id="' +
@@ -488,7 +493,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<span class="sow-story__mastery-count"></span>' +
         '</aside>' +
         '<button class="sow-story__guide-skip" type="button" data-story-guide-skip hidden></button>' +
-        '<div class="sow-story__gesture" data-tutorial-hand hidden><span class="sow-story__ripple" aria-hidden="true"></span><span class="sow-story__hand" aria-hidden="true"><img alt="" draggable="false" data-pose="point"><img alt="" draggable="false" data-pose="press"><img alt="" draggable="false" data-pose="pinch-closed"><img alt="" draggable="false" data-pose="pinch-mid"><img alt="" draggable="false" data-pose="pinch-open"></span><span class="sow-story__zoom" aria-hidden="true"><span class="sow-story__zoom-wheel"></span></span><span class="sow-story__pan-keys" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span><span class="sow-story__gesture-label" role="status" aria-live="polite" aria-atomic="true" hidden><span class="sow-story__gesture-copy"></span><span class="sow-story__gesture-hint" hidden></span><span class="sow-story__gesture-metric" hidden><span class="sow-story__distance-tile" aria-hidden="true"></span><b class="sow-story__zoom-current"></b><i aria-hidden="true">→</i><span class="sow-story__distance-target" aria-hidden="true">⌖</span><b class="sow-story__zoom-target"></b></span></span></div>';
+        '<div class="sow-story__gesture" data-tutorial-hand hidden><span class="sow-story__hand" aria-hidden="true"><img alt="" draggable="false" data-pose="point"><img alt="" draggable="false" data-pose="press"><img alt="" draggable="false" data-pose="pinch-closed"><img alt="" draggable="false" data-pose="pinch-mid"><img alt="" draggable="false" data-pose="pinch-open"></span><span class="sow-story__zoom" aria-hidden="true"><span class="sow-story__zoom-wheel"></span></span><span class="sow-story__pan-keys" aria-hidden="true"><kbd>↑</kbd><span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></span><span class="sow-story__gesture-label" role="status" aria-live="polite" aria-atomic="true" hidden><span class="sow-story__gesture-copy"></span><span class="sow-story__gesture-hint" hidden></span><span class="sow-story__gesture-metric" hidden><span class="sow-story__distance-tile" aria-hidden="true"></span><b class="sow-story__zoom-current"></b><i aria-hidden="true">→</i><span class="sow-story__distance-target" aria-hidden="true">⌖</span><b class="sow-story__zoom-target"></b></span></span></div>';
     const find = <T extends Element = HTMLElement>(selector: string): T => root.querySelector<T>(selector)!;
     const dialog = find(".sow-story__dialog"),
         shade = find(".sow-story__shade");
@@ -571,7 +576,47 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (homeGuideAnimationStep !== null) gesture.style.opacity = "";
         homeGuideAnimationStep = null;
     }
+    // Plain talking poses for a line that names none. The strong ones (shocked, oops, shrug,
+    // celebrate) appear only when a step or a line asks for them.
+    const LINE_POSES = ["scheming", "presenting", "pose", "pointing", "thinking"].map((pose) => "six_sky_" + pose);
+    const POSE_IDLE: Record<string, string> = { six_sky_pointing: "point_bob", six_sky_celebrate: "cheer" };
+    // Every new line gets a pose different from the one on screen: the pose asked for on a new cue,
+    // then the talking poses in turn. A line that only changes its numbers is still the same line.
+    function poseForLine(cue: string, asked: string, text: string): string {
+        const line = text.replace(/\p{N}[\p{N}.,\s]*[kmb]?/giu, "");
+        const newCue = shownPose.cue !== cue;
+        if (!newCue && (!line || shownPose.line === line)) return shownPose.sprite;
+        let sprite = asked;
+        // The first words of a cue belong to the pose it already has.
+        if (!newCue && !shownPose.line) sprite = shownPose.sprite;
+        else if (!newCue || asked === shownPose.sprite)
+            do sprite = LINE_POSES[poseTurn++ % LINE_POSES.length];
+            while (sprite === shownPose.sprite);
+        shownPose = { cue, line, sprite };
+        return sprite;
+    }
+    // She leaves before a new pose or before the story hides, the same way her bubble does.
+    function leaveHost(done: () => void) {
+        hostLeaveAnimation?.cancel();
+        const leaving = hostFigure.animate(
+            [{ opacity: 0, transform: "translate3d(0, 12px, 0) scale(0.95, 0.92)" }],
+            { duration: 110, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
+        );
+        hostLeaveAnimation = leaving;
+        leaving.onfinish = () => {
+            if (hostLeaveAnimation !== leaving) return;
+            hostLeaveAnimation = null;
+            done();
+            leaving.cancel();
+        };
+    }
     function clearHostState() {
+        if (hostExitTimer) {
+            clearTimeout(hostExitTimer);
+            hostExitTimer = 0;
+        }
+        hostLeaveAnimation?.cancel();
+        hostLeaveAnimation = null;
         if (hostNudgeTimer) {
             clearTimeout(hostNudgeTimer);
             hostNudgeTimer = 0;
@@ -974,23 +1019,25 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             clearHostState();
             return false;
         }
-        // Schools chain in any order, so the view guarantees it: a new step never reuses the pose on
-        // screen. She falls back to bossy pointing, or presenting when pointing was the one.
-        const asked = String(context.hostSpriteOverride || hostConfig.sprite);
-        if (shownPose.step !== step.id || shownPose.asked !== asked) {
-            const repeats = shownPose.step !== step.id && shownPose.sprite === asked;
-            shownPose = {
-                step: step.id,
-                asked,
-                sprite: !repeats ? asked : asked === "six_sky_pointing" ? "six_sky_presenting" : "six_sky_pointing",
-            };
-        }
-        const hostSpriteName = shownPose.sprite;
-        let hostIdleName = String(context.hostIdleOverride || hostConfig.idle || "breathe");
-        // The finger bob follows the art actually shown.
-        if (hostSpriteName !== asked) hostIdleName = hostSpriteName === "six_sky_pointing" ? "point_bob" : "breathe";
-        const spriteSrc = options.asset("campaign/sprites/" + hostSpriteName + ".webp");
         const stepChanged = lastHostStepId !== step.id;
+        const loanActive = Boolean(goldLoanText && Date.now() < goldLoanUntil);
+        const calloutKey =
+            hostNudgeFired && !stepChanged && hostConfig.nudge_key
+                ? hostConfig.nudge_key
+                : step.hint_key || step.body_key || step.title_key;
+        const calloutText = modal
+            ? ""
+            : loanActive
+              ? goldLoanText
+              : context.hostCalloutOverride || context.hintOverride || t(calloutKey, context.hintValues);
+        const asked = String(context.hostSpriteOverride || hostConfig.sprite);
+        const hostSpriteName = poseForLine(step.id + "|" + asked, asked, calloutText);
+        // The idle follows the art actually shown.
+        const hostIdleName =
+            hostSpriteName === asked && (context.hostIdleOverride || asked === hostConfig.sprite)
+                ? String(context.hostIdleOverride || hostConfig.idle || "breathe")
+                : POSE_IDLE[hostSpriteName] || "breathe";
+        const spriteSrc = options.asset("campaign/sprites/" + hostSpriteName + ".webp");
         const spriteChanged = lastHostSprite !== hostSpriteName;
         const firstAppearance = lastHostStepId === null;
         root.classList.add("has-host");
@@ -1006,7 +1053,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             const anchorOnRight = viewW > 0 && Number.isFinite(anchor?.x) && anchor.x > viewW * 0.55;
             if (anchorOnRight) {
                 side = "left";
-            } else if (!firstAppearance && !spriteChanged && hostBox.dataset.hostModal === "false") {
+            } else if (!firstAppearance && (!stepChanged || !spriteChanged) && hostBox.dataset.hostModal === "false") {
                 // An attack and its follow-up use the same pose as the frontier moves.
                 side = hostBox.dataset.hostSide === "right" ? "right" : "left";
             } else if (viewW > 0 && Number.isFinite(anchor?.x) && anchor.x < viewW * 0.45) {
@@ -1053,14 +1100,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         }
 
         if (!modal) {
-            const calloutKey =
-                hostNudgeFired && hostConfig.nudge_key
-                    ? hostConfig.nudge_key
-                    : step.hint_key || step.body_key || step.title_key;
-            const loanActive = Boolean(goldLoanText && Date.now() < goldLoanUntil);
-            const calloutText = loanActive
-                ? goldLoanText
-                : context.hostCalloutOverride || context.hintOverride || t(calloutKey, context.hintValues);
             const enterKind = firstAppearance
                 ? hostConfig.enter || "slide_left"
                 : hostConfig.enter || "swap_pop";
@@ -1086,9 +1125,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             });
             hostCallout.classList.toggle("is-nudged", hostNudgeFired || loanActive);
             hostCallout.classList.toggle("is-waiting-line", Boolean(context.hostCalloutOverride));
-            // A step that talks again (the next tap of a count) gets the same hop as a nudge.
-            if (!stepChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
-                if (!reducedMotion && !liteEffects && typeof hostFigure.animate === "function")
+            // A line that keeps its pose (the next number of a count) gets the same hop as a nudge.
+            if (!stepChanged && !spriteChanged && lastCalloutText && calloutText && calloutText !== lastCalloutText) {
+                if (!reducedMotion && typeof hostFigure.animate === "function")
                     hostFigure.animate(
                         [
                             { transform: "translateY(0)" },
@@ -1171,9 +1210,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostCelebrateRestoreSprite = "";
         const playEntrance = () => {
             if (!reducedMotion && typeof hostBox.animate === "function") {
+                // A new line inside the step pops in place; only a new step makes an entrance.
                 const enterKind = firstAppearance
                     ? hostConfig.enter || "slide_left"
-                    : hostConfig.enter || "swap_pop";
+                    : (stepChanged && hostConfig.enter) || "swap_pop";
                 if (firstAppearance || enterKind === "slide_left" || enterKind === "slide_right" || enterKind === "pop_up") {
                     const startX =
                         enterKind === "slide_left" ? "-36%" : enterKind === "slide_right" ? "36%" : "0%";
@@ -1195,8 +1235,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     // Anticipation squash → arc pop stretch → settle.
                     hostSwapAnimation = hostFigure.animate(
                         [
-                            { transform: "translate3d(0, 4px, 0) scale(1.04, 0.94)" },
-                            { transform: "translate3d(0, -8px, 0) scale(0.96, 1.05)", offset: 0.42 },
+                            { opacity: 0, transform: "translate3d(0, 12px, 0) scale(1.04, 0.92)" },
+                            { opacity: 1, transform: "translate3d(0, -8px, 0) scale(0.96, 1.05)", offset: 0.42 },
                             { transform: "translate3d(0, 1px, 0) scale(1.015, 0.985)", offset: 0.76 },
                             { transform: "translate3d(0, 0, 0) scale(1, 1)" },
                         ],
@@ -1218,6 +1258,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (hostSprite.dataset.pose === hostSpriteName) {
             hostPosePendingName = "";
             hostPoseRequestId++;
+            hostLeaveAnimation?.cancel();
+            hostLeaveAnimation = null;
             hostSprite.hidden = false;
             playEntrance();
         } else if (hostPosePendingName !== hostSpriteName) {
@@ -1227,16 +1269,26 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (!hostSprite.dataset.pose) hostSprite.hidden = true;
             portraitImage(spriteSrc, step.speaker || "host", step.id, model!.definition.episode_id).then(
                 (sprite) => {
-                    if (destroyed || requestId !== hostPoseRequestId || root.hidden) return;
-                    hostPosePendingName = "";
-                    if (sprite) {
-                        sprite.className = hostSprite.className;
-                        sprite.dataset.pose = hostSpriteName;
-                        hostSprite.replaceWith(sprite);
-                        hostSprite = sprite;
-                    }
-                    hostSprite.hidden = !sprite && !hostSprite.dataset.pose;
-                    playEntrance();
+                    const stale = () => destroyed || requestId !== hostPoseRequestId || root.hidden;
+                    if (stale()) return;
+                    const swap = () => {
+                        if (stale()) return;
+                        hostPosePendingName = "";
+                        if (sprite) {
+                            sprite.className = hostSprite.className;
+                            sprite.dataset.pose = hostSpriteName;
+                            hostSprite.replaceWith(sprite);
+                            hostSprite = sprite;
+                        }
+                        hostSprite.hidden = !sprite && !hostSprite.dataset.pose;
+                        playEntrance();
+                    };
+                    if (
+                        sprite && !firstAppearance && !reducedMotion && !doc.hidden &&
+                        hostSprite.dataset.pose && typeof hostFigure.animate === "function"
+                    )
+                        leaveHost(swap);
+                    else swap();
                 },
             );
         }
@@ -1582,7 +1634,22 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         portraitObserver.observe(conversation);
         portraitObserver.observe(root);
     }
+    // DO NOT SWAP THE PINCH HAND. zoom_out = OPEN -> CLOSED (Pinch). zoom_in = CLOSED -> OPEN (Spread).
+    // Reported "backwards"? Compare the tutorial-hand-pinch-* images and tell the owner BEFORE touching anything.
     const handImage = find<HTMLElement>(".sow-story__hand");
+    // When the hand presses the map, the game draws its own order ping under the fingertip.
+    let mapTapTimer = 0;
+    function landMapTap(event: AnimationEvent) {
+        if (event.target !== handImage || !view) return;
+        // Time into each loop when the finger lands (story-tap and story-hold keyframes).
+        const press = event.animationName === "story-tap" ? 480 : event.animationName === "story-hold" ? 300 : 0;
+        view.clearTimeout(mapTapTimer);
+        if (press) mapTapTimer = view.setTimeout(() => {
+            if (mapTap && !gesture.hidden) options.onMapTap?.(mapTap.x, mapTap.y, mapTap.style);
+        }, press);
+    }
+    handImage.addEventListener("animationstart", landMapTap);
+    handImage.addEventListener("animationiteration", landMapTap);
     for (const pose of handImage.querySelectorAll<HTMLImageElement>("img")) {
         const suffix = pose.dataset.pose === "point" ? "" : "_" + pose.dataset.pose!.replace("-", "_");
         pose.src = options.asset("gameplay/icons/tutorial_hand" + suffix + ".webp");
@@ -1929,6 +1996,42 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 releaseFocus();
             }
             return;
+        }
+        // Between lines the story can go blank for a moment: she and her bubble leave first.
+        if (!model && !root.hidden && lastHostStepId !== null && !destroyed) {
+            if (hostExitTimer) return;
+            if (!reducedMotionActive() && !doc.hidden && typeof hostFigure.animate === "function") {
+                gesture.hidden = true;
+                stopPlacementControlLoop();
+                focusPanel.close();
+                updateBubble({
+                    bubble: hostCallout,
+                    textEl: hostCalloutText,
+                    state: hostBubbleState,
+                    text: "",
+                    visible: false,
+                    mode: "words",
+                    reducedMotion: false,
+                });
+                hostPoseRequestId++;
+                hostPosePendingName = "";
+                hostSwapAnimation?.cancel();
+                hostSwapAnimation = null;
+                hostLeaveAnimation?.cancel();
+                hostLeaveAnimation = hostFigure.animate(
+                    [{ opacity: 0, transform: "translate3d(0, 16px, 0) scale(0.95, 0.92)" }],
+                    { duration: 135, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
+                );
+                hostExitTimer = setTimeout(() => {
+                    hostExitTimer = 0;
+                    lastHostStepId = null;
+                    if (!destroyed && !model) render(null, lastRenderContext);
+                }, 140);
+                return;
+            }
+        } else if (model && hostExitTimer) {
+            // She was on her way out and has something to say: she comes back with her entrance.
+            clearHostState();
         }
         renderedWidth = root.clientWidth;
         renderedHeight = root.clientHeight;
@@ -2279,6 +2382,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                   ? t("hud.zoom_out")
                   : t(step.title_key)
             : "";
+        // DO NOT SWAP THE PINCH HAND. zoom_out = OPEN -> CLOSED (Pinch). zoom_in = CLOSED -> OPEN (Spread).
+        // Reported "backwards"? Compare the tutorial-hand-pinch-* images and tell the owner BEFORE touching anything.
         const cameraCueHint =
             cameraCue && zoomGuide
                 ? context.zoomMode === "wheel"
@@ -2475,7 +2580,13 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         const underPanel =
             placementControl || Boolean(anchor?.control?.closest?.("#sow-hud-betrayal-modal"));
         hostBox.dataset.hostUnder = String(underPanel);
-        setHostFront(!underPanel && focusPanel.isDimmed);
+        // In portrait, bottom sheets share the edge with her, so they stay on top.
+        const underSheet =
+            view?.matchMedia?.("(orientation: portrait)").matches === true &&
+            (hostBox.dataset.hostEra === "true" || Boolean(anchor?.control?.closest?.(
+                ".sow-era, .sow-policies, .sow-hud__sheet, .sow-hud__map-menu.is-building-card",
+            )));
+        setHostFront(!underPanel && !underSheet && focusPanel.isDimmed);
         guideSkip.hidden = !(
             options.guideSkipLabel &&
             options.onDismiss &&
@@ -2506,12 +2617,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             gesture.classList.toggle("is-camera-following", cameraTracking);
             gesture.dataset.gesture = gestureType;
             gesture.dataset.zoomMode = context.zoomMode || "pinch";
+            mapTap = step.guide.kind === "world" && !anchor.control && !anchor.offscreen
+                ? {
+                    x: targetX,
+                    y: targetY,
+                    style: step.guide.target === "warship_destination" ? "move"
+                        : (anchor.landTarget || step.guide.target) === "assault" ||
+                            anchor.landTarget === "attack" ? "attack" : "expand",
+                }
+                : null;
             // A 60px hand hanging right of its fingertip would leave the screen.
             gesture.dataset.handFlip = String(targetX + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
-            else if (!anchor.control && gestureType === "tap" &&
-                ["expand", "assault"].includes(step.guide.target))
-                gesture.dataset.guideTarget = anchor.landTarget || step.guide.target;
             else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";
             else delete gesture.dataset.guideTarget;
@@ -2724,31 +2841,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         goldLoanText = text;
         goldLoanUntil = Date.now() + 1450;
         const reducedMotion = reducedMotionActive();
-        const modal = Boolean(model && ["scene", "choice", "end"].includes(model.step.type));
-        if (!modal && !root.hidden && root.classList.contains("has-host")) {
-            updateBubble({
-                bubble: hostCallout,
-                textEl: hostCalloutText,
-                state: hostBubbleState,
-                text,
-                visible: true,
-                mode: "words",
-                reducedMotion,
-            });
-            hostCallout.classList.add("is-nudged");
-            lastCalloutText = text;
-            if (!reducedMotion && typeof hostFigure.animate === "function") {
-                hostFigure.animate(
-                    [
-                        { transform: "translate3d(0, 0, 0) scale(1)" },
-                        { transform: "translate3d(0, -10px, 0) scale(1.04)", offset: 0.36 },
-                        { transform: "translate3d(0, 1px, 0) scale(0.99)", offset: 0.72 },
-                        { transform: "translate3d(0, 0, 0) scale(1)" },
-                    ],
-                    { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-                );
-            }
-        }
+        // Her loan line is a line like any other: same bubble, pose and pop.
+        if (model && !isModalStep(model.step) && !root.hidden && root.classList.contains("has-host"))
+            render(model, lastRenderContext);
         const goldBadge = doc.querySelector<HTMLElement>(".sow-hud__nameplate-stat--gold");
         if (!reducedMotion && goldBadge && typeof goldBadge.animate === "function") {
             goldBadge.animate(

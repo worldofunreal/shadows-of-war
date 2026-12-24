@@ -15,10 +15,8 @@ export function validateMenuGuides(definition: CampaignDefinition): CampaignVali
         "welcome",
         "post_match_missions",
         "daily_ops_unlock",
-        "weekly_ranked_unlock",
         "public_entry",
         "custom_entry",
-        "ranked_entry",
         "store_entry",
         "skins_entry",
     ];

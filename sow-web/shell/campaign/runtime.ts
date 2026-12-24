@@ -970,7 +970,8 @@ export function create(
     function pausesForStep(step: CampaignStep) {
         if (
             step.pause_game === true ||
-            stepDimsOutside(step) ||
+            // Dimming pauses unless the step says the match keeps running.
+            (step.pause_game !== false && stepDimsOutside(step)) ||
             step.type === "choice" ||
             step.type === "end"
         )

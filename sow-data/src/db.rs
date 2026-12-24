@@ -1013,24 +1013,10 @@ fn menu_guide_ids_due(account: &PlayerAccount) -> Vec<&'static str> {
     {
         ids.push("daily_ops_unlock");
     }
-    if tactics_done
-        && account.profile.ranked_matches == 0
-        && !account
-            .profile
-            .menu_guides
-            .contains_key("weekly_ranked_unlock")
-    {
-        ids.push("weekly_ranked_unlock");
-    }
     for guide_id in ["public_entry", "custom_entry", "store_entry", "skins_entry"] {
         if !account.profile.menu_guides.contains_key(guide_id) {
             ids.push(guide_id);
         }
-    }
-    if account.profile.ranked_matches == 0
-        && !account.profile.menu_guides.contains_key("ranked_entry")
-    {
-        ids.push("ranked_entry");
     }
     ids
 }
@@ -10788,12 +10774,6 @@ mod tests {
                 .menu_guides
                 .contains_key("daily_ops_unlock")
         );
-        assert!(
-            enrolled
-                .profile
-                .menu_guides
-                .contains_key("weekly_ranked_unlock")
-        );
 
         // Muting all tips marks active guides skipped and sets menu_tips_disabled = true.
         let muted = db
@@ -10840,8 +10820,6 @@ mod tests {
             "welcome",
             "post_match_missions",
             "daily_ops_unlock",
-            "weekly_ranked_unlock",
-            "ranked_entry",
             "public_entry",
             "custom_entry",
             "store_entry",

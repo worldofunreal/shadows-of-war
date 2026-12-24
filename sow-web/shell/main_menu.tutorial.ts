@@ -105,6 +105,22 @@ interface TutorialExchangeCue {
     session: number;
 }
 
+type MapMenuGestureFeedback = {
+    stepId: string;
+    generation: number;
+    input: "mouse" | "touch";
+};
+
+type MapMenuPointerStart = {
+    stepId: string;
+    generation: number;
+    pointerId: number;
+    pointerType: "mouse" | "touch";
+    x: number;
+    y: number;
+    startedAt: number;
+};
+
 interface TutorialRuntime {
     generation: number;
     episodeId: string | null;
@@ -128,9 +144,10 @@ interface TutorialRuntime {
     hoverStepRecorded: boolean;
     hoverPointerAway: boolean;
     mapUiStepRecorded: boolean;
+    mapMenuPointerStart: MapMenuPointerStart | null;
+    mapMenuGestureFeedback: MapMenuGestureFeedback | null;
     cameraStepId: string | null;
     lastCameraFocusRetryAt: number;
-    cameraFocusRetryTimer: number | null;
     cameraFocusTimer: number | null;
     cameraFocusToken: number;
     cameraFocusKey: string | null;
@@ -138,10 +155,6 @@ interface TutorialRuntime {
     cameraFocusSentStepId: string | null;
     cameraFocusSentAt: number;
     reactionHighlightPlayerId: number | null;
-    stepRevealTimer: number | null;
-    stepRevealStepId: string | null;
-    stepRevealDeadlineMs: number | null;
-    stepRevealToken: number;
     completionSent: boolean;
     analyticsStepId: string | null;
     analyticsStartedStepIds: Set<string>;
@@ -224,9 +237,10 @@ interface TutorialRuntime {
         hoverStepRecorded: false,
         hoverPointerAway: false,
         mapUiStepRecorded: false,
+        mapMenuPointerStart: null,
+        mapMenuGestureFeedback: null,
         cameraStepId: null,
         lastCameraFocusRetryAt: 0,
-        cameraFocusRetryTimer: null,
         cameraFocusTimer: null,
         cameraFocusToken: 0,
         cameraFocusKey: null,
@@ -234,10 +248,6 @@ interface TutorialRuntime {
         cameraFocusSentStepId: null,
         cameraFocusSentAt: 0,
         reactionHighlightPlayerId: null,
-        stepRevealTimer: null,
-        stepRevealStepId: null,
-        stepRevealDeadlineMs: null,
-        stepRevealToken: 0,
         completionSent: false,
         analyticsStepId: null,
         analyticsStartedStepIds: new Set(),
@@ -299,7 +309,6 @@ interface TutorialRuntime {
         }
         removeDefeatModal();
         clearTutorialCameraMove();
-        clearStepRevealTimer();
         menuGuide.pause();
         if (runtime.machine) {
             runtime.machine.dispose();
@@ -466,49 +475,7 @@ interface TutorialRuntime {
         hasText,
         stepTextKey,
         zoomMode: browserZoomInputMode,
-        scheduleWake: scheduleCampaignWake,
     });
-
-    function clearStepRevealTimer() {
-        runtime.stepRevealToken++;
-        if (runtime.stepRevealTimer !== null && typeof window.clearTimeout === "function")
-            window.clearTimeout(runtime.stepRevealTimer);
-        runtime.stepRevealTimer = null;
-        runtime.stepRevealStepId = null;
-        runtime.stepRevealDeadlineMs = null;
-    }
-
-    function scheduleCampaignWake(stepId: string, delayMs: number) {
-        if (runtime.stepRevealStepId !== stepId) clearStepRevealTimer();
-        if (typeof window.setTimeout !== "function") return;
-        const now = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
-        const deadlineMs = now + Math.max(1, delayMs);
-        if (runtime.stepRevealTimer !== null) {
-            if (runtime.stepRevealDeadlineMs !== null && runtime.stepRevealDeadlineMs <= deadlineMs) return;
-            clearStepRevealTimer();
-        }
-        const waitingMachine = runtime.machine,
-            waitingToken = ++runtime.stepRevealToken;
-        runtime.stepRevealStepId = stepId;
-        const timerId = window.setTimeout(
-            function () {
-                if (runtime.stepRevealToken !== waitingToken || runtime.stepRevealTimer !== timerId) return;
-                runtime.stepRevealTimer = null;
-                runtime.stepRevealStepId = null;
-                runtime.stepRevealDeadlineMs = null;
-                if (
-                    runtime.machine === waitingMachine &&
-                    runtime.latestHud &&
-                    !runtime.modalOpen &&
-                    waitingMachine!.view().step.id === stepId
-                )
-                    update(runtime.latestHud);
-            },
-            Math.max(1, deadlineMs - now),
-        );
-        runtime.stepRevealTimer = timerId;
-        runtime.stepRevealDeadlineMs = deadlineMs;
-    }
 
     function asset(path: string) {
         const base = String(window.SOW_ASSETS_URL || "/assets").replace(/\/$/, "");
@@ -600,6 +567,7 @@ interface TutorialRuntime {
         let currentOffer = firstOffer;
 
         const HERO_DRAFT_VERTICAL_MEDIA = "(orientation: portrait)";
+        const HERO_ART_WAIT_MS = 150;
         const focusBefore = document.activeElement;
         // The campaign view replaces #sow-story as soon as gameplay starts.
         // Keep the deal on its own layer until the chosen card finishes its exit.
@@ -676,87 +644,50 @@ interface TutorialRuntime {
                     document.documentElement.dataset.sowGpuTier === "low",
             );
         draft.classList.toggle("is-reduced", prefersReducedMotion());
-        const closeDraft = (launch: boolean) => {
-            if (draftClosed) return;
+        const sealDraft = () => {
             draftClosed = true;
             document.removeEventListener("keydown", onDraftKeyDown);
             panel.inert = true;
-            if (!launch) draft.removeAttribute("id"); // Release the draft music cue on cancel.
-            const reduced = draft.classList.contains("is-reduced") || prefersReducedMotion();
-            const loader = launch ? document.getElementById("web-loader") : null;
+        };
+        const closeDraft = () => {
+            sealDraft();
+            draft.removeAttribute("id"); // Release the draft music cue.
             let timer = 0;
-            let observer: ResizeObserver | undefined;
             const finish = () => {
                 window.clearTimeout(timer);
-                observer?.disconnect();
-                loader?.classList.remove("is-draft-loading", "is-draft-waiting", "is-draft-pending");
-                loader?.style.removeProperty("--draft-bar-bottom");
                 draft.remove();
-                if (draftLaunch?.cancel === finish) draftLaunch = null;
                 if (heroDraftModal === backdrop) heroDraftModal = null;
-                if (!launch && focusBefore instanceof HTMLElement && focusBefore.isConnected)
+                if (focusBefore instanceof HTMLElement && focusBefore.isConnected)
                     focusBefore.focus({ preventScroll: true });
             };
-            const exit = () => {
-                if (reduced) {
-                    // Let the loader consume this same Playing payload before releasing its draft mode.
-                    queueMicrotask(finish);
-                    return;
-                }
-                const duration = launch ? 230 : 160;
-                backdrop.style.setProperty("--draft-exit", duration + "ms");
-                backdrop.classList.add(launch ? "is-revealing" : "is-closing");
-                timer = window.setTimeout(finish, duration + 100);
-                backdrop.addEventListener("animationend", (event) => {
-                    if (event.target === backdrop && event.animationName === "sow-draft-exit") finish();
-                });
-            };
-            if (!launch) {
-                exit();
+            if (prefersReducedMotion()) {
+                finish();
                 return;
             }
-
-            const chosen = cards.querySelector<HTMLElement>(".sow-story__hero-draft-card.is-selected")!;
-            const bar = document.getElementById("loader-bar-wrap");
-            loader?.classList.add("is-draft-loading", "is-draft-pending");
-            backdrop.classList.add("is-launching");
-            const center = () => {
-                // Center the card and the real loader bar as a unit, independent of hover/deal transforms.
-                const bounds = backdrop.getBoundingClientRect();
-                const grid = cards.getBoundingClientRect();
-                const barHeight = bar?.offsetHeight ?? 0;
-                if (!chosen.offsetHeight || bounds.height <= barHeight + 32) return;
-                const scale = Math.min(1.04, (bounds.height - barHeight - 32) / chosen.offsetHeight);
-                const x = bounds.left + bounds.width / 2 - grid.left - chosen.offsetLeft - chosen.offsetWidth / 2;
-                const y = bounds.top + (bounds.height - barHeight) / 2 - grid.top
-                    - chosen.offsetTop - chosen.offsetHeight / 2;
-                chosen.style.setProperty("--draft-x", x + "px");
-                chosen.style.setProperty("--draft-y", y + "px");
-                chosen.style.setProperty("--draft-scale", String(scale));
-                const bottom = (bounds.height - chosen.offsetHeight * scale - barHeight) / 2;
-                loader?.style.setProperty("--draft-bar-bottom", bottom + "px");
-            };
-            center();
-            observer = new ResizeObserver(center);
-            observer.observe(backdrop);
-            observer.observe(chosen);
-            if (bar) observer.observe(bar);
-
-            // The card and the engine can arrive in either order. Only Playing releases the cover.
-            let centered = reduced;
-            let ready = false;
+            backdrop.classList.add("is-closing");
+            timer = window.setTimeout(finish, 260);
+            backdrop.addEventListener("animationend", (event) => {
+                if (event.target === backdrop && event.animationName === "sow-draft-exit") finish();
+            });
+        };
+        // The match loader covers the cards first; the engine hears about the hero once it has painted.
+        const launchDraft = (hero: MenuLeader, launch: () => void) => {
+            sealDraft();
+            let launched = false;
             let entering = menuUi.state?.intro_draft_prewarm === true;
-            const advance = () => {
-                if (!centered) return;
-                loader?.classList.toggle("is-draft-waiting", !ready);
-                if (ready) {
-                    draftLaunch = null;
-                    exit();
-                }
+            const finish = () => {
+                draft.remove();
+                if (heroDraftModal === backdrop) heroDraftModal = null;
+                if (draftLaunch?.cancel === cancel) draftLaunch = null;
+            };
+            const cancel = () => {
+                finish();
+                window.SOW_releaseHeroLoader();
             };
             draftLaunch = {
-                cancel: finish,
+                cancel,
                 update(state) {
+                    if (!launched) return;
                     const error = state.error?.key;
                     if (
                         error === "tutorial.invalid" ||
@@ -767,32 +698,33 @@ interface TutorialRuntime {
                         return;
                     }
                     if (entering && (state.loader_job === "ExitGame" || state.phase === "MainMenu")) {
-                        finish();
+                        cancel();
                         return;
                     }
                     if (state.loader_job !== "EnterGame") return;
                     entering = true;
-                    if (!state.intro_draft_prewarm) loader?.classList.remove("is-draft-pending");
-                    if (state.phase === "Playing" && state.loader_done === true) {
-                        ready = true;
-                        advance();
-                    }
+                    if (state.phase === "Playing" && state.loader_done === true) finish();
                 },
             };
-            if (reduced) advance();
-            else {
-                const arrive = () => {
-                    if (centered || !draft.isConnected) return;
-                    window.clearTimeout(timer);
-                    centered = true;
-                    advance();
-                };
-                chosen.addEventListener("animationend", (event) => {
-                    if (event.target === chosen && event.animationName === "sow-draft-center") arrive();
+            const slug = leaderArtSlug(hero);
+            void Promise.race([
+                window.SOW_prepareLeaderArt(slug, "high", true),
+                new Promise((resolve) => window.setTimeout(resolve, HERO_ART_WAIT_MS)),
+            ])
+                .then(() => {
+                    if (!draft.isConnected) return;
+                    draft.classList.add("is-launching");
+                    return window.SOW_showHeroLoader(slug);
+                })
+                .then(() => {
+                    if (!draft.isConnected) return;
+                    // The empty root stays until Playing: it holds the draft music cue.
+                    draft.hidden = true;
+                    draft.replaceChildren();
+                    if (heroDraftModal === backdrop) heroDraftModal = null;
+                    launched = true;
+                    launch();
                 });
-                // A suspended tab or a change to reduced motion can cancel animationend.
-                timer = window.setTimeout(arrive, 390);
-            }
         };
         const cancelDraft = () => {
             if (draftClosed) return;
@@ -802,18 +734,20 @@ interface TutorialRuntime {
                 send("cancel_intro_draft");
             }
             playUiCue(AudioCue.UiModalClose, 0, 0.35);
-            closeDraft(false);
+            closeDraft();
         };
         const choose = (hero: MenuLeader) => {
             if (draftClosed || !currentOffer.some((offered) => offered.slug === hero.slug)) return;
             selectHero(hero, false);
             playUiCue(AudioCue.UiBattleLaunch, UiBattleLaunchSubtype.Launch, 0.8);
-            closeDraft(true);
+            launchDraft(hero, () => startWithHero(hero));
             runtime.draftLeaderId = hero.slug;
             trackExperience("tutorial_hero_selected", {
                 episode_id: episodeId,
                 hero_id: hero.slug,
             });
+        };
+        const startWithHero = (hero: MenuLeader) => {
             if (prewarmSent && prewarmData) {
                 const chosenDefinition: CampaignDefinition = {
                     ...prewarmData.definition,
@@ -1023,6 +957,10 @@ interface TutorialRuntime {
                         );
                     }
                 }
+                // Decoding starts under the finger, before the click lands.
+                card.addEventListener("pointerdown", () => {
+                    if (!draftClosed) void window.SOW_prepareLeaderArt(artSlug, "high");
+                });
                 card.addEventListener("click", () => choose(hero));
                 card.addEventListener("keydown", (event) => {
                     if (event.key === "Enter" || event.key === " ") {
@@ -1034,6 +972,8 @@ interface TutorialRuntime {
             });
             fillAvatarMarkup(cards);
             updateReroll();
+            // The cards show the opposite orientation, so the loader art is a separate download.
+            window.SOW_warmLeaderArt(currentOffer.map(leaderArtSlug));
         };
         reroll.addEventListener("click", () => {
             if (draftClosed || rerollUsed) return;
@@ -1093,6 +1033,8 @@ interface TutorialRuntime {
     const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
     let guideFrame: GuideFrame | null = null;
     let storyPending = false;
+    let storySince = 0;
+    const STORY_CAMERA_WAIT_MS = 4000;
     function invalidateFrame() {
         if (guideFrame) guideFrame.phase = "invalidated";
         guideFrame = null;
@@ -1102,10 +1044,6 @@ interface TutorialRuntime {
 
     function clearCameraFocusRetry() {
         runtime.lastCameraFocusRetryAt = 0;
-        if (runtime.cameraFocusRetryTimer !== null && typeof window.clearTimeout === "function") {
-            window.clearTimeout(runtime.cameraFocusRetryTimer);
-            runtime.cameraFocusRetryTimer = null;
-        }
     }
 
     function clearTutorialCameraMove(keyPrefix?: string) {
@@ -1150,30 +1088,10 @@ interface TutorialRuntime {
                 runtime.latestHud.tutorial?.camera?.motion_active ||
                 String((runtime.machine && runtime.machine.state.id) || "") !== stepId ||
                 (isCurrent && !isCurrent())
-            ) {
-                // Re-evaluate a canceled request, even when the simulation is paused.
-                if (
-                    runtime.generation === generation &&
-                    runtime.active &&
-                    runtime.latestHud &&
-                    String((runtime.machine && runtime.machine.state.id) || "") === stepId
-                ) {
-                    scheduleCampaignWake(stepId, 110);
-                }
+            )
                 return;
-            }
             runtime.cameraFocusSentStepId = stepId;
             runtime.cameraFocusSentAt = Date.now();
-            window.setTimeout(function () {
-                if (
-                    runtime.generation === generation &&
-                    runtime.active &&
-                    runtime.cameraFocusSentStepId === stepId &&
-                    runtime.latestHud
-                ) {
-                    update(runtime.latestHud);
-                }
-            }, CAMERA_FOCUS_ACK_MS + 16);
             send("focus_world", fields);
         }, fields.shot?.machinima ? 0 : delayMs);
         runtime.cameraFocusTimer = timer;
@@ -1393,6 +1311,9 @@ interface TutorialRuntime {
             onContinue: function () {
                 runtime.pendingNextEpisode = null;
                 continueScene();
+            },
+            onMapTap: function (x, y, style) {
+                send("tutorial_tap_ping", { x: x, y: y, style: style });
             },
             onContinueNext: function (nextEpisodeId) {
                 runtime.pendingNextEpisode = nextEpisodeId;
@@ -1650,6 +1571,7 @@ interface TutorialRuntime {
         storyPending = false;
         const stepEntered = runtime.cameraStepId !== stepId;
         if (stepEntered) {
+            storySince = 0;
             if (guideFrame?.attempts && tutorial.camera?.motion_active && !tutorial.camera.user_interacting)
                 send("cancel_tutorial_camera_move");
             invalidateFrame();
@@ -1701,27 +1623,8 @@ interface TutorialRuntime {
             const atHome = hud.tutorial?.facts?.camera_home === true;
             if (!atHome && !moving && !inputBusy) {
                 const now = Date.now();
-                const elapsed = now - runtime.lastCameraFocusRetryAt;
-                if (elapsed >= 250) {
-                    if (send("center_camera")) {
-                        runtime.lastCameraFocusRetryAt = now;
-                    }
-                } else if (
-                    runtime.cameraFocusRetryTimer === null &&
-                    typeof window.setTimeout === "function"
-                ) {
-                    const generation = runtime.generation;
-                    runtime.cameraFocusRetryTimer = window.setTimeout(function () {
-                        runtime.cameraFocusRetryTimer = null;
-                        if (
-                            runtime.generation === generation &&
-                            runtime.active &&
-                            runtime.machine?.state.id === stepId &&
-                            runtime.latestHud
-                        )
-                            update(runtime.latestHud);
-                    }, Math.max(20, 255 - elapsed));
-                }
+                if (now - runtime.lastCameraFocusRetryAt >= 250 && send("center_camera"))
+                    runtime.lastCameraFocusRetryAt = now;
             }
             return;
         }
@@ -1800,9 +1703,11 @@ interface TutorialRuntime {
         }
         const busy = inputBusy;
         // Native tracking moves continuously. Readiness still requires a safe projection.
-        const request = advanceFrame(frame, subject, Date.now(), busy, moving && !nativeTracking,
-            ms => scheduleCampaignWake(stepId, ms));
-        storyPending = dialogueActive && !frame.visited && !hud.transfer && !hud.building_placement;
+        const request = advanceFrame(frame, subject, Date.now(), busy, moving && !nativeTracking);
+        // The camera frames the speaker first, but it never gates the words for long.
+        const framing = dialogueActive && !frame.visited && !hud.transfer && !hud.building_placement;
+        storySince = framing ? storySince || Date.now() : 0;
+        storyPending = framing && Date.now() - storySince < STORY_CAMERA_WAIT_MS;
         if (!request || nativeTracking) {
             clearTutorialCameraMove("guide:");
             return;
@@ -1871,6 +1776,18 @@ interface TutorialRuntime {
         }
         const stepChanged = runtime.hoverStepId !== currentStep.id;
         if (stepChanged) {
+            if (
+                runtime.mapMenuGestureFeedback &&
+                (runtime.mapMenuGestureFeedback.generation !== runtime.generation ||
+                    runtime.mapMenuGestureFeedback.stepId !== currentStep.id)
+            )
+                runtime.mapMenuGestureFeedback = null;
+            if (
+                runtime.mapMenuPointerStart &&
+                (runtime.mapMenuPointerStart.generation !== runtime.generation ||
+                    runtime.mapMenuPointerStart.stepId !== currentStep.id)
+            )
+                runtime.mapMenuPointerStart = null;
             runtime.hoverStepId = currentStep.id;
             runtime.hoverStepRecorded = false;
             runtime.hoverPointerAway = false;
@@ -2145,7 +2062,6 @@ interface TutorialRuntime {
             // The faction answers the player's request after the delay the step sets, never on its own.
             const answer = machineView.step.campaign_answer_request;
             runtime.answerRequestDueAt = answer ? Date.now() + answer.after_ms : 0;
-            if (answer) scheduleCampaignWake(machineView.step.id, answer.after_ms);
             if (machineView.step.campaign_offer_alliance_on_enter) runtime.lastAllianceOfferAt = 0;
             if (machineView.step.campaign_offer_resource_request_on_enter) {
                 runtime.lastResourceOfferAt = 0;
@@ -2197,7 +2113,6 @@ interface TutorialRuntime {
                         : {}),
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
-                scheduleCampaignWake(machineView.step.id, 1500);
             }
             const goldGrant = Number(machineView.step.grant_gold_on_enter);
             if (Number.isFinite(goldGrant) && goldGrant > 0 && !runtime.rewardedCues.has(machineView.step.id)) {
@@ -2258,7 +2173,7 @@ interface TutorialRuntime {
                     accept: answerRequest.answer === "accept",
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
-            } else scheduleCampaignWake(machineView.step.id, runtime.answerRequestDueAt - Date.now());
+            }
         }
         const resourceOffer = machineView.step.campaign_offer_resource_request_on_enter;
         if (
@@ -2275,7 +2190,6 @@ interface TutorialRuntime {
                     faction_id: resourceOffer.faction_id,
                     campaign_session_id: Number(tutorial.campaign_session_id),
                 });
-                scheduleCampaignWake(machineView.step.id, 3000);
             }
         }
         const liveLoanSeq = Number(tutorial.gold_loan_seq);
@@ -2429,18 +2343,6 @@ interface TutorialRuntime {
         syncTransferGuide(machineView.step);
         if (!runtime.modalOpen) {
             redrawCampaign(machineView, resolvedAnchor);
-            if (machineView.waiting) {
-                scheduleCampaignWake(
-                    machineView.step.id,
-                    Number.isFinite(machineView.timer_remaining_ms)
-                        ? Math.min(machineView.wait_remaining_ms, machineView.timer_remaining_ms)
-                        : machineView.wait_remaining_ms,
-                );
-            } else if (!resolvedAnchor?.cityPendingAdvance) {
-                clearStepRevealTimer();
-            }
-            if (!machineView.waiting && Number.isFinite(machineView.timer_remaining_ms))
-                scheduleCampaignWake(machineView.step.id, machineView.timer_remaining_ms);
         }
         if (machineView.done && !runtime.completionSent) {
             runtime.completionSent = true;
@@ -2465,13 +2367,20 @@ interface TutorialRuntime {
                     runtime.machine.dispose();
                     runtime.machine = null;
                 }
-                clearStepRevealTimer();
                 syncTransferGuide(null);
                 startEpisode(nextEpisodeId, false);
                 return;
             }
         }
     }
+
+    // The tutorial owns its clock. The client publishes a HUD only when something changes, and a
+    // paused match changes nothing, so no wait, camera move or retry may depend on the next one.
+    // Never add a wake timer for a step: update() runs again by itself.
+    const TUTORIAL_CLOCK_MS = 150;
+    window.setInterval(function () {
+        if (runtime.active && runtime.latestHud) update(runtime.latestHud);
+    }, TUTORIAL_CLOCK_MS);
 
     const menuGuide = createMenuGuide({ root, tr, asset, send, anchorFor, renderContext });
     window.SOW_menu_guide = menuGuide;
@@ -2691,7 +2600,6 @@ interface TutorialRuntime {
         if (runtime.machine) runtime.machine.setPaused(open || Boolean(document.hidden));
         if (open) {
             runtime.cameraCues = [];
-            clearStepRevealTimer();
             runtime.uiPaused = true;
             runtime.pausedAction = null;
             send("set_tutorial_paused", {
@@ -2809,6 +2717,17 @@ interface TutorialRuntime {
                     ? precomputedAnchor
                     : anchorFor(model.step, runtime.latestHud);
             const context = renderContext(model.step, runtime.latestHud, anchor, model);
+            const menuFeedback = runtime.mapMenuGestureFeedback;
+            if (
+                menuFeedback?.generation === runtime.generation &&
+                menuFeedback.stepId === model.step.id
+            ) {
+                context.hintOverride = tr(
+                    menuFeedback.input === "mouse"
+                        ? "tutorial.campaign_deploy_ffa_map_menu_aha_mouse"
+                        : "tutorial.campaign_deploy_ffa_map_menu_aha_touch",
+                );
+            }
             const camera = runtime.latestHud.tutorial?.camera;
             if (model.step.guide && (!anchor || model.holding)) context.deferAction = true;
             if (anchor?.waiting && guideFrame && guideFrame.phase !== "settled") context.deferAction = true;
@@ -2892,7 +2811,6 @@ interface TutorialRuntime {
         if (!runtime.machine) return;
         if (document.hidden) runtime.cameraCues = [];
         runtime.machine.setPaused(Boolean(document.hidden) || Boolean(runtime.modalOpen));
-        clearStepRevealTimer();
         if (!document.hidden && !runtime.modalOpen && runtime.latestHud) update(runtime.latestHud);
     });
 
@@ -2923,6 +2841,67 @@ interface TutorialRuntime {
         if (!(slider instanceof HTMLInputElement) || slider !== event.target) return;
         slider.dataset.tutorialAttackRatioStep = step.id;
         slider.dataset.tutorialAttackRatioPrevious = slider.value;
+    }
+
+    const MAP_TOUCH_HOLD_MS = 225; // Keep in sync with sow-client/src/input/map_click.rs::TOUCH_HOLD_MS.
+    const MAP_TAP_DISTANCE_SQ = 400; // Match the native 20 px map-click tolerance.
+    function asksForMapMenu(step: CampaignStep): boolean {
+        return step.trigger?.type === "ui" && step.trigger.action === "map_menu_open";
+    }
+    function showMapMenuGestureFeedback(step: CampaignStep, input: "mouse" | "touch") {
+        if (
+            runtime.mapMenuGestureFeedback?.generation === runtime.generation &&
+            runtime.mapMenuGestureFeedback.stepId === step.id
+        )
+            return;
+        runtime.mapMenuGestureFeedback = { stepId: step.id, generation: runtime.generation, input };
+        if (runtime.latestHud) update(runtime.latestHud);
+    }
+    function rememberMapMenuPointerDown(event: PointerEvent) {
+        if (!runtime.active || !runtime.machine) return;
+        if (!event.isPrimary) {
+            if (runtime.mapMenuPointerStart?.pointerType === "touch") runtime.mapMenuPointerStart = null;
+            return;
+        }
+        if (event.target !== document.getElementById("blade")) return;
+        if (event.pointerType !== "mouse" && event.pointerType !== "touch") return;
+        const hud = runtime.latestHud;
+        if (!hud || cameraInputActive(hud) || hud.tutorial?.camera?.motion_active) return;
+        const step = runtime.machine.view().step;
+        if (!asksForMapMenu(step)) return;
+        runtime.mapMenuPointerStart = {
+            stepId: step.id,
+            generation: runtime.generation,
+            pointerId: event.pointerId,
+            pointerType: event.pointerType,
+            x: event.clientX,
+            y: event.clientY,
+            startedAt: event.timeStamp,
+        };
+        if (event.pointerType === "mouse" && event.button === 0) showMapMenuGestureFeedback(step, "mouse");
+    }
+    function recordMapMenuPointerUp(event: PointerEvent) {
+        const start = runtime.mapMenuPointerStart;
+        if (!start || start.pointerId !== event.pointerId) return;
+        runtime.mapMenuPointerStart = null;
+        if (!runtime.active || !runtime.machine || start.generation !== runtime.generation) return;
+        const step = runtime.machine.view().step;
+        if (step.id !== start.stepId || !asksForMapMenu(step) || event.pointerType !== start.pointerType) return;
+        if (start.pointerType === "mouse") {
+            if (event.button !== 0) return;
+        } else {
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            if (
+                event.timeStamp - start.startedAt >= MAP_TOUCH_HOLD_MS ||
+                dx * dx + dy * dy > MAP_TAP_DISTANCE_SQ
+            )
+                return;
+        }
+        showMapMenuGestureFeedback(step, start.pointerType);
+    }
+    function clearMapMenuPointerStart(event: PointerEvent) {
+        if (runtime.mapMenuPointerStart?.pointerId === event.pointerId) runtime.mapMenuPointerStart = null;
     }
 
     function recordUiAction(event: Event) {
@@ -3059,15 +3038,16 @@ interface TutorialRuntime {
                 if (runtime.active && runtime.latestHud) update(runtime.latestHud);
             });
         }
-        if (changed && runtime.active && runtime.latestHud) {
-            if (currentStep.trigger?.action === "hud_center_camera") {
-                // The capture listener runs before the HUD sends CenterCamera.
-                // Let the next game frame publish its motion, even when already centered.
-                scheduleCampaignWake(currentStep.id, 80);
-            } else update(runtime.latestHud);
-        }
+        // The capture listener runs before the HUD sends CenterCamera: leave that one to the
+        // next beat of the clock, after the game frame has published its motion.
+        if (changed && runtime.active && runtime.latestHud &&
+            currentStep.trigger?.action !== "hud_center_camera")
+            update(runtime.latestHud);
     }
     document.addEventListener("pointerdown", rememberAttackRatioGuidePosition, true);
+    document.addEventListener("pointerdown", rememberMapMenuPointerDown, true);
+    document.addEventListener("pointerup", recordMapMenuPointerUp, true);
+    document.addEventListener("pointercancel", clearMapMenuPointerStart, true);
     document.addEventListener("keydown", function (event: KeyboardEvent) {
         rememberAttackRatioGuidePosition(event);
         if (
@@ -3202,7 +3182,6 @@ interface TutorialRuntime {
         runtime.generation++;
         clearTutorialCameraMove();
         if (runtime.machine) runtime.machine.dispose();
-        clearStepRevealTimer();
         observeGuidedControl(null);
         guidedObservedControlRef = null;
         syncTransferGuide(null);

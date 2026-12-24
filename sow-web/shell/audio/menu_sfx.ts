@@ -129,7 +129,6 @@ function isCardControl(el: HTMLElement): boolean {
         el.classList.contains("sow-menu__lobby") ||
         el.classList.contains("sow-campaign__episode") ||
         el.classList.contains("sow-store__card") ||
-        el.classList.contains("sow-store__skin-card") ||
         el.classList.contains("sow-directive-card") ||
         el.classList.contains("sow-profile__ach-pillar-card")
     );

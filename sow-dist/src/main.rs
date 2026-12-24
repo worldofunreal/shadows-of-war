@@ -1286,6 +1286,9 @@ const ART_ICONS: [(&str, &str, &str, &str); 18] = [
         "gameplay/icons/tutorial_hand_press.webp",
         "ui_icon_256",
     ),
+    // DO NOT SWAP THE PINCH HAND. zoom_out = OPEN -> CLOSED (Pinch). zoom_in = CLOSED -> OPEN (Spread).
+    // Reported "backwards"? Compare the tutorial-hand-pinch-* images and tell the owner BEFORE touching anything.
+    // Whoever swaps this gets scolded like a prostitute in biblical times.
     (
         "icons",
         "tutorial-hand-pinch-closed",

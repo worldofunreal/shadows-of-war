@@ -631,13 +631,6 @@ export function validateSteps(context: CampaignValidationContext) {
             }
         }
         if (["objective", "guide"].includes(step.type)) {
-            if (rules.stepDimsOutside(step) && step.pause_game === false) {
-                issue(
-                    step,
-                    "pause_game",
-                    "Steps that dim the background must pause the game (set pause_game: true or dim_outside: false).",
-                );
-            }
             if (step.dim_outside === true && !step.guide) {
                 issue(
                     step,

@@ -754,7 +754,7 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  filter: drop-shadow(0 2px 3px #000e);
+  filter: drop-shadow(0 2px 3px #000e) drop-shadow(0 0 7px rgb(255 196 72 / 55%));
   animation: story-hover 1.5s ease-in-out infinite;
 }
 .sow-story__hand img {
@@ -794,50 +794,20 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 .sow-story__gesture[data-hand-flip="true"] .sow-story__hand img {
   scale: -1 1;
 }
-.sow-story__ripple {
-  position: absolute;
-  inset: -14px;
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--story-accent);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px #0009;
-  animation: story-ripple 1.5s ease-out infinite;
-}
-.sow-story__gesture[data-guide-target="expand"] .sow-story__ripple {
-  border-color: #9affb0;
-  background: #66ef8744;
-  box-shadow: 0 0 0 2px #092919, 0 0 12px #85ff9899;
-}
-.sow-story__gesture[data-guide-target="assault"] .sow-story__ripple {
-  border-color: #ffad80;
-  border-radius: 5px;
-  background: #ff563333;
-  box-shadow: 0 0 0 2px #400c00, 0 0 12px #ff582c99;
-}
 .sow-story__gesture[data-gesture="tap"] .sow-story__hand {
   animation: story-tap 1.5s ease-in-out infinite;
 }
 .sow-story__gesture[data-gesture="hold"] .sow-story__hand {
   animation: story-hold 3s ease-in-out infinite;
 }
-.sow-story__gesture[data-gesture="hold"] .sow-story__ripple {
-  animation-duration: 3s;
-}
 .sow-story__gesture[data-gesture="drag"] .sow-story__hand {
   animation: story-drag 1.8s ease-in-out infinite;
-}
-.sow-story__gesture[data-gesture="drag"]:not([data-guide-path="true"]) .sow-story__ripple {
-  display: none;
 }
 .sow-story__gesture[data-guide-path="true"] .sow-story__hand {
   animation: story-guide-path 2s ease-in-out infinite;
 }
 .sow-story__gesture[data-guide-target="attack_ratio"][data-guide-path="true"] .sow-story__hand {
   animation: story-attack-ratio-path 2.8s ease-in-out infinite;
-}
-.sow-story__gesture[data-guide-target="attack_ratio"][data-guide-path="true"] .sow-story__ripple {
-  animation: story-attack-ratio-ripple 2.8s ease-out infinite;
 }
 .sow-story__gesture[data-guide-target="hud_center_camera"] .sow-story__hand {
   animation: story-hover 1.5s ease-in-out infinite;
@@ -875,8 +845,7 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   color: var(--story-text);
   font: 800 17px/1 sans-serif;
 }
-.sow-story__gesture[data-gesture="pan_keys"] .sow-story__hand,
-.sow-story__gesture[data-gesture="pan_keys"] .sow-story__ripple {
+.sow-story__gesture[data-gesture="pan_keys"] .sow-story__hand {
   display: none;
 }
 .sow-story__gesture[data-gesture="pan_keys"] .sow-story__pan-keys {
@@ -909,24 +878,24 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   filter: drop-shadow(0 3px 8px #000)
     drop-shadow(0 0 12px color-mix(in srgb, var(--story-accent) 45%, transparent));
 }
-.sow-story__gesture[data-gesture^="zoom_"] .sow-story__ripple {
-  display: none;
-}
 .sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand {
   animation: none;
 }
 .sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand img[data-pose="point"] {
   opacity: 0;
 }
-.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-closed"],
-.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-open"] {
+/* DO NOT SWAP THE PINCH HAND. zoom_out = OPEN -> CLOSED (Pinch). zoom_in = CLOSED -> OPEN (Spread).
+   Reported "backwards"? Compare the tutorial-hand-pinch-* images and tell the owner BEFORE touching anything.
+   First selector group = starting frame, last group = ending frame. */
+.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-open"],
+.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-closed"] {
   animation: story-pinch-first 900ms linear infinite;
 }
 .sow-story__gesture[data-gesture^="zoom_"] .sow-story__hand img[data-pose="pinch-mid"] {
   animation: story-pinch-middle 900ms linear infinite;
 }
-.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-open"],
-.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-closed"] {
+.sow-story__gesture[data-gesture="zoom_out"] .sow-story__hand img[data-pose="pinch-closed"],
+.sow-story__gesture[data-gesture="zoom_in"] .sow-story__hand img[data-pose="pinch-open"] {
   animation: story-pinch-last 900ms linear infinite;
 }
 .sow-story__gesture[data-gesture^="zoom_"][data-zoom-mode="wheel"] .sow-story__hand {
@@ -1232,7 +1201,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   font-size: 21px;
 }
 .sow-story__gesture.is-construction-waiting .sow-story__hand,
-.sow-story__gesture.is-status .sow-story__ripple,
 .sow-story__gesture.is-status .sow-story__zoom,
 .sow-story__gesture.is-status .sow-story__pan-keys {
   display: none !important;
@@ -1347,6 +1315,8 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   18.1%, 82% { opacity: 0; }
   82.1%, 100% { opacity: 1; }
 }
+/* DO NOT SWAP THE PINCH HAND. zoom_out = OPEN -> CLOSED (Pinch). zoom_in = CLOSED -> OPEN (Spread).
+   Reported "backwards"? Compare the tutorial-hand-pinch-* images and tell the owner BEFORE touching anything. */
 @keyframes story-pinch-first {
   0%, 15% { opacity: 1; }
   28%, 100% { opacity: 0; }
@@ -1447,22 +1417,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
     transform: translate(var(--guide-dx), var(--guide-dy)) translateY(-8px) scale(1);
   }
 }
-@keyframes story-attack-ratio-ripple {
-  0%,
-  44%,
-  100% {
-    opacity: 0;
-    transform: translate(var(--guide-dx), var(--guide-dy)) scale(0.35);
-  }
-  50% {
-    opacity: 0.85;
-    transform: translate(var(--guide-dx), var(--guide-dy)) scale(0.45);
-  }
-  68% {
-    opacity: 0;
-    transform: translate(var(--guide-dx), var(--guide-dy)) scale(1.5);
-  }
-}
 @keyframes story-key-press {
   0%,
   12%,
@@ -1476,21 +1430,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
     box-shadow:
       inset 0 -1px #0007,
       0 0 12px color-mix(in srgb, var(--story-accent) 55%, transparent);
-  }
-}
-@keyframes story-ripple {
-  0%,
-  100% {
-    opacity: 0.35;
-    scale: 0.8;
-  }
-  32% {
-    opacity: 1;
-    scale: 0.8;
-  }
-  78% {
-    opacity: 0;
-    scale: 1.65;
   }
 }
 @keyframes story-wheel-up {
@@ -3223,113 +3162,17 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   transition-duration: 70ms;
 }
 
-/* Only the existing footer rises above the draft, with its progress and retry control. */
-#web-loader.is-draft-loading {
-  background: transparent;
-  animation: none;
-  pointer-events: none !important;
+/* The match loader (z-index 10000) fades in over the cards. */
+.sow-story.has-hero-draft.is-launching {
+  z-index: 9999;
 }
 
-#web-loader.is-draft-loading.is-draft-waiting {
-  z-index: 10002;
-}
-
-/* A very early pick can precede the first EnterGame payload. Never reuse Boot's fill. */
-#web-loader.is-draft-waiting.is-draft-pending {
-  visibility: visible !important;
-  opacity: 1 !important;
-}
-
-#web-loader.is-draft-pending .loader-bar-fill {
-  width: 0 !important;
-}
-
-#web-loader.is-draft-pending .loader-map-error,
-#web-loader.is-draft-loading .splash-picture,
-#web-loader.is-draft-loading:not(.is-draft-waiting) .loader-footer {
-  visibility: hidden;
-}
-
-#web-loader.is-draft-loading .loader-footer {
-  bottom: max(var(--draft-bar-bottom, 0px), var(--sow-sab, 0px)) !important;
-}
-
-.sow-story__hero-draft-backdrop:is(.is-revealing, .is-closing) {
-  animation: sow-draft-exit var(--draft-exit) ease-in-out both;
-}
-
-.sow-story__hero-draft-backdrop.is-revealing::before {
-  animation: sow-draft-reveal var(--draft-exit) ease-in-out both;
-}
-
-.sow-story__hero-draft-backdrop.is-revealing::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at 50% 54%, #ffe3a2aa, #f8ac4338 38%, transparent 70%);
-  pointer-events: none;
-  animation: sow-draft-light var(--draft-exit) ease-out both;
+.sow-story__hero-draft-backdrop.is-closing {
+  animation: sow-draft-exit 160ms ease-in-out both;
 }
 
 .sow-story__hero-draft-backdrop.is-closing .sow-story__hero-draft-panel {
-  animation: sow-draft-withdraw var(--draft-exit) ease-in both;
-}
-
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-cards {
-  overflow: visible;
-}
-
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-head,
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-cards.has-selection .sow-story__hero-draft-card:not(.is-selected) {
-  opacity: 0;
-  animation: sow-draft-withdraw 180ms ease-out both;
-}
-
-.sow-story__hero-draft-backdrop.is-launching .sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
-  z-index: 2;
-  border-color: #fff1b7;
-  box-shadow: 0 0 0 2px #ffc654, 0 0 48px #f5ab36a6, 0 16px 54px #000a;
-  transform: translate(var(--draft-x), var(--draft-y)) scale(var(--draft-scale));
-  transition-property: border-color, box-shadow;
-  animation: sow-draft-center 290ms cubic-bezier(0.2, 0.8, 0.25, 1) backwards;
-}
-
-.sow-story__hero-draft-backdrop.is-launching.is-revealing .sow-story__hero-draft-panel .sow-story__hero-draft-card.is-selected {
-  animation: sow-draft-launch var(--draft-exit) ease-in both;
-}
-
-.sow-story__hero-draft-backdrop.is-revealing .is-selected picture img {
-  transform: scale(1.15);
-  transition-duration: var(--draft-exit);
-}
-
-.sow-story__hero-draft-backdrop.is-revealing .is-selected:not(.is-loading, .is-unavailable) .sow-story__hero-draft-card-copy {
   animation: sow-draft-withdraw 160ms ease-in both;
-}
-
-.sow-story__hero-draft-backdrop.is-launching .is-selected picture::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(112deg, transparent 31%, #ffd58238 45%, #fff6ca94 50%, transparent 65%);
-  transform: translateX(-110%);
-  pointer-events: none;
-  animation: sow-draft-shine 380ms 40ms ease-in-out both;
-}
-
-@keyframes sow-draft-shine {
-  to { transform: translateX(110%); }
-}
-
-@keyframes sow-draft-light {
-  0% { opacity: 0; transform: scale(0.6); }
-  56% { opacity: 1; }
-  100% { opacity: 0; transform: scale(1.15); }
-}
-
-@keyframes sow-draft-reveal {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 @keyframes sow-draft-exit {
@@ -3340,14 +3183,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 @keyframes sow-draft-withdraw {
   from { opacity: 1; }
   to { opacity: 0; transform: translateY(14px) scale(0.88); }
-}
-
-@keyframes sow-draft-center {
-  from { transform: scale(0.98); }
-}
-
-@keyframes sow-draft-launch {
-  to { transform: translate(var(--draft-x), var(--draft-y)) scale(calc(var(--draft-scale) * 1.21)); }
 }
 
 /* Layout 2: Horizontal Compacto (compact phones/handhelds in landscape, zero vertical scroll) */

@@ -3024,7 +3024,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_rankings_close",
       "objective": "nuclear"
     },
@@ -3052,7 +3051,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_atom_intro",
       "objective": "nuclear"
     },
@@ -3787,7 +3785,6 @@
         "side": "auto"
       },
       "pause_game": false,
-      "dim_outside": false,
       "grant_gold_on_enter": 60000,
       "next": "deploy_ffa_automator_basics_intro",
       "objective": "development"
@@ -3835,7 +3832,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_economy",
       "objective": "automator"
     },
@@ -3864,7 +3860,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_attack",
       "objective": "automator"
     },
@@ -3893,7 +3888,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_basics_close",
       "objective": "automator"
     },
@@ -3921,7 +3915,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "br_city_lv8",
       "objective": "automator"
     },
@@ -4459,7 +4452,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_config",
       "objective": "automator"
     },
@@ -4488,7 +4480,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_balanced",
       "objective": "automator"
     },
@@ -4517,7 +4508,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_automator_close",
       "objective": "automator"
     },
@@ -4545,7 +4535,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "dim_outside": false,
       "next": "deploy_ffa_dominate_intro",
       "objective": "automator",
       "hold_after_complete_ms": 1000

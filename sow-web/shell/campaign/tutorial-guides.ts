@@ -68,11 +68,10 @@ interface TutorialGuideDependencies {
     window: Window;
     document: Document;
     runtime: TutorialGuideState;
-    tr(key: string): string;
+    tr(key: string, values?: Record<string, unknown>): string;
     hasText(key: string): boolean;
     stepTextKey(step: CampaignStep, suffix: string): string;
     zoomMode(): "pinch" | "trackpad" | "wheel";
-    scheduleWake?(stepId: string, delayMs: number): void;
 }
 
 // Markers that name whoever the game picks, not a campaign faction.
@@ -83,12 +82,18 @@ const PICKED_PLAYER_FACTS: Record<string, string> = {
 };
 
 export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
-    const { window, document, runtime, tr, hasText, stepTextKey, zoomMode, scheduleWake } =
+    const { window, document, runtime, tr, hasText, stepTextKey, zoomMode } =
         dependencies;
     const HOVER_TARGET_RADIUS = TUTORIAL_HOVER_RADIUS;
     const CITY_MOVE_SETTLE_MS = 220;
     // `tutorial.campaign_conquer_wait_<phase>_<variant>`: three variants, one per wait in turn.
     const WAIT_VARIANTS = 3;
+    // Her pose for each of those lines, by what it says.
+    const WAIT_POSES: Record<string, string[]> = {
+        start: ["presenting", "pointing", "shrug"],
+        half: ["thinking", "scheming", "presenting"],
+        almost: ["scheming", "celebrate", "pointing"],
+    };
     let waitLines: { stepId?: string; count: number } = { count: -1 };
     const WAIT_HINT_INTERVAL_MS = 12000;
     let rotatingWaitHint: { stepId?: string; since: number } = { since: 0 };
@@ -290,6 +295,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             : null;
     }
 
+    /** "Click the City": the building by name, so it is found in a cluster. */
+    function tapBuildingLabel(kind: unknown, zoomMode: string | undefined) {
+        const noun = "tutorial.hand_building_" +
+            String(kind || "").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+        return hasText(noun)
+            ? tr("tutorial.hand_" + (zoomMode === "pinch" ? "tap" : "click") + "_building", { building: tr(noun) })
+            : "";
+    }
+
     function mapGuideAnchor(point: CampaignRecord | null | undefined): TutorialAnchor | null {
         return point && Number.isFinite(point.x) && Number.isFinite(point.y)
             ? {
@@ -380,7 +394,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const margin = Math.max(12, Math.min(width, height, 32));
             const maxX = Math.max(margin, width - margin);
             const maxY = Math.max(margin, height - margin);
-            scheduleWake?.(step.id, Math.max(16, deploySpotRotation.nextAt - now + 16));
             return {
                 x: Math.max(margin, Math.min(maxX, rawX)),
                 y: Math.max(margin, Math.min(maxY, rawY)),
@@ -460,7 +473,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     }
                     const moved = validTile && cityPreviewOriginTile !== null && tileRaw !== cityPreviewOriginTile;
                     const pendingMove = cityPreviewNudgeClicked || moved;
-                    let cityPendingAdvance = false;
                     if (cityPreviewStage === "drag" || cityPreviewStage === "nudge") {
                         if (pendingMove) {
                             const elapsed = cityPreviewMovedAt > 0 ? now - cityPreviewMovedAt : 0;
@@ -473,9 +485,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                 }
                                 cityPreviewNudgeClicked = false;
                                 cityPreviewMovedAt = 0;
-                            } else {
-                                cityPendingAdvance = true;
-                                scheduleWake?.(step.id, CITY_MOVE_SETTLE_MS - elapsed + 16);
                             }
                         }
                     }
@@ -528,7 +537,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                 dimOutside: false,
                                 gesture: "drag",
                                 cityStage: "drag",
-                                ...(cityPendingAdvance ? { cityPendingAdvance: true } : {}),
                                 instruction: hasText("tutorial.campaign_deploy_ffa_city_drag_label")
                                     ? tr("tutorial.campaign_deploy_ffa_city_drag_label")
                                     : tr("hud.build_placement"),
@@ -553,7 +561,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                 control: rightArrow,
                                 gesture: "tap",
                                 cityStage: "nudge",
-                                ...(cityPendingAdvance ? { cityPendingAdvance: true } : {}),
                                 instruction: hasText("tutorial.campaign_deploy_ffa_city_nudge_label")
                                     ? tr("tutorial.campaign_deploy_ffa_city_nudge_label")
                                     : tr("hud.build_placement"),
@@ -928,6 +935,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         ? tr(actionKey)
                         : step.guide.kind === "ui" && step.guide.target === "hud_council_close"
                           ? tr("menu.close")
+                          : step.guide.target === "upgrade_building" && tapBuildingLabel(step.trigger?.kind, context.zoomMode)
+                            ? tapBuildingLabel(step.trigger?.kind, context.zoomMode)
                           : hasText(fallbackKey)
                             ? tr(fallbackKey)
                             : hasText(step.title_key)
@@ -1078,7 +1087,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             // "Almost done" only on the last level the step asks for.
             const lastLevel = Number(busy?.level || 0) + 1 >= Number(step?.trigger?.value || 0);
             const phase = progress >= 0.75 && lastLevel ? "almost" : progress >= 0.4 ? "half" : "start";
-            context.hintOverride = tr(`tutorial.campaign_conquer_wait_${phase}_${waitLines.count % WAIT_VARIANTS}`);
+            const variant = waitLines.count % WAIT_VARIANTS;
+            context.hintOverride = tr(`tutorial.campaign_conquer_wait_${phase}_${variant}`);
+            context.hostSpriteOverride = "six_sky_" + WAIT_POSES[phase][variant];
             // The hand flips between on-screen and off-screen as the camera follows the target; keep the line steady.
             context.gestureHintAlways = true;
             const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
@@ -1103,7 +1114,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const waitedMs = Date.now() - rotatingWaitHint.since;
             const slice = Math.floor(waitedMs / WAIT_HINT_INTERVAL_MS);
             context.hostCalloutOverride = tr(waitHintKeys[slice % waitHintKeys.length]);
-            scheduleWake?.(step.id, WAIT_HINT_INTERVAL_MS - (waitedMs % WAIT_HINT_INTERVAL_MS) + 16);
         }
         return context;
     }
@@ -1242,7 +1252,11 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         if (anchor?.control && (anchor.control.matches(":disabled, [aria-disabled=true]") ||
             !anchor.control.isConnected || !anchor.control.getClientRects().length)) return null;
         if (anchor?.offscreen) anchor.dimOutside = false;
-        if (anchor && step && stepDimsOutside(step) && anchor.dimOutside !== false && !anchor.waiting) {
+        // Every button gets the focus. A level goal is world-guided, so it dims only while its
+        // upgrade button is there to tap, never during the construction wait.
+        const tapsUpgrade = step?.guide?.target === "upgrade_structure" && step.dim_outside !== false &&
+            Boolean(anchor?.control);
+        if (anchor && step && (stepDimsOutside(step) || tapsUpgrade) && anchor.dimOutside !== false && !anchor.waiting) {
             anchor.dimOutside = true;
             if (!Number.isFinite(Number(anchor.width))) {
                 // A building on the map gets a round cutout; a panel control keeps its own frame.
@@ -1837,7 +1851,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     const hint = stepTextKey(step, "_building_hint");
                     return {
                         ...panelBuilding,
-                        instruction: tr("tutorial.hand_" + (zoomMode() === "pinch" ? "tap" : "click") + "_select"),
+                        instruction: tapBuildingLabel(panelKind, zoomMode()),
                         ...(hasText(hint) ? { hintOverride: tr(hint) } : {}),
                     };
                 }

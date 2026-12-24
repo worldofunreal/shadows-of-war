@@ -92,6 +92,7 @@ export interface CampaignViewOptions extends CampaignRecord {
     asset: (path: string) => string;
     onDismiss?: () => void;
     onContinueNext?: (episodeId: string) => void;
+    onMapTap?: (x: number, y: number, style: string) => void;
     onHostCue?: (kind: "enter" | "poke" | "celebrate" | "nudge" | "say") => void;
 }
 

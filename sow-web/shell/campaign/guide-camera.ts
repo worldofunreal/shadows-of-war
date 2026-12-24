@@ -77,7 +77,7 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     const key = [hud.tutorial.campaign_session_id, step.id, policy, anchor.mover || target, identity, anchor.guideState,
         hud.building_placement?.kind].join(":");
     return { key, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
-        edgeCandidate: inside && !covered };
+        onScreen: !anchor.offscreen && x >= 0 && y >= 0 && x <= width && y <= height };
 }
 
 export function newFrame(key: string): GuideFrame {
@@ -89,7 +89,7 @@ export function newFrame(key: string): GuideFrame {
  * cannot make a map action available. Always re-evaluate after input and interrupts. */
 export function advanceFrame(
     frame: GuideFrame, subject: ReturnType<typeof guideSubject>, now: number,
-    busy: boolean, moving: boolean, wake: (ms: number) => void,
+    busy: boolean, moving: boolean,
 ): boolean {
     if (frame.phase === "invalidated") return false;
     if (busy) {
@@ -106,20 +106,18 @@ export function advanceFrame(
     }
     if (frame.phase === "moving" && frame.attempts) frame.completedMoves++;
     const retained = frame.visited && !frame.lostAt && (subject.policy !== "track" || subject.tracked);
-    // A dispatch alone cannot relax the arrival zone. A clamped map can only
-    // use a clear edge after actually observing two complete movements.
-    const arrived = subject.readable && (subject.centered || (subject.visible &&
-        (retained || frame.completedMoves > 0 || subject.policy === "frontier")) ||
-        (subject.edgeCandidate && frame.completedMoves >= 2));
+    // A dispatch alone cannot relax the arrival zone. After two complete movements the
+    // camera is as close as the map edge lets it get: accept the target anywhere on screen,
+    // even under the HUD. Each move locks the player's input, so retrying forever freezes the lesson.
+    const arrived = (subject.readable && (subject.centered || (subject.visible &&
+        (retained || frame.completedMoves > 0 || subject.policy === "frontier")))) ||
+        (subject.onScreen && frame.completedMoves >= 2);
     if (arrived) {
         frame.lostAt = frame.sentAt = 0;
         if (frame.phase !== "settled") {
             frame.phase = "settling";
             frame.settleAt ||= now + 150;
-            if (frame.settleAt > now) {
-                wake(frame.settleAt - now);
-                return false;
-            }
+            if (frame.settleAt > now) return false;
         }
         if (subject.visible) frame.attempts = frame.completedMoves = 0;
         frame.phase = "settled";
@@ -131,10 +129,6 @@ export function advanceFrame(
     frame.phase = frame.visited ? "lost" : "pending";
     const retryAt = frame.sentAt ? frame.sentAt + Math.min(2000, 320 * frame.attempts) : 0;
     const due = Math.max(frame.releaseAt, frame.lostAt + (frame.visited ? 250 : 0), retryAt);
-    if (due > now) {
-        const hintAt = frame.lostAt + 250;
-        wake(frame.visited && hintAt > now ? Math.min(hintAt, due) - now : due - now);
-        return false;
-    }
+    if (due > now) return false;
     return true;
 }

@@ -5,7 +5,7 @@
 import { primeEraSounds } from "./audio/era_fx.ts";
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { avatarImageAttribute } from "./avatar-presentation.ts";
-import { buildingLine, eraName } from "./building-lines.ts";
+import { eraName } from "./building-lines.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
 import { asset, esc } from "./main_menu.core.ts";
 import {
@@ -644,31 +644,14 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     );
   }
 
-  function announceEra(eraId: string, eraIndex: number, openerLevel: number | null): void {
+  function announceEra(eraId: string, eraIndex: number): void {
     lastAnnouncedEra = eraId;
     clearHerald();
 
     const idx = Math.max(0, Math.min(7, eraIndex));
     const roman = ERA_ROMAN[idx] || String(idx + 1);
     const title = eraName(idx, locale());
-    const kicker =
-      SOW_t("hud.era_new") + " · " + SOW_t("hud.era_progress", { n: idx + 1 });
     const crest = ERA_CREST_SVG[eraId] || ERA_CREST_SVG.classical;
-    let milestoneHtml = "";
-    if (openerLevel && openerLevel > 0) {
-      const tier = buildingLine("City", locale())[Math.max(1, openerLevel) - 1];
-      const cityLabel = (tier ? tier.name : "City") + " N" + openerLevel;
-      milestoneHtml =
-        '<div class="sow-era-herald__milestone">' +
-        '<span class="sow-era-herald__milestone-bar" aria-hidden="true"></span>' +
-        renderHudIcon("city", "sow-era-herald__milestone-icon") +
-        "<b>" +
-        esc(cityLabel) +
-        "</b>" +
-        '<span class="sow-era-herald__milestone-bar" aria-hidden="true"></span>' +
-        "</div>";
-    }
-
     const banner = document.createElement("div");
     banner.className = "sow-era-herald is-active";
     banner.dataset.era = eraId;
@@ -695,13 +678,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       '<i class="sow-era-herald__line is-right"></i>' +
       "</div>" +
       '<div class="sow-era-herald__copy">' +
-      '<span class="sow-era-herald__kicker">' +
-      esc(kicker) +
-      "</span>" +
       '<h2 class="sow-era-herald__title">' +
       esc(title) +
       "</h2>" +
-      milestoneHtml +
       "</div>" +
       '<div class="sow-era-herald__rule is-bottom" aria-hidden="true">' +
       '<i class="sow-era-herald__line is-left"></i>' +
@@ -808,8 +787,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const offer = era.offer!;
     const lang = locale();
     const index = ERA_INDEX[offer.era] ?? offer.index;
-    const tier = buildingLine("City", lang)[Math.max(1, offer.level) - 1];
-    const cityLabel = (tier ? tier.name : "City") + " N" + offer.level;
     const cards = offer.cards
       .map((card, slot) => {
         const safe = slot === offer.safe_slot;
@@ -845,7 +822,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
               esc(SOW_t(isClaimed ? "hud.era_claimed" : "hud.era_card_once")) +
               "</span>"
             : "") +
-          (safe ? '<span class="sow-era__safe">★ DEFAULT</span>' : "") +
+          (safe ? '<span class="sow-era__safe">★ ' + esc(SOW_t("hud.era_default")) + "</span>" : "") +
           "</span>" +
           '<span class="sow-era__card-body">' +
           esc(SOW_t("hud.era_card_" + card + "_body")) +
@@ -864,25 +841,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     overlay.innerHTML =
       '<div class="sow-era__stage">' +
       '<header class="sow-era__banner sow-era-scene">' +
-      '<div class="sow-era__banner-top">' +
-      '<span class="sow-era__kicker">' +
-      esc(SOW_t("hud.era_new")) +
-      " · " +
-      esc(SOW_t("hud.era_progress", { n: index + 1 })) +
-      "</span>" +
-      '<button type="button" class="sow-era__map sow-hud__close-btn" aria-label="' +
-      esc(SOW_t("hud.era_view_map")) +
-      '">×</button>' +
-      "</div>" +
       '<div class="sow-era__banner-title">' +
       '<h2 class="sow-era__name" id="sow-era-name">' +
       esc(eraName(index, lang)) +
       "</h2>" +
-      '<span class="sow-era__opener">' +
-      renderHudIcon("city", "sow-era__opener-icon") +
-      "<b>" +
-      esc(cityLabel) +
-      "</b></span>" +
       "</div>" +
       "</header>" +
       '<div class="sow-era__cards">' +
@@ -895,9 +857,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       Math.min(1, remainingMs / total).toFixed(3) +
       '"></i></div>' +
       '<span class="sow-era__count" role="timer" aria-live="off"></span>' +
-      '<button type="button" class="sow-era__map-pill sow-era__map">' +
-      esc(SOW_t("hud.era_view_map")) +
-      "</button>" +
       "</footer>" +
       "</div>";
     renderedOfferKey = offerKey;
@@ -1068,9 +1027,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         '<h2 id="sow-council-title" class="sow-era__name">' +
         esc(SOW_t("hud.era_automation")) +
         "</h2>" +
-        '<button type="button" class="sow-policies__close sow-hud__close-btn" aria-label="' +
+        '<button type="button" class="sow-policies__close sow-hud__close-btn sow-hud__sheet-btn" aria-label="' +
         esc(SOW_t("hud.era_close")) +
-        '">×</button>' +
+        '">' +
+        renderHudIcon("close", "sow-hud__close-icon") +
+        "</button>" +
         "</div>" +
         '<p class="sow-council__description">' +
         esc(SOW_t("hud.era_automation_description", { era: eraName(eraIndex, locale()) })) +
@@ -1200,7 +1161,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         !(current.offer && current.offer.era === current.era)
       ) {
         onPanelOpen?.();
-        announceEra(current.era, index, null);
+        announceEra(current.era, index);
       }
     }
     renderTree();
@@ -1261,7 +1222,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const offerIndex = ERA_INDEX[offer.era] ?? offer.index;
     if (freshAdvance && offer.era !== lastAnnouncedEra) {
       onPanelOpen?.();
-      announceEra(offer.era, offerIndex, offer.level);
+      announceEra(offer.era, offerIndex);
       if (isReducedMotion()) {
         show();
       } else {
@@ -1284,7 +1245,6 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
       choose(Number(card.dataset.slot));
       return;
     }
-    if (target.closest(".sow-era__map")) hide(true);
   });
   hudRoot.addEventListener("click", (event) => {
     const entry = (event.target as Element).closest<HTMLElement>(".sow-hud__era-entry");
