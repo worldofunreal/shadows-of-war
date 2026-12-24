@@ -11392,6 +11392,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         );
         button.setAttribute("aria-disabled", String(Boolean(reason)));
         button.classList.toggle("is-unaffordable", disabled);
+        button.classList.toggle("is-short-gold", !affordable && !selected);
         button.classList.toggle("active", selected);
         button.setAttribute("aria-pressed", String(selected));
         const costText = hasCost ? formatHudMetric(Math.ceil(cost)) + "g" : "";
@@ -11463,6 +11464,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
             : label;
         button.disabled = false;
         button.classList.toggle("is-unaffordable", Boolean(reason));
+        button.classList.toggle("is-short-gold", !affordable);
         button.classList.toggle("active", hud.selected_nuke === button.dataset.kind);
         button.setAttribute("aria-pressed", String(hud.selected_nuke === button.dataset.kind));
         button.setAttribute("aria-disabled", "false");

@@ -127,6 +127,14 @@ impl SowEngine {
                 }
                 b.under_construction = false;
                 self.building_aggregates_dirty = true;
+                // An upgrade the captor paid for makes the building theirs, at full output.
+                if let Some(captured) = self.captured_buildings.get_mut(&b.id) {
+                    if captured.inherited_work {
+                        captured.inherited_work = self.upgrade_targets.contains_key(&b.id);
+                    } else {
+                        self.captured_buildings.remove(&b.id);
+                    }
+                }
                 if b.kind == BuildingKind::Port {
                     self.sea_lanes_dirty = true;
                 }

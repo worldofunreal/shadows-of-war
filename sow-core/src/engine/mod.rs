@@ -578,6 +578,9 @@ pub struct SowEngine {
     pub attacks: Vec<AttackExecution>,
     pub fleets: Vec<WarpFleet>,
     pub buildings: Vec<Building>,
+    /// Captured buildings their holder has not upgraded yet, by building id.
+    #[serde(default)]
+    pub captured_buildings: std::collections::BTreeMap<u64, crate::building::CapturedBuilding>,
     pub water: WaterComponents,
     #[serde(skip)]
     pub path_scratch: WaterPathfinderScratch,
@@ -909,6 +912,52 @@ impl SowEngine {
     fn rebuild_building_aggregates(&mut self, max_pid: usize) {
         self.building_aggregates =
             aggregate_buildings_per_player(self.buildings.iter().copied(), max_pid);
+        for (id, captured) in &self.captured_buildings {
+            let recovery = captured.recovery(self.state.tick);
+            if recovery >= 1.0 {
+                continue;
+            }
+            let Ok(index) = self.buildings.binary_search_by_key(id, |b| b.id) else {
+                continue;
+            };
+            let building = &self.buildings[index];
+            if let Some(agg) = self
+                .building_aggregates
+                .get_mut(usize::from(building.owner_id))
+            {
+                agg.hold_back_captured(building, recovery);
+            }
+        }
+    }
+
+    /// The capture record of a building still recovering its output.
+    pub fn recovering_building(&self, id: u64) -> Option<&crate::building::CapturedBuilding> {
+        self.captured_buildings
+            .get(&id)
+            .filter(|captured| captured.seconds_left(self.state.tick) > 0)
+    }
+
+    /// Share of its normal output a building pays now; below 1 only while recovering.
+    pub fn building_recovery(&self, id: u64) -> f64 {
+        self.captured_buildings
+            .get(&id)
+            .map_or(1.0, |captured| captured.recovery(self.state.tick))
+    }
+
+    /// Looks one beat back so the beat that ends a recovery refreshes the totals too.
+    fn captured_recovery_due(&self) -> bool {
+        let tick = self.state.tick;
+        tick % crate::building::CAPTURE_BEAT_TICKS == 0
+            && self.captured_buildings.values().any(|captured| {
+                captured.seconds_left(tick.saturating_sub(crate::building::CAPTURE_BEAT_TICKS)) > 0
+            })
+    }
+
+    /// Runs before income: marks the totals stale on every beat that moves a recovery.
+    pub(crate) fn tick_captured_recovery(&mut self) {
+        if self.captured_recovery_due() {
+            self.building_aggregates_dirty = true;
+        }
     }
 
     /// Incrementally synchronizes railway tracks, trading post routes, and active cart schedules.
@@ -1536,6 +1585,7 @@ impl SowEngine {
             attacks: Vec::with_capacity(1024),
             fleets: Vec::with_capacity(256),
             buildings: Vec::with_capacity(4096),
+            captured_buildings: std::collections::BTreeMap::new(),
             water,
             path_scratch,
             flow_field_cache: crate::pathfinding::FlowFieldCache::default(),
@@ -2533,7 +2583,10 @@ impl SowEngine {
             self.state.map.width,
             self.state.map.height,
         );
+        // A new building shifts the rank shares recovering captures were held back with, so
+        // those totals need the full pass.
         if !self.building_aggregates_dirty
+            && self.captured_buildings.is_empty()
             && let Some(agg) = self.building_aggregates.get_mut(usize::from(b.owner_id))
         {
             agg.add_building(b);

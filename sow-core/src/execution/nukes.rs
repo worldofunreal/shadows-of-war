@@ -511,6 +511,7 @@ impl SowEngine {
             self.silo_cooldowns.remove(&id);
             self.nuclear_reload.remove(&id);
             self.upgrade_targets.remove(&id);
+            self.captured_buildings.remove(&id);
         }
         self.building_grid.dirty = true;
         self.building_aggregates_dirty = true;

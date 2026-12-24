@@ -520,14 +520,30 @@ impl crate::app::SowApp {
             .as_ref()
             .and_then(|engine| engine.building_aggregates.get(usize::from(my_id)).copied())
             .unwrap_or_default();
-        // Upgrades never change the unpaid base, so the next level keeps the same falloff.
+        // Upgrades never change the unpaid base, so the next level keeps the same falloff. A
+        // captured building still recovering pays less now; finishing an upgrade ends that.
         let falloff = if level == 0 {
             sow_core::building::BaseFalloff::FULL
         } else {
             aggregate.base_falloff(building.kind, building.base_level.clamp(1, level))
         };
-        let mut current =
-            building_metrics(building.kind, level, falloff, leader, era_bonus, config);
+        let recovery = self
+            .sim
+            .engine
+            .as_ref()
+            .map_or(1.0, |engine| engine.building_recovery(building.id));
+        let current_falloff = sow_core::building::BaseFalloff {
+            recovery,
+            ..falloff
+        };
+        let mut current = building_metrics(
+            building.kind,
+            level,
+            current_falloff,
+            leader,
+            era_bonus,
+            config,
+        );
         let seconds = |ticks: u32| f64::from(ticks) * config.tick_rate_ms as f64 / 1000.0;
         let reserved_level = building.level.max(building.upgrade_target_level);
         let mut foundation_chips = if level == 0 {
@@ -592,18 +608,19 @@ impl crate::app::SowApp {
                 ),
                 sow_core::geo_entities::Resource::Gold,
             );
-            let return_gold = |route: &sow_core::building::RailwayLink| {
+            let return_gold = |route: &sow_core::building::RailwayLink, recovery: f64| {
                 BuildingMetric::new(
                     Icon::Gold,
                     sow_core::building::cart_stop_gold(BuildingKind::TradingPost, route, config)
-                        * trade_bonus,
+                        * trade_bonus
+                        * recovery,
                     "+",
                     " / trip",
                 )
             };
-            current.push(return_gold(route));
+            current.push(return_gold(route, recovery));
             if level == 0 {
-                foundation_chips.push(return_gold(route));
+                foundation_chips.push(return_gold(route, 1.0));
             }
             if next_level <= building.kind.max_level() {
                 let mut upgraded = route.clone();
@@ -613,7 +630,7 @@ impl crate::app::SowApp {
                     next_level,
                     config,
                 );
-                next.push(return_gold(&upgraded));
+                next.push(return_gold(&upgraded, 1.0));
             }
         }
         let upgrade_ticks = |target_level| {

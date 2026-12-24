@@ -474,12 +474,15 @@ pub struct BaseFalloff {
     pub base_level: u8,
     /// Average rank share of the buildings in this base-level group, `0..=1`.
     pub share: f64,
+    /// Share of the whole output paid while a captured building recovers, `0..=1`.
+    pub recovery: f64,
 }
 
 impl BaseFalloff {
     pub const FULL: Self = Self {
         base_level: 1,
         share: 1.0,
+        recovery: 1.0,
     };
 
     /// `weight(level)` with the base part scaled by its rank share and paid levels in full.
@@ -489,7 +492,55 @@ impl BaseFalloff {
             return 0.0;
         }
         let base = self.base_level.clamp(1, level);
-        weight(level) - weight(base) * (1.0 - self.share)
+        (weight(level) - weight(base) * (1.0 - self.share)) * self.recovery
+    }
+}
+
+/// A building held by someone other than its builder, the last player to found or upgrade it.
+/// Its output starts at `CAPTURE_START_SHARE` and climbs back to full over one minute, or at
+/// once when the captor finishes an upgrade (which drops this record). See
+/// `docs/building-yield.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapturedBuilding {
+    pub builder_id: u16,
+    /// The builder's own unpaid base, given back if they retake it.
+    pub builder_base: u8,
+    /// Construction the previous owner paid for is still running; finishing it proves nothing.
+    pub inherited_work: bool,
+    pub since_tick: u64,
+}
+
+/// Share of its normal output a building pays the moment it is captured.
+const CAPTURE_START_SHARE: f64 = 0.3;
+/// Recovery moves once per beat (one second), at the same ticks for every building, so many
+/// captures share one refresh of the building totals.
+pub(crate) const CAPTURE_BEAT_TICKS: u64 = 10;
+const CAPTURE_RECOVERY_BEATS: u64 = 60;
+
+impl CapturedBuilding {
+    fn beats(&self, tick: u64) -> u64 {
+        (tick / CAPTURE_BEAT_TICKS)
+            .saturating_sub(self.since_tick / CAPTURE_BEAT_TICKS)
+            .min(CAPTURE_RECOVERY_BEATS)
+    }
+
+    /// Whole seconds until full output; 0 once recovered.
+    pub fn seconds_left(&self, tick: u64) -> u32 {
+        (CAPTURE_RECOVERY_BEATS - self.beats(tick)) as u32
+    }
+
+    /// Progress towards full output, `0..=1`.
+    pub fn progress(&self, tick: u64) -> f64 {
+        self.beats(tick) as f64 / CAPTURE_RECOVERY_BEATS as f64
+    }
+
+    /// Share of its normal output the building pays at `tick`.
+    pub fn recovery(&self, tick: u64) -> f64 {
+        if self.seconds_left(tick) == 0 {
+            1.0
+        } else {
+            CAPTURE_START_SHARE + (1.0 - CAPTURE_START_SHARE) * self.progress(tick)
+        }
     }
 }
 
@@ -580,7 +631,21 @@ impl BuildingAggregate {
         BaseFalloff {
             base_level,
             share: base_group_shares(counts)[usize::from(base_level)] / f64::from(count),
+            recovery: 1.0,
         }
+    }
+
+    /// Takes back what a recovering captured building does not pay yet. Call it once every
+    /// building is counted, so the building already has its final rank share.
+    pub(crate) fn hold_back_captured(&mut self, b: &Building, recovery: f64) {
+        let level = b.active_level();
+        if level == 0 {
+            return;
+        }
+        let falloff = self.base_falloff(b.kind, b.base_level.clamp(1, level));
+        self.add_weights(b.kind, &|weight| {
+            falloff.weight(level, weight) * (recovery - 1.0)
+        });
     }
 
     /// Incrementally folds a single `Building` into this owner's aggregate summary.

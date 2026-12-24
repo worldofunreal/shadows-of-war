@@ -471,6 +471,8 @@ pub(super) struct ActiveWorkEntry {
     pub anchor_level: u8,
     pub priority: u8,
     pub in_port_panel: bool,
+    /// No work in progress: a captured building climbing back to full output.
+    pub recovering: bool,
 }
 
 #[derive(Default)]
@@ -491,6 +493,9 @@ pub(crate) struct BuildingRenderCache {
     owner_colors: Vec<Option<[f32; 3]>>,
     city_levels: HashMap<u32, u8>,
     active_work: Vec<ActiveWorkEntry>,
+    /// Ids of captured buildings still recovering at `recovering_tick`, ascending.
+    recovering: Vec<u64>,
+    recovering_tick: Option<u64>,
     work_by_tile: HashMap<u32, usize>,
     work_tick: Option<u64>,
     work_owner: Option<u16>,
@@ -566,6 +571,27 @@ impl BuildingRenderCache {
         fp
     }
 
+    fn sync_recovering(&mut self, sim: &SimState) {
+        let Some(engine) = sim.engine.as_ref() else {
+            self.recovering.clear();
+            self.recovering_tick = None;
+            return;
+        };
+        let tick = engine.state.tick;
+        if self.recovering_tick == Some(tick) {
+            return;
+        }
+        self.recovering_tick = Some(tick);
+        self.recovering.clear();
+        self.recovering.extend(
+            engine
+                .captured_buildings
+                .iter()
+                .filter(|(_, captured)| captured.seconds_left(tick) > 0)
+                .map(|(&id, _)| id),
+        );
+    }
+
     fn sync_building_index(&mut self, snapshot: &SimSnapshot, map_w: u32, my_id: u16) -> u64 {
         let map_w = map_w.max(1);
         let buildings_fp = self.cached_buildings_fingerprint(snapshot);
@@ -608,6 +634,8 @@ impl BuildingRenderCache {
                 }
             } else if building.arsenal_build.is_some() || !building.warship_queue.is_empty() {
                 1
+            } else if self.recovering.binary_search(&building.id).is_ok() {
+                0
             } else {
                 continue;
             };
@@ -625,6 +653,7 @@ impl BuildingRenderCache {
                         anchor_level: building_visual_level(building),
                         priority,
                         in_port_panel: false,
+                        recovering: priority == 0,
                     });
                 }
                 std::collections::hash_map::Entry::Occupied(slot) => {
@@ -636,6 +665,7 @@ impl BuildingRenderCache {
                         existing.anchor_kind = building.kind;
                         existing.anchor_level = building_visual_level(building);
                         existing.priority = priority;
+                        existing.recovering = false;
                     }
                 }
             }
@@ -742,6 +772,7 @@ fn render_buildings(
     now: Instant,
 ) {
     let my_id = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
+    ui.building_render_cache.sync_recovering(sim);
     let quality = ui.app.settings_state.graphics_quality;
     let is_low_gfx = quality == crate::ui::settings::GraphicsQuality::Low;
     let cull_floor = BUILDING_CULL_FLOOR * quality.building_cull_zoom_scale();
@@ -2855,7 +2886,7 @@ fn collect_buildings(
         };
         let local_construction = (building.owner_id == my_id && building.under_construction)
             || local_job.is_some_and(|entry| entry.priority > 1);
-        let local_work = local_construction || local_job.is_some();
+        let local_work = local_construction || local_job.is_some_and(|entry| !entry.recovering);
         if !lod.show_districts
             && building.kind.is_non_city()
             && selected_tile != Some(building.tile_idx)

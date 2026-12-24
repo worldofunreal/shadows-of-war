@@ -6742,6 +6742,12 @@ fn tutorial_snapshot_payload(
             .and_then(|engine| engine.eras.player(my_pid))
             .is_some_and(|mine| mine.offer.is_some() && mine.offered.is_some());
         facts["era_offer_open"] = serde_json::json!(era_offer_open);
+        facts["captured_building_recovering"] =
+            serde_json::json!(app.sim.engine.as_ref().is_some_and(|engine| {
+                engine.buildings.iter().any(|building| {
+                    building.owner_id == my_pid && engine.recovering_building(building.id).is_some()
+                })
+            }));
         facts["era_offers_pending"] = serde_json::json!(
             app.sim
                 .engine

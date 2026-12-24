@@ -28,6 +28,9 @@ const GOLD: [f32; 4] = [1.0, 0.73, 0.30, 1.0];
 const MAX_PROGRESS_BARS_VISIBLE: usize = 32;
 const PROGRESS_BAR_SIZE: [f32; 2] = [132.0, 26.0];
 const PROGRESS_ICON_SIZE: f32 = 40.0;
+const WORK_FILL: [f32; 3] = [1.0, 0.56, 0.10];
+/// A captured building on its way back to full output.
+const RECOVERY_FILL: [f32; 3] = [0.86, 0.24, 0.20];
 const PROGRESS_ICON_OFFSET_X: f32 = -51.0;
 const TOAST_ICON_SIZE: f32 = 38.0;
 const TOAST_ICON_OFFSET_X: f32 = -26.0;
@@ -419,6 +422,8 @@ struct Progress {
     icon: Icon,
     seconds: u32,
     ratio: f32,
+    /// Track fill: gold for paid work, `RECOVERY_FILL` for a captured building.
+    fill: [f32; 3],
 }
 
 #[derive(Clone, Copy)]
@@ -479,6 +484,18 @@ fn resolve_progress(
     if building.owner_id != owner {
         return None;
     }
+    if entry.recovering {
+        let engine = sim.engine.as_ref()?;
+        let captured = engine.recovering_building(entry.id)?;
+        let tick = engine.state.tick;
+        return Some(Progress {
+            id: entry.id,
+            icon: Icon::building(building.kind, building.level),
+            seconds: captured.seconds_left(tick),
+            ratio: captured.progress(tick) as f32,
+            fill: RECOVERY_FILL,
+        });
+    }
     let (icon, ticks, ratio) = if building.under_construction {
         let ratio = construction_progress(
             building.kind,
@@ -528,6 +545,7 @@ fn resolve_progress(
         icon,
         seconds,
         ratio,
+        fill: WORK_FILL,
     })
 }
 
@@ -672,7 +690,7 @@ fn draw_bar(
             ],
             [fill_width, (track_size[1] - 2.0 * border_px).max(0.0)],
             track_radius,
-            [1.0, 0.56, 0.10, alpha],
+            [p.fill[0], p.fill[1], p.fill[2], alpha],
             [1.0, 0.82, 0.46, alpha * 0.55],
             (0.5 * sf).max(0.5),
         );
@@ -849,7 +867,8 @@ pub(super) fn render(
             };
             if let Some(center) = try_place_bar(
                 candidate.entry,
-                show_bars,
+                // A run of captures must not pile bars up at the screen edge.
+                show_bars && !candidate.entry.recovering,
                 lod,
                 zoom_scaled,
                 input,

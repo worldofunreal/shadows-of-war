@@ -58,7 +58,14 @@ impl SowEngine {
                         Resource::Gold,
                     )
                 });
-                let gold = cart_stop_gold(station.kind, &link, &self.state.config) * trade_bonus;
+                // Cart cargo skips the building totals, so a recovering post or stop is held
+                // back here.
+                let recovery = self
+                    .building_recovery(link.from_building_id)
+                    .min(self.building_recovery(station.id));
+                let gold = cart_stop_gold(station.kind, &link, &self.state.config)
+                    * trade_bonus
+                    * recovery;
                 if gold > 0.0
                     && let Some(owner) = self
                         .state
@@ -238,6 +245,7 @@ impl SowEngine {
             return;
         }
 
+        self.tick_captured_recovery();
         self.refresh_building_aggregates();
         self.execute_land_trade_arrivals();
         let aggs = self.building_aggregates.clone();

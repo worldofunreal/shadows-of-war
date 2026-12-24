@@ -41,6 +41,9 @@ fn focus_camera_step(
 
 type CameraKey = ((f32, f32), f32);
 
+/// Nuke follow zoom, in zoom floors: room to move the view without leaving the map.
+const NUKE_FOLLOW_ZOOM: f32 = 2.2;
+
 /// Unity's `SmoothDamp`: a critically damped spring from `current` to `target` that reaches it
 /// in about `smooth_time` seconds, with a continuous velocity.
 fn smooth_damp(current: f32, target: f32, velocity: &mut f32, smooth_time: f32, dt: f32) -> f32 {
@@ -162,11 +165,6 @@ impl SowApp {
 
     fn follow_tutorial_mover(&mut self, dt: f32) {
         let previous = self.sim.tutorial_observation.guide_follow.take();
-        if let Some((_, old)) = previous
-            && self.input.camera_focus_target == Some(old)
-        {
-            self.input.camera_focus_target = None;
-        }
         let focus = self.sim.tutorial_observation.guide_focus.as_str();
         let boat = focus == "navigation";
         let ship = boat || matches!(focus, "fleet" | "fleet_move");
@@ -178,6 +176,13 @@ impl SowApp {
         } else {
             None
         };
+        // Released only now: while our own target is set, the follow's zoom easing is not
+        // mistaken for the player using the camera.
+        if let Some((_, old)) = previous
+            && self.input.camera_focus_target == Some(old)
+        {
+            self.input.camera_focus_target = None;
+        }
         let Some((id, world)) = follow else {
             if let Some(rig) = self.sim.tutorial_observation.guide_rig.as_mut() {
                 rig.tracking = false;
@@ -187,6 +192,11 @@ impl SowApp {
         let point = if ship {
             self.ship_follow_point(boat, id, world, dt)
         } else {
+            // At the zoom floor the map edges pin the view, so a nuke can't be followed there.
+            self.input.target_zoom = self
+                .input
+                .target_zoom
+                .max(self.zoom_floor() * NUKE_FOLLOW_ZOOM);
             Some(world)
         };
         if let Some([x, y]) = point {

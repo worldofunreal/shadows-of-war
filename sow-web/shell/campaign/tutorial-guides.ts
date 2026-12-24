@@ -1546,9 +1546,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return conquest ? { ...conquest, conquestWhileWaiting: true } :
                     { ...busy, waiting: true, instruction: tr(step.hint_key || step.title_key) };
             }
-            const buildingAnchor = tutorial.upgrade_buildings?.[buildingKind];
-            const mapped = mapGuideAnchor(buildingAnchor);
-            return mapped;
+            // With none ready, the one under construction is still the one to tap.
+            return mapGuideAnchor(tutorial.upgrade_buildings?.[buildingKind]) ||
+                mapGuideAnchor(tutorial.upgrading_buildings?.[buildingKind]);
         }
 
         if (guide.kind === "world" && (guide.gesture === "zoom_out" ||
@@ -1855,6 +1855,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
             )
                 return fallbackAnchor(step, tutorial);
+            revealGuidedUiTarget(step, source);
+            const scrolledAway = scrolledAwayAnchor(source);
+            if (scrolledAway) return scrolledAway;
             const handTarget = guide.target === "resource_request_card"
                 ? source.querySelector<HTMLElement>(".sow-hud__request-actions") || source
                 : source;
@@ -1908,6 +1911,26 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         return result;
     }
 
+    // The nearest panel that scrolls the control, and which way the control lies when its center
+    // is outside the panel's visible area (null while it is in view).
+    function scrollClip(control: HTMLElement) {
+        for (let node = control.parentElement; node && node !== document.body; node = node.parentElement) {
+            const style = window.getComputedStyle(node);
+            const vertical = /(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1;
+            const horizontal = /(auto|scroll)/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
+            if (!vertical && !horizontal) continue;
+            const box = node.getBoundingClientRect();
+            const rect = control.getBoundingClientRect();
+            const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+            const direction = vertical && y > box.bottom ? "down" : vertical && y < box.top ? "up"
+                : horizontal && x > box.right ? "right" : horizontal && x < box.left ? "left" : null;
+            return { container: node, box, rect, direction };
+        }
+        return null;
+    }
+
+    // Scrolls the guided control into its panel once per step. A panel still opening is not
+    // measured yet, so the reveal waits for it instead of giving up.
     function revealGuidedUiTarget(step: CampaignStep, control?: HTMLElement, scrollKey = step.id) {
         if (
             !step ||
@@ -1923,30 +1946,34 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             document,
             runtime.episodeId || undefined,
         );
-        const scrollContainer = target?.closest<HTMLElement>(
-            ".sow-hud__dock-actions, .sow-policies__body, .sow-hud__building-sheet-body",
-        );
-        if (!target || target.matches(":disabled") || !scrollContainer)
-            return;
-        const horizontal = scrollContainer.classList.contains("sow-hud__dock-actions");
-        const canScroll = horizontal
-            ? scrollContainer.scrollWidth > scrollContainer.clientWidth + 1
-            : scrollContainer.scrollHeight > scrollContainer.clientHeight + 1;
-        if (!canScroll) {
-            runtime.guidedScrollStepId = scrollKey;
-            return;
-        }
-        const stripRect = scrollContainer.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        const targetVisible = horizontal
-            ? targetRect.left >= stripRect.left && targetRect.right <= stripRect.right
-            : targetRect.top >= stripRect.top && targetRect.bottom <= stripRect.bottom;
-        if (targetVisible) {
-            runtime.guidedScrollStepId = scrollKey;
-            return;
-        }
-        target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        if (!target || target.matches(":disabled") || !target.getClientRects().length) return;
+        if (target.closest(".is-entering, .is-closing")) return;
+        const clip = scrollClip(target);
+        if (clip?.direction) target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         runtime.guidedScrollStepId = scrollKey;
+    }
+
+    // A control scrolled out of its panel: the hand swipes on the panel's edge toward it.
+    function scrolledAwayAnchor(control: HTMLElement): TutorialAnchor | null {
+        const clip = scrollClip(control);
+        if (!clip?.direction) return null;
+        const { box, rect, direction } = clip;
+        const inset = 36;
+        const vertical = direction === "down" || direction === "up";
+        const x = vertical ? Math.max(box.left + inset, Math.min(box.right - inset, rect.left + rect.width / 2))
+            : direction === "right" ? box.right - inset : box.left + inset;
+        const y = vertical ? (direction === "down" ? box.bottom - inset : box.top + inset)
+            : Math.max(box.top + inset, Math.min(box.bottom - inset, rect.top + rect.height / 2));
+        // Swiping against the direction brings the hidden row in, like a finger on the panel.
+        const reach = Math.min(120, (vertical ? box.height : box.width) * 0.35);
+        return {
+            x, y, width: 56, height: 56,
+            gesture: "drag",
+            toX: vertical ? x : x + (direction === "right" ? -reach : reach),
+            toY: vertical ? y + (direction === "down" ? -reach : reach) : y,
+            control,
+            instruction: tr("tutorial.campaign_deploy_ffa_recover_hint"),
+        };
     }
 
     function syncTransferGuide(step: CampaignStep | null) {

@@ -373,6 +373,22 @@
       "dim_outside": true
     },
     {
+      "id": "deploy_ffa_captured_building",
+      "type": "scene",
+      "presentation": "dialogue",
+      "show_title": true,
+      "speaker": "six_sky",
+      "pause_game": true,
+      "title_key": "tutorial.campaign_deploy_ffa_captured_building_title",
+      "body_key": "tutorial.campaign_deploy_ffa_captured_building_body",
+      "host": {
+        "sprite": "six_sky_shrug",
+        "enter": "slide_left",
+        "idle": "breathe",
+        "side": "left"
+      }
+    },
+    {
       "id": "deploy_ffa_expand",
       "refill_troops_on_enter": true,
       "type": "objective",
@@ -6415,12 +6431,33 @@
         ]
       },
       "entry": "deploy_ffa_era_offer"
+    },
+    {
+      "id": "captured_building",
+      "once": true,
+      "when": {
+        "all": [
+          {
+            "fact": "captured_building_recovering",
+            "truthy": true
+          },
+          {
+            "fact": "era_offer_open",
+            "truthy": false
+          }
+        ]
+      },
+      "entry": "deploy_ffa_captured_building"
     }
   ],
   "layout": {
     "deploy_ffa_era_offer": {
       "x": 60,
       "y": 60
+    },
+    "deploy_ffa_captured_building": {
+      "x": 60,
+      "y": 260
     },
     "deploy_ffa_intro": {
       "x": 60,

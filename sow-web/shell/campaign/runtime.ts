@@ -465,7 +465,8 @@ export function create(
                 target = 1;
             }
         } else if (trigger.type === "building_selected") {
-            const expected = step?.guide?.target === "upgrade_building" ? facts.ready?.[trigger.kind]?.id : null;
+            const expected = step?.guide?.target === "upgrade_building"
+                ? (facts.ready?.[trigger.kind] || facts.busy?.[trigger.kind])?.id : null;
             current = facts.selected_building_kind === trigger.kind &&
                 (expected != null ? Number(facts.selected_building_id) === Number(expected)
                     : !(graphFlow && step?.guide?.target === "upgrade_building")) ? 1 : 0;

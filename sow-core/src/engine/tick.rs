@@ -74,11 +74,33 @@ impl SowEngine {
                 let kind = b.kind;
 
                 // Transfer ownership and drop any prepaid queued follow-up upgrades.
-                // The capturer paid for none of its levels, so all of them fall off.
                 b.owner_id = new_owner;
-                b.base_level = b.level.max(1);
                 if b.active_level() != 0 {
                     self.upgrade_targets.remove(&b.id);
+                }
+                let level = b.level.max(1);
+                if let Some(captured) = self
+                    .captured_buildings
+                    .get(&b.id)
+                    .copied()
+                    .filter(|captured| captured.builder_id == new_owner)
+                {
+                    // Its builder is back: the levels they paid for count again, at full output.
+                    b.base_level = captured.builder_base.min(level);
+                    self.captured_buildings.remove(&b.id);
+                } else {
+                    // The capturer paid for none of its levels, so all of them fall off.
+                    let captured = self.captured_buildings.entry(b.id).or_insert(
+                        crate::building::CapturedBuilding {
+                            builder_id: old_owner,
+                            builder_base: b.base_level,
+                            inherited_work: false,
+                            since_tick: 0,
+                        },
+                    );
+                    captured.since_tick = self.state.tick;
+                    captured.inherited_work = b.under_construction;
+                    b.base_level = level;
                 }
                 transfers.push((idx, *b, old_owner));
                 self.building_aggregates_dirty = true;

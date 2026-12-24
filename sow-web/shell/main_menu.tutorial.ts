@@ -1648,7 +1648,8 @@ interface TutorialRuntime {
         const tutorial = hud.tutorial;
         const stepId = String(runtime.machine!.state.id || targetStep.id);
         storyPending = false;
-        if (runtime.cameraStepId !== stepId) {
+        const stepEntered = runtime.cameraStepId !== stepId;
+        if (stepEntered) {
             if (guideFrame?.attempts && tutorial.camera?.motion_active && !tutorial.camera.user_interacting)
                 send("cancel_tutorial_camera_move");
             invalidateFrame();
@@ -1664,9 +1665,12 @@ interface TutorialRuntime {
         const moving = camera.motion_active === true;
         // A step that asks for another hero's menu starts with every menu closed: an open building
         // card or panel counts as the player using the screen and would hold the camera back.
+        // A step that only points at the map keeps closing them while it holds the game; in live
+        // play it closes what was open on entry and leaves the player's own cards alone.
         if (
             (targetStep.trigger?.action === "map_menu_open" ||
-                (targetStep.guide?.kind === "world" && !precomputedAnchor?.control && !precomputedAnchor?.waiting &&
+                (targetStep.guide?.kind === "world" && (targetStep.pause_game || stepEntered) &&
+                    !precomputedAnchor?.control && !precomputedAnchor?.waiting &&
                     targetStep.guide.target !== "build_site" && targetStep.guide.target !== "upgrade_structure" &&
                     !targetStep.camera_only && !hud.betrayal) ||
                 ["map_alliance", "map_request", "map_transfer"].includes(targetStep.guide?.target) ||
@@ -2868,7 +2872,9 @@ interface TutorialRuntime {
         { passive: true },
     );
     hudRoot?.addEventListener("scroll", (event) => {
-        if (event.target instanceof Element && event.target.matches(".sow-hud__building-sheet-body"))
+        // A scrolled panel moves the guided control: the hand follows it, or swipes toward it.
+        if (event.target instanceof Element && (event.target.matches(".sow-hud__building-sheet-body") ||
+            (guidedObservedControlRef && event.target.contains(guidedObservedControlRef))))
             redrawCampaign();
     }, { capture: true, passive: true });
     // A refresh or closed tab runs no game code. Leave a flag the next boot reads as "exited the tutorial".

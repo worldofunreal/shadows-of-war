@@ -1978,9 +1978,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
       max-height: min(calc(100% - var(--story-safe-top) - var(--story-safe-bottom)), 58svh);
       min-height: 0;
     }
-    #sow-story[data-compact="true"].is-chapter .sow-story__conversation {
-      padding: 14px 18px 0;
-    }
   }
 }
 
@@ -2456,9 +2453,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 }
 .sow-story.has-host.is-chapter .sow-story__title {
   font-size: clamp(20px, 2.6cqw, 28px);
-}
-.sow-story.has-host.is-chapter .sow-story__conversation {
-  padding-block: 16px 0;
 }
 .sow-story.has-host.has-portrait .sow-story__dialog {
   grid-template-columns: 42px minmax(0, 1fr);
@@ -3659,6 +3653,7 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   grid-row: 1 / 3;
   align-self: stretch;
   inline-size: auto;
+  min-height: clamp(124px, 14cqw, 168px);
   aspect-ratio: auto;
   border: 0;
   border-inline-end: 1px solid var(--story-line);
@@ -3745,6 +3740,7 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
     align-self: center;
     inline-size: 64px;
     block-size: 64px;
+    min-height: 0;
     aspect-ratio: 1;
     border: 1px solid color-mix(in srgb, var(--story-accent) 45%, var(--story-line));
     border-radius: 12px;
