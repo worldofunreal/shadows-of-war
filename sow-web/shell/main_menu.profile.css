@@ -284,6 +284,10 @@
   padding: 12px;
 }
 
+.sow-skin-picker__scroll {
+  --sow-store-space: 16px;
+}
+
 .sow-skin-picker__scroll:focus-visible {
   outline: var(--sow-tactical-focus-outline);
   outline-offset: -3px;

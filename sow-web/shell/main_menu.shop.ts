@@ -2,6 +2,7 @@ import { avatarImageAttribute } from "./avatar-presentation.ts";
 import {
     renderDiscount,
     renderSkinCard,
+    renderSkinCollections,
     renderSkinPicker,
     renderSkinPreview,
     renderStoreCard,
@@ -794,19 +795,6 @@ function renderHeroSection(locked: MenuLeaderOffer[]) {
     );
 }
 
-function renderSkinsSection(skins: MenuSkinOffer[]) {
-    const cards = skins
-        .slice()
-        .sort(
-            (left, right) =>
-                Number(!!left.owned) - Number(!!right.owned) ||
-                Number(left.cost_gems || 0) - Number(right.cost_gems || 0),
-        )
-        .map(renderStoreSkinPromo)
-        .join("");
-    return renderCardGrid(cards);
-}
-
 export const STORE_TAB_ORDER = ["gems", "leaders", "skins"] as const;
 export type StoreTab = (typeof STORE_TAB_ORDER)[number];
 
@@ -828,7 +816,7 @@ function storeTabs(leaders: MenuLeaderOffer[], skins: MenuSkinOffer[], gems?: Ge
         id: "skins",
         label: SOW_t("store.skins"),
         count: skins.filter((skin) => !skin.owned).length,
-        body: () => renderSkinsSection(skins),
+        body: () => renderSkinCollections(skins, renderStoreSkinPromo),
     });
     return tabs;
 }

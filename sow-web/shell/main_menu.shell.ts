@@ -5456,6 +5456,16 @@ root.addEventListener("click", function (event) {
         );
         return;
     }
+    if (command === "filter_skin_collection") {
+        MenuSfx.filterChip(target);
+        const chips = target.closest(".sow-store__chips");
+        const offset = chips?.scrollLeft || 0;
+        menuUi.skinCollection = target.dataset.collection || "all";
+        render();
+        const strip = root.querySelector("[data-screen-panel='store'] .sow-store__chips");
+        if (strip) strip.scrollLeft = offset;
+        return;
+    }
     if (command === "filter_store_rarity") {
         MenuSfx.filterChip(target);
         menuUi.storeRarity = target.dataset.rarity || "all";

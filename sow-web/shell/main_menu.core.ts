@@ -126,6 +126,7 @@ interface MenuUi {
     storeOpen: boolean;
     storeTab: import("./main_menu.shop.ts").StoreTab;
     storeRarity: string;
+    skinCollection: string;
     skinPickerOpen: boolean;
     /** The skin worn by the live territory of PREVIEW. */
     skinPreviewId: string | null;
@@ -242,6 +243,7 @@ export const menuUi: MenuUi = {
     storeOpen: false,
     storeTab: window.SOW_PORTAL === "jest" ? "gems" : "leaders",
     storeRarity: "all",
+    skinCollection: "all",
     skinPickerOpen: false,
     skinPreviewId: null,
     heroInfoOpen: false,
@@ -1321,6 +1323,7 @@ export function screenRenderKey(screen: string): string {
         case "store":
             base.storeTab = menuUi.storeTab;
             base.storeRarity = menuUi.storeRarity;
+            base.skinCollection = menuUi.skinCollection;
             // The time left on the offers changes every minute.
             base.storeMinute = Math.floor(Date.now() / 60_000);
             base.selected_skin = state.selected_skin;
