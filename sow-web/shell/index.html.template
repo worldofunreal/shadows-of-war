@@ -206,16 +206,28 @@
             top: 0;
             left: 0;
             height: 100%;
-            width: 0%;
+            width: 100%;
             overflow: hidden;
-            will-change: width;
+            will-change: transform;
+            transform: translate3d(-100%, 0, 0);
         }
 
         #web-loader .loader-bar-full {
             display: block;
             height: 100%;
-            width: auto;
+            width: 100%;
             max-width: none;
+            will-change: transform, opacity;
+            transform: translate3d(100%, 0, 0);
+        }
+
+        /* Compositor only: it keeps beating while the engine holds the main thread. */
+        #web-loader[aria-hidden="false"] .loader-bar-full {
+            animation: sow-loader-pulse 900ms ease-in-out infinite alternate;
+        }
+
+        @keyframes sow-loader-pulse {
+            to { opacity: 0.72; }
         }
 
         #web-loader .loader-text {
@@ -309,14 +321,10 @@
                 animation: none;
                 transform: none;
             }
-        }
 
-        :root[data-sow-gpu-tier="low"] #web-loader,
-        :root[data-sow-gpu-tier="low"] #web-loader.is-entering,
-        :root[data-sow-gpu-tier="low"] #web-loader.is-exiting {
-            transition: none;
-            animation: none;
-            transform: none;
+            #web-loader[aria-hidden="false"] .loader-bar-full {
+                animation: none;
+            }
         }
     </style>
     <style id="sow-menu-style">

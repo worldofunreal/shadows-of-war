@@ -600,7 +600,8 @@ impl SowApp {
             self.sim.current_snapshot = Some(snap);
             self.sim.tutorial_observation.observe_sim(engine, 1);
             self.gfx.player_palette_cache = None;
-            self.ui.nameplates.reset();
+            // A hero swap moves no land: keep the land cache the prewarm paid for.
+            self.ui.nameplates.resample();
         }
 
         self.sim.paused = false;

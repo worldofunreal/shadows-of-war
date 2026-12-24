@@ -91,6 +91,9 @@ declare global {
         SOW_TEXT_ATLASES?: { text: ImageBitmap; buildings: ImageBitmap; badges: ImageBitmap };
         SOW_leaderArtUrl: (slug: string, variant?: string) => string;
         SOW_prepareLeaderArt: (slug: string, priority?: string, menuBackdrop?: boolean) => Promise<boolean>;
+        SOW_warmLeaderArt: (slugs: string[]) => void;
+        SOW_showHeroLoader: (slug: string) => Promise<void>;
+        SOW_releaseHeroLoader: () => void;
         SOW_menu_flow: { canGuide(): boolean };
         SOW_menu_guide: {
             update(state: unknown, facts?: unknown): void;

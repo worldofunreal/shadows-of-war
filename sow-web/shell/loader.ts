@@ -23,6 +23,7 @@
         leaders?: { id?: unknown; slug?: unknown; art_slug?: unknown }[];
     };
 
+    const ENTER_MS = 200;
     const FADEOUT_MS = 250;
     const BAR_ASPECT = 2064 / 512;
     const MOBILE_BAR_SCALE = 1.35;
@@ -125,12 +126,14 @@
                 ? readyMenuBackdrop
                 : null;
         if (!art) {
-            const image = new Image();
+            const warmed = warmLeaderImages.get(url);
+            const image = warmed ?? new Image();
             image.decoding = "async";
             image.fetchPriority = fetchPriority === "low" ? "low" : "high";
             const promise = new Promise<boolean>((resolve) => {
                 image.onload = () => resolve(true);
                 image.onerror = () => resolve(false);
+                if (warmed?.complete) resolve(warmed.naturalWidth > 0);
             }).then(async (loaded) => {
                 if (!loaded) return false;
                 try {
@@ -147,9 +150,11 @@
                 prepared.ready = ready;
                 image.onload = null;
                 image.onerror = null;
-                if (!ready && preparedLeaderArt === prepared) preparedLeaderArt = null;
+                if (ready) return;
+                warmLeaderImages.delete(url);
+                if (preparedLeaderArt === prepared) preparedLeaderArt = null;
             });
-            image.src = url;
+            if (!warmed) image.src = url;
         }
 
         if (menuBackdrop && preparingMenuBackdrop !== art) {
@@ -160,6 +165,20 @@
             });
         }
         return art.promise;
+    }
+
+    /** Downloads loader art without decoding it, so a set of candidates costs bytes, not bitmaps. */
+    function warmLeaderArt(slugs: string[]) {
+        const urls = new Set(slugs.map((slug) => leaderArtUrl(slug)).filter(Boolean));
+        for (const url of warmLeaderImages.keys()) if (!urls.has(url)) warmLeaderImages.delete(url);
+        for (const url of urls) {
+            if (warmLeaderImages.has(url)) continue;
+            const image = new Image();
+            image.fetchPriority = "low";
+            image.onerror = () => warmLeaderImages.delete(url);
+            image.src = url;
+            warmLeaderImages.set(url, image);
+        }
     }
 
     function localizedLoaderText() {
@@ -259,7 +278,27 @@
         return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
     }
 
+    function mountLoaderArt(art: LeaderArt | null) {
+        const image = art?.image;
+        const previous = root?.querySelector(".splash-picture");
+        if (image && previous?.contains(image)) return;
+        previous?.remove();
+        if (!root || !image) return;
+
+        const frame = document.createElement("div");
+        frame.className = "splash-picture";
+        image.className = "splash-bg";
+        image.alt = "";
+        frame.appendChild(image);
+        root.prepend(frame);
+    }
+
     function syncLoaderArt(state: LoaderState) {
+        // The hero pick already chose this match's art.
+        if (heroLoader) {
+            matchArtCycleId = activeLoaderCycleId;
+            return;
+        }
         if (
             !root ||
             !loaderReadyDispatched ||
@@ -281,18 +320,7 @@
 
         // A match may only display art the menu has already decoded. Keep that
         // exact image through exit. Adding srcset here could start a new request.
-        const previous = root.querySelector(".splash-picture");
-        const image = activeMatchArt?.image;
-        if (image && previous?.contains(image)) return;
-        previous?.remove();
-        if (!image) return;
-
-        const frame = document.createElement("div");
-        frame.className = "splash-picture";
-        image.className = "splash-bg";
-        image.alt = "";
-        frame.appendChild(image);
-        root.prepend(frame);
+        mountLoaderArt(activeMatchArt);
     }
 
     let root: HTMLElement | null = null;
@@ -300,7 +328,6 @@
     let barFull: HTMLElement | null = null;
     let loaderText: HTMLElement | null = null;
     let finishing = false;
-    let rafId = 0;
     let finishTimer = 0;
     let hideTimer = 0;
     let reportedProgress: number | null = null;
@@ -318,6 +345,9 @@
     let completedLoaderCycleId = -1;
     let finishingLoaderCycleId = -1;
     let latestLoaderState: LoaderState | null = null;
+    const warmLeaderImages = new Map<string, HTMLImageElement>();
+    /** Set from the hero pick until its match loader finishes. */
+    let heroLoader: { wasVisible: boolean } | null = null;
 
     function isMobile() {
         return window.innerWidth < MOBILE_BREAKPOINT;
@@ -387,47 +417,46 @@
         }
         const footerEl = document.getElementById("loader-footer");
         if (footerEl) footerEl.style.bottom = "max(" + bottomPadding + "px, var(--sow-sab))";
-        if (barFull) {
-            barFull.style.width = barWidth + "px";
-        }
         if (loaderText) {
             loaderText.style.fontSize = cfg.textSizePx + "px";
             loaderText.style.marginTop = cfg.textNudgePx + "px";
         }
     }
 
-    function stopProgress() {
-        if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = 0;
-        }
+    /**
+     * Two opposite slides reveal the full bar. They run on the compositor, so the bar keeps moving
+     * while map parsing holds the main thread.
+     */
+    function setBar(progress: number, durationMs: number) {
+        if (!barFill || !barFull) return;
+        const hidden = (1 - Math.max(0, Math.min(1, progress))) * 100;
+        const transition = durationMs > 0 ? "transform " + durationMs + "ms ease-out" : "none";
+        barFill.style.transition = barFull.style.transition = transition;
+        barFill.style.transform = "translate3d(" + -hidden + "%, 0, 0)";
+        barFull.style.transform = "translate3d(" + hidden + "%, 0, 0)";
     }
 
-    /** Slow creep toward 88% while WASM loads; Rust owns completion. */
+    /** Slow creep toward 88% until Rust reports; Rust owns completion. */
     function startProgress() {
-        if (!barFill) return;
-        const t0 = performance.now();
-        const durationMs = 2500;
-
-        function tick(now: number) {
-            if (!barFill || finishing) return;
-            const t = Math.min(1, (now - t0) / durationMs);
-            const eased = 1 - Math.pow(1 - t, 2);
-            const progress = reportedProgress == null ? eased * 88 : reportedProgress * 100;
-            barFill.style.width = Math.min(100, progress).toFixed(1) + "%";
-            rafId = requestAnimationFrame(tick);
-        }
-
-        barFill.style.transition = "none";
-        barFill.style.width = "0%";
         reportedProgress = null;
-        rafId = requestAnimationFrame(tick);
+        setBar(0, 0);
+        void barFill?.offsetWidth;
+        setBar(0.88, 2500);
+    }
+
+    function reportProgress(state: LoaderState) {
+        const progress = Number(state.loader_progress);
+        if (!Number.isFinite(progress)) return;
+        // Keep the single visible loader moving forward across Boot -> EnterGame.
+        const next = Math.max(reportedProgress ?? 0, Math.min(1, progress));
+        if (next === reportedProgress) return;
+        reportedProgress = next;
+        setBar(next, 400);
     }
 
     function isReducedMotion() {
         return Boolean(
             root?.dataset.reducedMotion === "true" ||
-                document.documentElement.dataset.sowGpuTier === "low" ||
                 window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
         );
     }
@@ -558,13 +587,9 @@
         if (typeof window.SOW_trackExperienceEvent === "function") {
             window.SOW_trackExperienceEvent({ name: "shell_loaded" });
         }
-        stopProgress();
+        heroLoader = null;
         root.style.pointerEvents = "none";
-
-        if (barFill) {
-            barFill.style.transition = isReducedMotion() ? "none" : "width 140ms ease-out";
-            barFill.style.width = "100%";
-        }
+        setBar(1, isReducedMotion() ? 0 : 140);
 
         const settleMs = isReducedMotion() ? 0 : 140;
         finishTimer = setTimeout(() => {
@@ -638,7 +663,6 @@
     function hideBehindDraft() {
         if (!root) return;
         cancelFinishTimers();
-        stopProgress();
         root.classList.remove("is-entering", "is-exiting");
         root.style.transition = "none";
         root.style.opacity = "0";
@@ -647,6 +671,59 @@
         root.setAttribute("aria-hidden", "true");
         root.setAttribute("aria-busy", "false");
         loaderVisible = false;
+    }
+
+    function revealLoader(animate: boolean) {
+        if (!root) return;
+        cancelFinishTimers();
+        finishing = false;
+        root.classList.remove("is-exiting", "is-entering");
+        root.style.transition = "none";
+        root.style.transform = "";
+        root.style.opacity = "1";
+        root.style.visibility = "visible";
+        root.style.pointerEvents = "auto";
+        root.setAttribute("aria-hidden", "false");
+        if (animate && !isReducedMotion()) {
+            void root.offsetWidth;
+            root.classList.add("is-entering");
+        }
+        loaderVisible = true;
+        layout();
+        startProgress();
+    }
+
+    /** Covers the hero cards with the match loader. Resolves once it is opaque. */
+    function showHeroLoader(slug: string) {
+        void prepareLeaderArt(slug, "high", true);
+        const art = preparingMenuBackdrop;
+        heroLoader = { wasVisible: loaderVisible };
+        finishingLoaderCycleId = -1;
+        activeMatchArt = art;
+        mountLoaderArt(art?.ready ? art : null);
+        if (!art?.ready)
+            void art?.promise.then((ready) => {
+                if (activeMatchArt !== art) return;
+                if (ready) mountLoaderArt(art);
+                else activeMatchArt = null;
+            });
+        warmLeaderImages.clear();
+        revealLoader(true);
+        root?.setAttribute("aria-busy", "true");
+        // The match has been loading behind the cards: show what is already done.
+        if (latestLoaderState?.intro_draft_prewarm === true) reportProgress(latestLoaderState);
+        else setBar(0.05, 400);
+        return new Promise<void>((resolve) => {
+            window.setTimeout(resolve, isReducedMotion() ? 50 : ENTER_MS);
+        });
+    }
+
+    /** The picked hero never reached the engine: give the screen back. */
+    function releaseHeroLoader() {
+        if (!heroLoader) return;
+        const wasVisible = heroLoader.wasVisible;
+        heroLoader = null;
+        if (!wasVisible) hideBehindDraft();
     }
 
     function sync(state: LoaderState | null | undefined) {
@@ -661,6 +738,12 @@
                 finishingLoaderCycleId = -1;
                 loaderVisible = false;
             }
+        }
+        if (heroLoader && (state.intro_draft_prewarm === true || state.loader_job !== "EnterGame")) {
+            // The loader is up, but the engine has not received the hero yet.
+            latestLoaderState = state;
+            if (state.intro_draft_prewarm === true) reportProgress(state);
+            return;
         }
         if (state.intro_draft_prewarm === true) {
             latestLoaderState = state;
@@ -681,26 +764,7 @@
         // The final Playing payload omits the hero catalog; keep this cycle's catalog so its art still resolves.
         if (!state.leaders && latestLoaderState && latestLoaderState.leaders && loaderCycleId(latestLoaderState) === cycleId)
             state = { ...state, leaders: latestLoaderState.leaders };
-        // Boot can hand off a still-visible loader. Its progress was hidden by the draft.
-        const draftLoading = state.loader_job === "EnterGame" && root?.classList.contains("is-draft-loading");
-        if (draftLoading && latestLoaderState?.loader_job !== "EnterGame") reportedProgress = null;
-        // The draft owns the reveal, even when an early choice made the bar visible.
-        // Never leave a second splash fading out underneath the chosen card.
-        const readyBehindDraft =
-            state.loader_job === "EnterGame" &&
-            state.loader_done === true &&
-            (draftLoading ||
-                (!loaderVisible &&
-                    latestLoaderState?.intro_draft_prewarm === true &&
-                    loaderCycleId(latestLoaderState) === cycleId));
         latestLoaderState = state;
-        if (readyBehindDraft) {
-            hideBehindDraft();
-            syncLoaderArt(state);
-            window.SOW_trackExperienceEvent?.({ name: "shell_loaded" });
-            completeLoaderCycle(cycleId);
-            return;
-        }
         if (state.loader_done === true && state.loader_job === "Boot") {
             finish(cycleId);
             return;
@@ -710,33 +774,12 @@
             finishing = false;
             buildDom();
         } else if (finishing || !loaderVisible) {
-            cancelFinishTimers();
-            finishing = false;
-            root.classList.remove("is-exiting", "is-entering");
-            root.style.transition = "none";
-            root.style.transform = "";
-            root.style.opacity = "1";
-            root.style.visibility = "visible";
-            root.style.pointerEvents = "auto";
-            root.setAttribute("aria-hidden", "false");
-            if (loaderReadyDispatched && !isReducedMotion()) {
-                void root.offsetWidth;
-                root.classList.add("is-entering");
-            }
-            loaderVisible = true;
-            layout();
-            startProgress();
+            revealLoader(loaderReadyDispatched);
         }
         syncRankedMatchup(state);
         syncLoaderArt(state);
         setLoaderMapError(state);
-        const progress = Number(state.loader_progress);
-        if (Number.isFinite(progress)) {
-            const nextProgress = Math.max(0, Math.min(1, progress));
-            // Keep the single visible loader moving forward across Boot -> EnterGame.
-            reportedProgress = Math.max(reportedProgress == null ? 0 : reportedProgress, nextProgress);
-            if (barFill) barFill.style.width = (reportedProgress * 100).toFixed(1) + "%";
-        }
+        reportProgress(state);
         if (loaderText) {
             loaderText.textContent = localizedLoaderText();
         }
@@ -849,6 +892,9 @@
     window.SOW_refreshWebLoaderText = refreshLoaderText;
     window.SOW_leaderArtUrl = leaderArtUrl;
     window.SOW_prepareLeaderArt = prepareLeaderArt;
+    window.SOW_warmLeaderArt = warmLeaderArt;
+    window.SOW_showHeroLoader = showHeroLoader;
+    window.SOW_releaseHeroLoader = releaseHeroLoader;
     window.SOW_assetUrl = assetUrl;
     window.addEventListener("sow:locale-change", () => {
         refreshLoaderText();
