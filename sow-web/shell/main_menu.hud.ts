@@ -13108,6 +13108,15 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       }
     }
     renderHud();
+    // A building card hides the robot on compact screens. Dismiss it once
+    // when the Automator lesson starts, leaving later panel choices alone.
+    if (
+      activeHudPanel === "building" &&
+      hudState.hud?.tutorial?.facts?.guide_focus === "automator" &&
+      previousHud?.tutorial?.facts?.guide_focus !== "automator"
+    ) {
+      setHudPanel(null);
+    }
     if (typeof window.SOW_tutorial_state_update === "function") {
       window.SOW_tutorial_state_update(hudState);
     }

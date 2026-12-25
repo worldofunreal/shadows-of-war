@@ -412,6 +412,7 @@ export function zoomOutTarget(facts: CampaignRecord, amount: number): number {
 }
 // Building-sheet controls: while the sheet is closed, the guide taps the player's building instead.
 export const BUILDING_PANEL_TARGETS: Record<string, string> = {
+    hud_upgrade_all: "City",
     port_warship: "Port",
 };
 export const UI_TARGETS: Record<string, string> = {

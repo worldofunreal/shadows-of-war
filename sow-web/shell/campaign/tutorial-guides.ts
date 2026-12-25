@@ -1055,7 +1055,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.gestureOverride =
                 anchor.offscreen && !anchor.closePanel && !anchor.keepLabel ? "hover" : anchor.gesture || "tap";
             context.forceGestureText = true;
-            if (anchor.hintOverride && !anchor.closePanel) {
+            if (anchor.closePanel) {
+                context.hintOverride = context.gestureLabel;
+            } else if (anchor.hintOverride) {
                 context.hintOverride = anchor.hintOverride;
                 context.gestureHint = anchor.hintOverride;
             }
@@ -1116,6 +1118,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.hostCalloutOverride = tr(waitHintKeys[slice % waitHintKeys.length]);
         }
         return context;
+    }
+
+    function panelCloseAnchor(panel: Element | null | undefined): TutorialAnchor | null {
+        const control = panel?.querySelector<HTMLElement>(
+            ".sow-hud__close-btn, .sow-policies__close, .sow-hud__ring-hub",
+        );
+        if (!control?.getClientRects().length || control.closest(".is-closing")) return null;
+        return { ...window.SOWCampaignView.resolveUiAnchor(control), control, closePanel: true };
     }
 
     function anchorFor(
@@ -1209,6 +1219,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         let anchor = resolveAnchorFor(step, hud, guideFacts);
         if (
             anchor &&
+            !anchor.closePanel &&
             !anchor.waiting &&
             !anchor.offscreen &&
             // Only a step that asks for a tap may be redirected to a panel's close button.
@@ -1223,9 +1234,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         ) {
             const blocker = document.elementFromPoint(anchor.x, anchor.y);
             const panel = blocker?.closest<HTMLElement>(".sow-hud__sheet, .sow-policies, .sow-era");
-            const closeButton = panel?.querySelector<HTMLElement>(
-                ".sow-hud__close-btn, .sow-policies__close",
-            );
             const uiSelector =
                 step.guide?.kind === "ui"
                     ? window.SOWCampaign?.UI_TARGETS?.[step.guide.target]
@@ -1235,19 +1243,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const intendedUiTarget = anchor.control || (uiSelector
                 ? document.querySelector<HTMLElement>(uiSelector)
                 : null);
-            if (
-                closeButton &&
-                !(intendedUiTarget && panel?.contains(intendedUiTarget)) &&
-                closeButton.getClientRects().length > 0 &&
-                window.SOWCampaignView &&
-                typeof window.SOWCampaignView.resolveUiAnchor === "function"
-            ) {
-                anchor = {
-                    ...window.SOWCampaignView.resolveUiAnchor(closeButton),
-                    closePanel: true,
-                    control: closeButton,
-                };
-            }
+            if (!intendedUiTarget || !panel?.contains(intendedUiTarget))
+                anchor = panelCloseAnchor(panel) ?? anchor;
         }
         if (anchor?.control && (anchor.control.matches(":disabled, [aria-disabled=true]") ||
             !anchor.control.isConnected || !anchor.control.getClientRects().length)) return null;
@@ -1443,9 +1440,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const watching = triggerType === "nuke_landed";
             const activeNuke = watching ? mapGuideAnchor(tutorial.active_nuke) : null;
             const anchor = activeNuke || mapGuideAnchor(tutorial.nuke_target_city);
-            return anchor && watching
-                ? { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true }
-                : anchor;
+            if (!anchor) return null;
+            if (watching) {
+                return { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true };
+            }
+            const ownerId = tutorial.nuke_target_city?.owner_id;
+            return {
+                ...anchor,
+                // Key by rival owner rather than tile_idx so centroid shifts in live play never invalidate guideFrame.
+                ...(ownerId != null ? { subjectId: "nuke:" + ownerId } : {}),
+                gesture: "tap",
+                instruction: tr(zoomMode() === "pinch" ? "tutorial.hand_tap_nuke" : "tutorial.hand_click_nuke"),
+            };
         }
         const placingStructure = guide.target === "build_site" ||
             (guide.target === "upgrade_structure" && step.paused_action === "build_until_started" &&
@@ -1833,26 +1839,43 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         };
                     }
                 }
-                // The Automator closed before the choice was made: the robot button opens it again.
-                if (guide.target.startsWith("hud_council_")) {
-                    const robot = window.SOWCampaignView.resolveUiTarget("hud_council", document);
-                    if (robot && !robot.matches(":disabled") && robot.getClientRects().length > 0)
-                        return {
-                            ...window.SOWCampaignView.resolveUiAnchor(robot),
-                            control: robot,
-                            instruction: tr("tutorial.hand_" + (zoomMode() === "pinch" ? "tap" : "click")),
-                            hintOverride: tr("tutorial.campaign_deploy_ffa_automator_basics_open_hint"),
-                        };
-                }
+                // If a choice lost its panel, guide the player back through its toolbar button.
+                const reopen = guide.target.startsWith("hud_council_") ? "hud_council"
+                    : guide.target === "rankings_second" && document.querySelector("#sow-hud-leaderboard.hidden")
+                      ? "rankings" : null;
+                const button = reopen ? window.SOWCampaignView.resolveUiTarget(reopen, document) : source;
+                if (reopen && button && !button.matches(":disabled") && button.getClientRects().length)
+                    return {
+                        ...window.SOWCampaignView.resolveUiAnchor(button),
+                        control: button,
+                        instruction: tr("tutorial.hand_" + (zoomMode() === "pinch" ? "tap" : "click")),
+                        hintOverride: tr(reopen === "rankings" ? "tutorial.campaign_deploy_ffa_rankings_open_hint"
+                            : "tutorial.campaign_deploy_ffa_automator_basics_open_hint"),
+                    };
                 const panelKind = BUILDING_PANEL_TARGETS[guide.target];
-                const panelBuilding = panelKind && mapGuideAnchor(tutorial.upgrade_buildings?.[panelKind]);
+                const menu = hud?.map_menu;
+                // A disabled action on the right building won't improve by reopening it.
+                if (panelKind && menu?.open && menu.building?.kind === panelKind) return null;
+                // Compact HUDs hide entire toolbars. A different building card also
+                // blocks the camera from framing the one the player needs.
+                const toolbar = button?.closest(".sow-hud__left-rail, .sow-hud__right-rail, .sow-hud__operations");
+                if ((toolbar && !toolbar.getClientRects().length && toolbar.closest('[data-overlay-open="true"]')) ||
+                    (panelKind && menu?.open)) {
+                    return panelCloseAnchor(document.querySelector(
+                        ":is(.sow-hud__sheet, .sow-hud__transfer, .sow-hud__map-menu):not(.hidden, .is-closing, [hidden])",
+                    ));
+                }
+                const panelBuilding = panelKind && mapGuideAnchor(
+                    tutorial.upgrade_buildings?.[panelKind] ?? tutorial.upgrading_buildings?.[panelKind],
+                );
                 // The sheet is closed: the tap is on the building, so the labels say that, not the sheet's action.
                 if (panelBuilding) {
                     const hint = stepTextKey(step, "_building_hint");
+                    const instruction = tapBuildingLabel(panelKind, zoomMode());
                     return {
                         ...panelBuilding,
-                        instruction: tapBuildingLabel(panelKind, zoomMode()),
-                        ...(hasText(hint) ? { hintOverride: tr(hint) } : {}),
+                        instruction,
+                        hintOverride: hasText(hint) ? tr(hint) : instruction,
                     };
                 }
                 return null;

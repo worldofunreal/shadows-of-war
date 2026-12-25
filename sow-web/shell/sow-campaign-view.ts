@@ -654,6 +654,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (hostBackdrop.parentElement !== homeParent) homeParent.insertBefore(hostBackdrop, root);
             if (hostFigure.parentElement === hostBackdrop) hostBox.insertBefore(hostFigure, hostCallout);
         }
+        cancelScheduledPortraitPanelSync();
+        clearPortraitPanelClearance();
+        lastBaseHostFront = false;
+        lastHostModal = false;
         delete hostBox.dataset.hostBehindHud;
         delete hostBox.dataset.hostUnder;
         delete hostBox.dataset.hostEra;
@@ -672,7 +676,76 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     let hostBackdrop: HTMLElement | null = null;
     let hostFrontActive = false;
     let hostFrontTimer = 0;
-    function setHostFront(front: boolean) {
+    let portraitPanelOpen = false;
+    let lastBaseHostFront = false;
+    let lastHostModal = false;
+    let portraitPanelSyncFrame = 0;
+    let portraitPanelSyncTimer = 0;
+    let portraitPanelMutationObserver: MutationObserver | null = null;
+    let portraitPanelResizeObserver: ResizeObserver | null = null;
+    let portraitObservedHud: HTMLElement | null = null;
+    const portraitObservedPanels = new Set<HTMLElement>();
+    const PORTRAIT_BOTTOM_PANEL_SELECTOR = [
+        ".sow-hud__sheet",
+        ".sow-hud__map-menu",
+        ".sow-era",
+        ".sow-policies",
+        ".sow-hud__dialog",
+        "#sow-hud [role='dialog']",
+        "#sow-hud-placement-overlay:not(.hidden) .sow-hud__placement-panel",
+    ].join(", ");
+    const PORTRAIT_FLOATING_PANEL_SELECTOR =
+        ".sow-hud__map-menu:not(.is-building-card), .sow-hud__placement-panel";
+    function mirrorHostPanelState(source: HTMLElement, target: HTMLElement) {
+        if (source.dataset.hostPanelOpen === "true") target.dataset.hostPanelOpen = "true";
+        else delete target.dataset.hostPanelOpen;
+        if (source.dataset.hostPanelTight === "true") target.dataset.hostPanelTight = "true";
+        else delete target.dataset.hostPanelTight;
+        for (const prop of ["--host-panel-height", "--host-panel-bottom", "--host-panel-bubble-bottom"]) {
+            const val = source.style.getPropertyValue(prop);
+            if (val) target.style.setProperty(prop, val);
+            else target.style.removeProperty(prop);
+        }
+    }
+    function cancelScheduledPortraitPanelSync() {
+        if (portraitPanelSyncFrame) {
+            view?.cancelAnimationFrame?.(portraitPanelSyncFrame);
+            portraitPanelSyncFrame = 0;
+        }
+        if (portraitPanelSyncTimer) {
+            clearTimeout(portraitPanelSyncTimer);
+            portraitPanelSyncTimer = 0;
+        }
+    }
+    function clearPortraitPanelClearance() {
+        portraitPanelOpen = false;
+        for (const el of [hostBox, hostBackdrop]) {
+            if (!el) continue;
+            delete el.dataset.hostPanelOpen;
+            delete el.dataset.hostPanelTight;
+            el.style.removeProperty("--host-panel-height");
+            el.style.removeProperty("--host-panel-bottom");
+            el.style.removeProperty("--host-panel-bubble-bottom");
+        }
+        if (portraitPanelResizeObserver && portraitObservedPanels.size > 0) {
+            for (const panel of portraitObservedPanels) {
+                portraitPanelResizeObserver.unobserve(panel);
+            }
+            portraitObservedPanels.clear();
+        }
+    }
+    function applyPortraitPanelMetrics(heightPx: number, bottomPx: number, bubbleBottomPx: number, tight: boolean) {
+        for (const el of [hostBox, hostBackdrop]) {
+            if (!el) continue;
+            el.dataset.hostPanelOpen = "true";
+            if (tight) el.dataset.hostPanelTight = "true";
+            else delete el.dataset.hostPanelTight;
+            el.style.setProperty("--host-panel-height", heightPx + "px");
+            el.style.setProperty("--host-panel-bottom", bottomPx + "px");
+            el.style.setProperty("--host-panel-bubble-bottom", bubbleBottomPx + "px");
+        }
+    }
+    function setHostFront(front: boolean, immediate = false) {
         if (!hostBackdrop || hostBackdrop.hidden) return;
         if (front) {
             if (hostFrontTimer) {
@@ -685,7 +758,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             // First child of stage (z-index: 3): above spotlight darkbg (2), below bubble (2, later) & hand (10).
             if (hostBackdrop.parentElement !== stage) stage.insertBefore(hostBackdrop, stage.firstChild);
         } else {
-            if (!hostFrontActive || hostFrontTimer) return;
             const drop = () => {
                 hostFrontTimer = 0;
                 hostFrontActive = false;
@@ -694,10 +766,214 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 const homeParent = root.parentElement || doc.body;
                 if (hostBackdrop.parentElement !== homeParent) homeParent.insertBefore(hostBackdrop, root);
             };
+            if (immediate) {
+                if (hostFrontTimer) {
+                    clearTimeout(hostFrontTimer);
+                    hostFrontTimer = 0;
+                }
+                if (!hostFrontActive && hostBackdrop.parentElement !== stage) return;
+                drop();
+                return;
+            }
+            if (!hostFrontActive || hostFrontTimer) return;
             // Wait for the guide dim's 220ms fade-out before dropping Six Sky back behind the HUD.
             if (reducedMotionActive() || doc.hidden || !view) drop();
             else hostFrontTimer = view.setTimeout(drop, 240);
         }
+    }
+    function syncPortraitPanelClearance(): boolean {
+        const active =
+            !destroyed &&
+            !root.hidden &&
+            root.classList.contains("has-host") &&
+            !lastHostModal &&
+            view?.matchMedia?.("(orientation: portrait)").matches === true;
+        if (!active) {
+            const hadOpen = portraitPanelOpen || hostBox.dataset.hostPanelOpen === "true";
+            if (hadOpen || portraitObservedPanels.size > 0) {
+                clearPortraitPanelClearance();
+                if (hadOpen) setHostFront(lastBaseHostFront);
+            }
+            return false;
+        }
+        const viewH = view?.innerHeight || root.clientHeight || doc.documentElement.clientHeight || 0;
+        if (viewH <= 0) {
+            if (portraitPanelOpen || portraitObservedPanels.size > 0) clearPortraitPanelClearance();
+            return false;
+        }
+        const candidates = doc.querySelectorAll<HTMLElement>(PORTRAIT_BOTTOM_PANEL_SELECTOR);
+        const visiblePanels: HTMLElement[] = [];
+        let minTop = Infinity;
+        for (const panel of candidates) {
+            if (panel.hidden) continue;
+            if (panel.closest(".hidden, [hidden], .is-closing")) continue;
+            if (panel.closest("#sow-hud-surrender-modal, #sow-hud-endgame-modal")) continue;
+            const rect = panel.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0 || rect.top >= viewH) continue;
+            const isFloating = panel.matches(PORTRAIT_FLOATING_PANEL_SELECTOR);
+            if (isFloating) {
+                if (rect.bottom < viewH * 0.55 || rect.top <= 96) continue;
+                let top = Math.max(0, rect.top);
+                if (panel.matches(".sow-hud__map-menu:not(.is-building-card)")) {
+                    const readout = panel.querySelector<HTMLElement>(".sow-hud__ring-readout");
+                    if (readout && !readout.hidden) {
+                        const readoutRect = readout.getBoundingClientRect();
+                        if (readoutRect.height > 0 && readoutRect.top > 0) {
+                            top = Math.min(top, readoutRect.top);
+                        }
+                    }
+                }
+                visiblePanels.push(panel);
+                minTop = Math.min(minTop, top);
+            } else {
+                if (rect.bottom < viewH * 0.45) continue;
+                // Compensate bottom slide-up entrance animations (e.g. translate3d(0, 26px, 0)).
+                const overshoot = Math.max(0, rect.bottom - viewH);
+                const top = Math.max(0, rect.top - overshoot);
+                visiblePanels.push(panel);
+                minTop = Math.min(minTop, top);
+            }
+        }
+        if (portraitPanelResizeObserver) {
+            const visibleSet = new Set(visiblePanels);
+            for (const panel of portraitObservedPanels) {
+                if (!visibleSet.has(panel)) {
+                    portraitPanelResizeObserver.unobserve(panel);
+                    portraitObservedPanels.delete(panel);
+                }
+            }
+            for (const panel of visiblePanels) {
+                if (!portraitObservedPanels.has(panel)) {
+                    portraitPanelResizeObserver.observe(panel);
+                    portraitObservedPanels.add(panel);
+                }
+            }
+        }
+        if (!Number.isFinite(minTop)) {
+            if (portraitPanelOpen || hostBox.dataset.hostPanelOpen === "true") {
+                clearPortraitPanelClearance();
+                setHostFront(lastBaseHostFront);
+            }
+            return false;
+        }
+        const panelHeight = Math.max(0, viewH - minTop);
+        const insetTop =
+            parseFloat(view?.getComputedStyle?.(root).getPropertyValue("--story-inset-top") || "") || 0;
+        const safeTop = Math.max(12, insetTop + 4);
+        const available = Math.max(0, minTop - safeTop);
+        const rawBubbleH = hostCallout.hidden ? 0 : hostCallout.offsetHeight;
+        const bubbleH = rawBubbleH > 0 ? Math.min(140, Math.max(48, rawBubbleH)) : 76;
+        const gap = available >= 220 ? Math.min(36, Math.max(12, available - bubbleH - 120)) : 10;
+        const desiredBubbleBottom = panelHeight + gap;
+        const topCeiling = viewH - safeTop - bubbleH - 6;
+        const rawBubbleBottom =
+            topCeiling >= panelHeight + 6
+                ? Math.min(desiredBubbleBottom, topCeiling)
+                : Math.min(panelHeight + 8, Math.max(panelHeight + 4, viewH - safeTop - 48));
+        const bubbleBottom = Math.round(Math.max(0, rawBubbleBottom));
+        const headRoom = Math.max(36, viewH - safeTop - bubbleBottom);
+        const spriteH = Math.round(Math.max(112, Math.min(220, available * 0.85, headRoom / 0.34)));
+        const spriteBottom = Math.round(bubbleBottom - spriteH * 0.66);
+        const tight = available < 155;
+        const wasOpen = portraitPanelOpen;
+        portraitPanelOpen = true;
+        applyPortraitPanelMetrics(spriteH, spriteBottom, bubbleBottom, tight);
+        if (!wasOpen || hostFrontActive) setHostFront(false, true);
+        return true;
+    }
+    function schedulePortraitPanelSync() {
+        if (destroyed || portraitPanelSyncFrame || portraitPanelSyncTimer) return;
+        if (view && typeof view.requestAnimationFrame === "function") {
+            portraitPanelSyncFrame = view.requestAnimationFrame(() => {
+                portraitPanelSyncFrame = 0;
+                syncPortraitPanelClearance();
+            });
+        } else {
+            portraitPanelSyncTimer = setTimeout(() => {
+                portraitPanelSyncTimer = 0;
+                syncPortraitPanelClearance();
+            }, 16);
+        }
+    }
+    function handlePortraitPanelLayoutEvent(event: Event) {
+        if (destroyed || root.hidden || lastHostModal) return;
+        if (event.target instanceof Element && event.target.matches(PORTRAIT_BOTTOM_PANEL_SELECTOR)) {
+            schedulePortraitPanelSync();
+        }
+    }
+    function handleViewportResize() {
+        if (destroyed || root.hidden || !root.classList.contains("has-host")) return;
+        schedulePortraitPanelSync();
+    }
+    function isPortraitPanelNode(node: Node): boolean {
+        if (!(node instanceof Element)) return false;
+        return (
+            node.matches(PORTRAIT_BOTTOM_PANEL_SELECTOR) ||
+            Boolean(node.closest(PORTRAIT_BOTTOM_PANEL_SELECTOR)) ||
+            Boolean(node.querySelector(PORTRAIT_BOTTOM_PANEL_SELECTOR))
+        );
+    }
+    function detachPortraitPanelObservers() {
+        if (portraitPanelMutationObserver) {
+            portraitPanelMutationObserver.disconnect();
+            portraitPanelMutationObserver = null;
+        }
+        if (portraitPanelResizeObserver) {
+            portraitPanelResizeObserver.disconnect();
+            portraitPanelResizeObserver = null;
+        }
+        portraitObservedPanels.clear();
+        if (portraitObservedHud) {
+            portraitObservedHud.removeEventListener("animationend", handlePortraitPanelLayoutEvent);
+            portraitObservedHud.removeEventListener("transitionend", handlePortraitPanelLayoutEvent);
+            portraitObservedHud = null;
+        }
+    }
+    function ensurePortraitPanelObservers() {
+        const hud = doc.getElementById("sow-hud");
+        if (!hud || hud === portraitObservedHud) return;
+        detachPortraitPanelObservers();
+        portraitObservedHud = hud;
+        if (typeof MutationObserver !== "undefined") {
+            portraitPanelMutationObserver = new MutationObserver((mutations) => {
+                if (destroyed || root.hidden || lastHostModal) return;
+                for (const mutation of mutations) {
+                    const target = mutation.target;
+                    if (target === hud || isPortraitPanelNode(target)) {
+                        schedulePortraitPanelSync();
+                        return;
+                    }
+                    if (mutation.type === "childList") {
+                        for (const node of mutation.addedNodes) {
+                            if (isPortraitPanelNode(node)) {
+                                schedulePortraitPanelSync();
+                                return;
+                            }
+                        }
+                        for (const node of mutation.removedNodes) {
+                            if (isPortraitPanelNode(node)) {
+                                schedulePortraitPanelSync();
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+            portraitPanelMutationObserver.observe(hud, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                attributeFilter: ["class", "hidden"],
+            });
+        }
+        if (typeof ResizeObserver !== "undefined") {
+            portraitPanelResizeObserver = new ResizeObserver(() => {
+                if (destroyed || root.hidden || lastHostModal) return;
+                schedulePortraitPanelSync();
+            });
+        }
+        hud.addEventListener("animationend", handlePortraitPanelLayoutEvent, { passive: true });
+        hud.addEventListener("transitionend", handlePortraitPanelLayoutEvent, { passive: true });
     }
     function syncHostLayer(behindHud: boolean) {
         if (behindHud) {
@@ -713,6 +989,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostBackdrop.dataset.hostIdle = hostBox.dataset.hostIdle || "none";
             hostBackdrop.dataset.hostModal = hostBox.dataset.hostModal || "false";
             hostBackdrop.dataset.hostEra = hostBox.dataset.hostEra || "false";
+            mirrorHostPanelState(hostBox, hostBackdrop);
             if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
             hostBackdrop.hidden = false;
         } else {
@@ -1072,6 +1349,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         // stay unobstructed while only her dialog/speech bubble renders on top (#sow-story).
         const isPortrait = view?.matchMedia?.("(orientation: portrait)").matches === true;
         const behindHud = !(modal && isPortrait);
+        lastHostModal = modal;
         const eraOfferOpen =
             !modal &&
             (step.guide?.target === "era_offer_card" ||
@@ -1079,6 +1357,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         hostBox.dataset.hostBehindHud = String(behindHud);
         hostBox.dataset.hostEra = String(eraOfferOpen);
         syncHostLayer(behindHud);
+        ensurePortraitPanelObservers();
 
         if (stepChanged) {
             lastHostStepId = step.id;
@@ -1193,6 +1472,9 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 reducedMotion,
             });
             hostCallout.classList.remove("is-nudged");
+        }
+        if (syncPortraitPanelClearance() && !hostCallout.hidden) {
+            schedulePortraitPanelSync();
         }
 
         if (!stepChanged && !spriteChanged) return true;
@@ -1697,12 +1979,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     }
     function positionGuideLabel(anchor: CampaignAnchor, statusOnly: boolean) {
         if (!anchor || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return;
-        const ratioGuide =
-            !statusOnly &&
-            model &&
-            model.step.guide &&
-            model.step.guide.kind === "ui" &&
-            model.step.guide.target === "attack_ratio";
+        const ratioGuide = !statusOnly && gesture.dataset.guideTarget === "attack_ratio";
         const measureKey =
             gestureCopy.textContent +
             ":" +
@@ -2093,7 +2370,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             !modal ||
             step.show_title !== false ||
             step.presentation === "chapter";
-        if (step.guide && step.guide.kind === "ui" && step.guide.target === "attack_ratio")
+        if (!context.anchor?.closePanel && step.guide?.kind === "ui" && step.guide.target === "attack_ratio")
             root.dataset.guideTarget = "attack_ratio";
         else delete root.dataset.guideTarget;
         root.classList.toggle("is-modal", modal);
@@ -2506,7 +2783,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 : null);
         renderGuideMetric(
             // Camera cues keep only the distance left to a camera target.
-            cameraCue && guideMetric?.kind !== "distance"
+            anchor?.closePanel || (cameraCue && guideMetric?.kind !== "distance")
                 ? null
                 : guideMetric,
             reducedMotion,
@@ -2581,12 +2858,18 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             placementControl || Boolean(anchor?.control?.closest?.("#sow-hud-betrayal-modal"));
         hostBox.dataset.hostUnder = String(underPanel);
         // In portrait, bottom sheets share the edge with her, so they stay on top.
+        const isPortrait = view?.matchMedia?.("(orientation: portrait)").matches === true;
         const underSheet =
-            view?.matchMedia?.("(orientation: portrait)").matches === true &&
-            (hostBox.dataset.hostEra === "true" || Boolean(anchor?.control?.closest?.(
-                ".sow-era, .sow-policies, .sow-hud__sheet, .sow-hud__map-menu.is-building-card",
-            )));
-        setHostFront(!underPanel && !underSheet && focusPanel.isDimmed);
+            isPortrait &&
+            (hostBox.dataset.hostEra === "true" ||
+                Boolean(
+                    anchor?.control?.closest?.(
+                        ".sow-era, .sow-policies, .sow-hud__sheet, .sow-hud__map-menu.is-building-card, .sow-hud__dialog",
+                    ),
+                ));
+        lastBaseHostFront = !underPanel && !underSheet && focusPanel.isDimmed;
+        syncPortraitPanelClearance();
+        setHostFront(lastBaseHostFront && !portraitPanelOpen, portraitPanelOpen);
         guideSkip.hidden = !(
             options.guideSkipLabel &&
             options.onDismiss &&
@@ -2623,13 +2906,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                     y: targetY,
                     style: step.guide.target === "warship_destination" ? "move"
                         : (anchor.landTarget || step.guide.target) === "assault" ||
+                            step.guide.target === "nuke_target_city" ||
                             anchor.landTarget === "attack" ? "attack" : "expand",
                 }
                 : null;
             // A 60px hand hanging right of its fingertip would leave the screen.
             gesture.dataset.handFlip = String(targetX + 64 > root.clientWidth);
             if (homeGuide) gesture.dataset.guideTarget = "hud_center_camera";
-            else if (step.guide.kind === "ui" && step.guide.target === "attack_ratio")
+            else if (root.dataset.guideTarget === "attack_ratio")
                 gesture.dataset.guideTarget = "attack_ratio";
             else delete gesture.dataset.guideTarget;
             gesture.dataset.guidePath =
@@ -2814,6 +3098,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     }
     root.addEventListener("click", click);
     doc.addEventListener("click", outsideClick, true);
+    view?.addEventListener("resize", handleViewportResize, { passive: true });
     ["pointerdown", "pointerup", "touchstart", "touchend", "wheel"].forEach((type) =>
         root.addEventListener(type, stop, { passive: true }),
     );
@@ -2872,6 +3157,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         repositionGuide,
         destroy() {
             releaseFocus();
+            cancelScheduledPortraitPanelSync();
+            detachPortraitPanelObservers();
             clearHomeGuideAnimation();
             clearCelebrationTimers();
             clearHostState();
@@ -2896,6 +3183,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 Boolean(options.guideSkipLabel),
             );
             doc.removeEventListener("click", outsideClick, true);
+            view?.removeEventListener("resize", handleViewportResize);
             ["pointerdown", "pointerup", "touchstart", "touchend", "wheel"].forEach((type) =>
                 root.removeEventListener(type, stop),
             );
