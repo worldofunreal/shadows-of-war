@@ -4176,7 +4176,7 @@ function maybePresentMatchGoalToast(): void {
     if (!menuFlow.canGuide() || saveProgress.holdsGuides() || menuUi.settingsOpen) return;
 
     markMatchGoalToastHandled(accountId, summary.matchId);
-    const guideVisible = Boolean(root.querySelector(".sow-menu-whisper:not([hidden])"));
+    const guideVisible = Boolean(window.SOW_menu_guide?.active);
     const directDestination = Boolean(
         menuUi.state?.menu_return?.requested_screen &&
             menuUi.state.menu_return.requested_screen !== "home",
@@ -4272,7 +4272,7 @@ function maybePresentRewards() {
             menuUi.settingsOpen ||
             menuUi.authModalOpen ||
             menuUi.missionsModalOpen ||
-            Boolean(root.querySelector(".sow-menu-whisper:not([hidden])")))
+            Boolean(window.SOW_menu_guide?.active))
     )
         dismissMatchGoalToast();
     if (menuFlow.canPresent() && !rewardAnimationRunning && pending.length) {

@@ -96,6 +96,7 @@ declare global {
         SOW_releaseHeroLoader: () => void;
         SOW_menu_flow: { canGuide(): boolean };
         SOW_menu_guide: {
+            readonly active: boolean;
             update(state: unknown, facts?: unknown): void;
             pause(): void;
         };

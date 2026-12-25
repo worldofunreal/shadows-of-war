@@ -282,9 +282,6 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 12px;
-}
-
-.sow-skin-picker__scroll {
   --sow-store-space: 16px;
 }
 

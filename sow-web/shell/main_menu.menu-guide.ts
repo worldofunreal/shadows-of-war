@@ -24,6 +24,7 @@ interface MenuGuideDependencies {
 }
 
 interface MenuGuideController {
+    readonly active: boolean;
     update(state: CampaignRecord, facts?: CampaignRecord): void;
     pause(): void;
 }
@@ -377,13 +378,13 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         const claim = [intro, rabbit].find(m => m?.completed && !m.claimed && !m.locked);
         const skins = pending("skins_entry");
         const publicGame = pending("public_entry") || skins;
-        const route = claim === rabbit ? skins : pending("post_match_missions") || publicGame;
+        const route = claim && claim === rabbit ? skins : pending("post_match_missions") || publicGame;
         const bridge = (desc: GuideDescriptor, targetKey: string, title: string, pose = "presenting") =>
             ({ ...desc, targetKey, overrideTitle: title, pose, isBridge: true });
 
         // Match participation is recorded before verified mission progress. Use
         // participation to choose the next lesson, and the mission to award the skin.
-        const onTrack = skins && rabbit && !rabbit.claimed;
+        const onTrack = skins && rabbit && !rabbit.locked && !rabbit.claimed;
         if (screen === "queue") {
             return onTrack && matchesPlayed === 1 && latestFacts.canStartRoom
                 ? bridge(skins, "menu_start_room", tr("lobbies.start_game"), "pointing")
@@ -408,11 +409,17 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             if (!latestFacts.missionsOpen && !visibleTarget(key)) return bridge(route, "menu_missions", title);
             return bridge(route, key, tr("missions.claim") + " · " + title, "celebrate");
         }
+        // Don't send a player into a fourth game while the third is being
+        // verified. They can pick their next hero and check the pass meanwhile.
+        const verifying = onTrack && matchesPlayed === 3 && !rabbit.completed &&
+            state.reward_receipts?.some((r: CampaignRecord) => r.verification_status === "pending");
         if (latestFacts.missionsOpen) {
-            return onTrack ? bridge(skins, "menu_close_missions", tr("menu.close"), "pointing") : null;
+            if (verifying) return latestFacts.missionsTab === "onboarding" ? null
+                : bridge(skins, "menu_onboarding_tab", tr("missions.tab_onboarding"));
+            return onTrack && matchesPlayed < 3 ? bridge(skins, "menu_close_missions", tr("menu.close"), "pointing") : null;
         }
         const rabbitOwned = ownsMoonRabbit(state);
-        if (matchesPlayed < 3 || (onTrack && !rabbitOwned)) {
+        if (matchesPlayed < 3 || (onTrack && !rabbitOwned && matchesPlayed === 3 && !verifying && !claim)) {
             if (!publicGame || latestFacts.skinPickerOpen) return null;
             const next = (key: string, label: string, pose = "presenting") =>
                 bridge(publicGame, key, tr(label), pose);
@@ -437,20 +444,27 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 if (latestFacts.rankedQueue !== "RankedFFA") return next("menu_ranked_picker", "profile.ranked_modes");
                 return next("menu_ranked_play", "lobbies.ranked_ffa", "scheming");
             }
-            // The public queue also works between lobby cards and when all are full.
+            // A replacement card may have arrived under the queue fallback.
+            if (publicQueue && !publicQueue.hidden && document.querySelector(UI_TARGETS.menu_lobby)) {
+                publicQueue.hidden = true;
+            }
             const key = visibleTarget("menu_lobby") ? "menu_lobby" : "menu_public_queue";
             return bridge(publicGame, key, whisperText("menu.guide.public_match.title"));
         }
 
-        if (skins && rabbitOwned && equippedSkin(state) !== "moon_rabbit") {
-            if (latestFacts.skinPickerOpen) {
+        if (skins && (rabbitOwned || verifying || (claim && claim === rabbit)) && equippedSkin(state) !== "moon_rabbit") {
+            if (latestFacts.skinPickerOpen && rabbitOwned) {
                 return bridge(skins, "menu_equip_rabbit", tr("store.equip") + " · " + moonRabbitTitle(), "celebrate");
             }
-            if (screen === "home") return bridge(skins, "menu_heroes", tr("menu.heroes"));
+            if (screen === "home") {
+                if (verifying && heroPicked) return bridge(skins, "menu_missions", tr(rabbit.title_key));
+                return bridge(skins, "menu_heroes", tr("menu.heroes"));
+            }
             if (screen === "heroes") {
                 if (!heroPicked && visibleTarget("menu_available_hero")) {
                     return bridge(skins, "menu_available_hero", whisperText("menu.guide.welcome_heroes.title"), "thinking");
                 }
+                if (!rabbitOwned) return bridge(skins, "menu_home", tr("menu.battle"));
                 return bridge(skins, "menu_skins", whisperText(skins.titleKey), "pointing");
             }
         }
@@ -538,7 +552,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         } else {
             showMenuCue("menu", guide.targetKey, control, guide.speech, guide.pose || "presenting");
         }
-        if (whisperHost) {
+        if (whisperHost && !whisperHost.hidden) {
             const rect = control.getBoundingClientRect();
             whisperHost.classList.toggle("is-left", rect.right > window.innerWidth / 2 && rect.top < 80);
         }
@@ -641,7 +655,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             sizeObserver?.observe(target);
             target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         }
-        if (candidate.isBridge) {
+        if (candidate.isBridge && matchesPlayed <= 3) {
             if (whisperHost) whisperHost.hidden = true;
             scheduleFollow();
             return;
@@ -664,8 +678,9 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     }
 
     menuRoot()?.addEventListener("submit", event => {
-        if (activeWhisper?.isBridge && activeWhisper.targetKey !== "menu_create_room" &&
-            event.target instanceof HTMLFormElement && event.target.dataset.form === "create") {
+        if (activeWhisper?.isBridge && latestFacts.matchesPlayed <= 3 &&
+            activeWhisper.targetKey !== "menu_create_room" && event.target instanceof HTMLFormElement &&
+            (event.target.dataset.form === "create" || event.target.dataset.form === "join")) {
             event.preventDefault();
             event.stopPropagation();
         }
@@ -704,7 +719,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
             if (!highlightedTarget?.contains(eventTarget)) {
                 // Keep first-run navigation on the highlighted action. Account
                 // controls, closing panels and leaving a queue remain available.
-                if (!activeWhisper.isBridge || !highlightedTarget?.isConnected ||
+                if (!activeWhisper.isBridge || latestFacts.matchesPlayed > 3 || !highlightedTarget?.isConnected ||
                     !usableTarget(highlightedTarget, key) || !eventTarget.closest("#sow-menu") ||
                     eventTarget.closest(".sow-guide-name-done, .sow-menu__name, [data-menu-overlay='system-notice']")) return;
                 const command = eventTarget.closest<HTMLElement>("[data-command]")?.dataset.command;
@@ -724,6 +739,7 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
     );
 
     return {
+        get active() { return activeWhisper !== null; },
         update(state: CampaignRecord, facts?: CampaignRecord) {
             if (!state) return;
             const nextAccount = typeof state.account_id === "string" ? state.account_id : null;
