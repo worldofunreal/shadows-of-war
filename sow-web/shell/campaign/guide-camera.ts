@@ -62,14 +62,16 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     }
     // `camera.pull_out`: end at most that far out from the zoom-in lesson's scale; never zooms in.
     const pull = Number(step.camera?.pull_out) || 0;
+    const strikeMin = Math.max(floor, strike * 0.88);
+    const strikeMax = Math.max(strike * 1.3, strike + 0.4);
     const [min, max] = pull ? [0, (Number(facts?.camera_zoom_target) || 10) * pull]
         : building ? [camera.build_zoom || 0, ceiling]
         : ship || expand ? [10, Math.max(10, opening)]
-        : zoomMode === "strike" ? [strike, strike]
+        : zoomMode === "strike" ? [strikeMin, strikeMax]
         : zoomMode === "territory" || zoomMode === "crossing" ? [opening, Math.max(opening, 10)]
         : [floor, ceiling];
     const zoom = Math.max(floor, Math.min(ceiling, Math.max(min, Math.min(max, camera.zoom))));
-    const readable = Boolean(anchor.mover) || !Number.isFinite(zoom) || Math.abs(camera.zoom - zoom) <= .05;
+    const readable = Boolean(anchor.mover) || !Number.isFinite(zoom) || Math.abs(camera.zoom - zoom) <= Math.max(0.05, zoom * 0.05);
     // Track the entity, not a changing projection or the cell under a moving ship.
     const identity = anchor.subjectId ?? (building && !hud.building_placement
         ? anchor.worldX + "," + anchor.worldY

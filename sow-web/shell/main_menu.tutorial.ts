@@ -1032,10 +1032,35 @@ interface TutorialRuntime {
 
     const TUTORIAL_CAMERA_MOVE_DELAY_MS = 110;
     let guideFrame: GuideFrame | null = null;
+    let guideWakeTimer: number | null = null;
+    let guideWakeDueAt = 0;
     let storyPending = false;
     let storySince = 0;
     const STORY_CAMERA_WAIT_MS = 4000;
+    function clearGuideWake() {
+        if (guideWakeTimer !== null) {
+            window.clearTimeout(guideWakeTimer);
+            guideWakeTimer = null;
+        }
+        guideWakeDueAt = 0;
+    }
+    function scheduleGuideWake(delayMs: number) {
+        if (typeof window.setTimeout !== "function") return;
+        const clamped = Math.max(16, Math.min(2500, Math.ceil(delayMs)));
+        const dueAt = Date.now() + clamped;
+        if (guideWakeTimer !== null && guideWakeDueAt <= dueAt + 8) return;
+        clearGuideWake();
+        const generation = runtime.generation;
+        guideWakeDueAt = dueAt;
+        guideWakeTimer = window.setTimeout(function () {
+            guideWakeTimer = null;
+            guideWakeDueAt = 0;
+            if (runtime.generation !== generation || !runtime.active || runtime.modalOpen || document.hidden || !runtime.latestHud) return;
+            update(runtime.latestHud);
+        }, clamped);
+    }
     function invalidateFrame() {
+        clearGuideWake();
         if (guideFrame) guideFrame.phase = "invalidated";
         guideFrame = null;
         clearTutorialCameraMove("guide:");
@@ -1703,15 +1728,31 @@ interface TutorialRuntime {
         }
         const busy = inputBusy;
         // Native tracking moves continuously. Readiness still requires a safe projection.
-        const request = advanceFrame(frame, subject, Date.now(), busy, moving && !nativeTracking);
+        const now = Date.now();
+        const request = advanceFrame(frame, subject, now, busy, moving && !nativeTracking);
         // The camera frames the speaker first, but it never gates the words for long.
         const framing = dialogueActive && !frame.visited && !hud.transfer && !hud.building_placement;
-        storySince = framing ? storySince || Date.now() : 0;
-        storyPending = framing && Date.now() - storySince < STORY_CAMERA_WAIT_MS;
+        storySince = framing ? storySince || now : 0;
+        storyPending = framing && now - storySince < STORY_CAMERA_WAIT_MS;
         if (!request || nativeTracking) {
+            if (!request && !nativeTracking) {
+                if (frame.phase === "settling" && frame.settleAt > 0) {
+                    scheduleGuideWake(frame.settleAt - now + 16);
+                } else if (frame.phase === "pending" || frame.phase === "lost" || frame.phase === "interrupted") {
+                    const retryAt = frame.sentAt ? frame.sentAt + Math.min(2000, 320 * frame.attempts) : 0;
+                    const due = Math.max(frame.releaseAt, frame.lostAt ? frame.lostAt + (frame.visited ? 250 : 0) : 0, retryAt);
+                    if (due > now) scheduleGuideWake(due - now + 16);
+                    else clearGuideWake();
+                } else {
+                    clearGuideWake();
+                }
+            } else {
+                clearGuideWake();
+            }
             clearTutorialCameraMove("guide:");
             return;
         }
+        clearGuideWake();
         const fields: CampaignRecord = focusWorldFields(Number(point.worldX), Number(point.worldY), subject.building);
         if (shot && !machineView.resumed && !frame.visited && !frame.attempts) {
             const from = campaignPlayer(hud, shot.from || "player");
@@ -3180,6 +3221,7 @@ interface TutorialRuntime {
                 campaign_session_id: runtime.campaignSessionId,
             });
         runtime.generation++;
+        clearGuideWake();
         clearTutorialCameraMove();
         if (runtime.machine) runtime.machine.dispose();
         observeGuidedControl(null);
