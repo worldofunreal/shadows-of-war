@@ -7,7 +7,7 @@
 import { MenuSfx } from "./audio/index.ts";
 import { avatarBackgroundCss } from "./avatar-presentation.ts";
 import { avatarImage, esc, menuUi, portalOffersSignIn, root } from "./main_menu.core.ts";
-import { hideMenuCue, showMenuCue } from "./main_menu.guide-view.ts";
+import { hideMenuCue, revealMenuTarget, showMenuCue } from "./main_menu.guide-view.ts";
 
 type Prompt = "tutorial" | "third";
 type Tour = "account" | "close";
@@ -251,19 +251,18 @@ export function createSaveProgress(deps: Dependencies) {
             coach.hidden = true;
             hideMenuCue("settings");
             if (guestState() === false) return endTour();
+        } else if (!revealMenuTarget("settings", closing ? "settings_close" : "settings_account", target)) {
+            coach.hidden = true;
         } else if (closing) {
             showMenuCue("settings", "settings_close", target, t("hud.close_settings", "Close settings"), "pointing");
         } else {
             const entering = highlighted !== target || coach.hidden;
             if (entering) {
                 highlighted = target;
-                target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
                 root.appendChild(coach);
                 coach.hidden = false;
             }
             const rect = target.getBoundingClientRect();
-            const bounds = target.closest(".sow-menu__settings-body")?.getBoundingClientRect();
-            if (bounds && (rect.bottom <= bounds.top || rect.top >= bounds.bottom)) return endTour();
             place(rect, coach);
             const next = coach.querySelector("button")!;
             showMenuCue("settings", "settings_account", next, "", "presenting", target, coach);

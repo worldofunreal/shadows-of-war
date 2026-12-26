@@ -1,3 +1,4 @@
+import { noteGuidedScroll } from "./campaign/guide-scroll.ts";
 import { fillAvatarMarkup, setAvatarImage } from "./avatar-presentation.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
 import { advanceFrame, guideSubject, newFrame, type GuideFrame } from "./campaign/guide-camera.ts";
@@ -177,7 +178,6 @@ interface TutorialRuntime {
     bootEpisode: string | null;
     lastPhase: string | null;
     modalObserver: MutationObserver | null;
-    guidedScrollStepId: string | null;
     guidedControl: HTMLElement | null;
     guidedAmountControls: HTMLElement[];
     exchangeCues: Map<string, TutorialExchangeCue>;
@@ -270,7 +270,6 @@ interface TutorialRuntime {
         bootEpisode: null,
         lastPhase: null,
         modalObserver: null,
-        guidedScrollStepId: null,
         guidedControl: null,
         guidedAmountControls: [],
         exchangeCues: new Map(),
@@ -462,7 +461,6 @@ interface TutorialRuntime {
         cameraTargetAnchor,
         renderContext,
         anchorFor,
-        revealGuidedUiTarget,
         syncTransferGuide,
         campaignPlayer,
         onMap,
@@ -2718,7 +2716,7 @@ interface TutorialRuntime {
             guidedObservedRectKey = "";
             return;
         }
-        const host = control.closest("#sow-hud-placement-panel, .sow-hud__sheet, .sow-era");
+        const host = control.closest("#sow-hud-placement-panel, .sow-hud__building-sheet-body, .sow-policies__body, .sow-hud__sheet, .sow-era");
         const targets = host && host !== control ? [control, host] : [control];
         const key = targets.map((el) => el.tagName + "#" + el.id + "." + el.className).join("|");
         if (guidedObservedControlRef === control && guidedObservedKey === key) {
@@ -2752,7 +2750,6 @@ interface TutorialRuntime {
             observeGuidedControl(null);
             runtime.view.render(null);
         } else {
-            revealGuidedUiTarget(model.step);
             const anchor =
                 precomputedAnchor !== undefined
                     ? precomputedAnchor
@@ -2826,16 +2823,16 @@ interface TutorialRuntime {
     window.addEventListener(
         "resize",
         function () {
-            runtime.guidedScrollStepId = null;
             if (runtime.active && runtime.latestHud) update(runtime.latestHud);
         },
         { passive: true },
     );
     hudRoot?.addEventListener("scroll", (event) => {
-        // A scrolled panel moves the guided control: the hand follows it, or swipes toward it.
-        if (event.target instanceof Element && (event.target.matches(".sow-hud__building-sheet-body") ||
-            (guidedObservedControlRef && event.target.contains(guidedObservedControlRef))))
-            redrawCampaign();
+        if (!(event.target instanceof Element) || !guidedObservedControlRef ||
+            !event.target.contains(guidedObservedControlRef)) return;
+        // Let a swipe finish before the tutorial clock brings a hidden action back.
+        noteGuidedScroll(event.target);
+        redrawCampaign();
     }, { capture: true, passive: true });
     // A refresh or closed tab runs no game code. Leave a flag the next boot reads as "exited the tutorial".
     const abandonKey = "sow_tutorial_abandoned";

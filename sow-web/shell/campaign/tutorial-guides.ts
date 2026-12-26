@@ -1,3 +1,4 @@
+import { revealGuidedControl } from "./guide-scroll.ts";
 import { stepDimsOutside, BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
 import type {
     CampaignDefinition,
@@ -15,6 +16,7 @@ export type TutorialAnchor = CampaignRecord & {
     offscreen?: boolean;
     cameraTracked?: boolean;
     subjectId?: string | number;
+    scrollTarget?: HTMLElement;
     /** The map building the hand asks to tap; it glows (`set_tutorial_building_glow`). */
     buildingId?: number;
     worldX?: number;
@@ -59,7 +61,6 @@ interface TutorialGuideState {
     definition: CampaignDefinition | null;
     latestHud: CampaignRecord | null;
     machine: CampaignMachine | null;
-    guidedScrollStepId: string | null;
     guidedControl: HTMLElement | null;
     guidedAmountControls: HTMLElement[];
 }
@@ -440,9 +441,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     ): TutorialAnchor | null {
         const placement = hud?.building_placement;
         const tutorial = hud?.tutorial || {};
-        const controlAnchor = (control: HTMLElement | null, instruction: string, scrollKey?: string) => {
+        const controlAnchor = (control: HTMLElement | null, instruction: string) => {
             if (!control || control.matches(":disabled") || !control.getClientRects().length) return null;
-            if (scrollKey) revealGuidedUiTarget(step, control, scrollKey);
             return { ...window.SOWCampaignView.resolveUiAnchor(control), control, instruction };
         };
         const placementPanel = "#sow-hud-placement-overlay:not(.hidden) #sow-hud-placement-panel";
@@ -594,7 +594,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const cityDock = () => controlAnchor(
             window.SOWCampaignView.resolveUiTarget("dock_city", document),
             step.guide.target === "dock_city" ? tr(step.title_key) : tr("hud.map_action_city"),
-            step.id + ":city-dock",
         );
         if (kind === "City") return cityDock();
 
@@ -643,7 +642,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (menu.building?.kind === "City" && !wrongCity) {
                 const district = card?.querySelector<HTMLElement>(`[data-select-district="${kind}"]`);
                 const name = district?.querySelector("[data-district-name]")?.textContent;
-                const button = controlAnchor(district ?? null, name || tr(step.title_key), step.id + ":" + menu.session);
+                const button = controlAnchor(district ?? null, name || tr(step.title_key));
                 if (button) return { ...button, guideState: "pick_district" };
                 const option = menu.building.district_options?.find((option: CampaignRecord) => option.kind === kind);
                 if (option?.at_limit || siteStatus === "at_limit") {
@@ -1124,7 +1123,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const control = panel?.querySelector<HTMLElement>(
             ".sow-hud__close-btn, .sow-policies__close, .sow-hud__ring-hub",
         );
-        if (!control?.getClientRects().length || control.closest(".is-closing")) return null;
+        if (!control?.getClientRects().length || control.matches(":disabled, [aria-disabled=true]") ||
+            control.closest(".is-closing")) return null;
         return { ...window.SOWCampaignView.resolveUiAnchor(control), control, closePanel: true };
     }
 
@@ -1217,6 +1217,16 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             return null;
         }
         let anchor = resolveAnchorFor(step, hud, guideFacts);
+        // Resolve the actual action first. A single objective can switch from a map building
+        // to a district or an upgrade without changing step. Hit-test only after scrolling.
+        if (anchor?.control && !anchor.waiting) {
+            const control: HTMLElement = anchor.control;
+            if (control.matches(":disabled, [aria-disabled=true]") || !control.isConnected ||
+                !control.getClientRects().length || control.closest(".is-closing")) return null;
+            const { moved, swipe } = revealGuidedControl(anchor.scrollTarget ?? control);
+            if (swipe) anchor = { ...swipe, instruction: tr("tutorial.campaign_deploy_ffa_recover_hint") };
+            else if (moved) anchor = resolveAnchorFor(step, hud, guideFacts);
+        }
         if (
             anchor &&
             !anchor.closePanel &&
@@ -1246,8 +1256,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (!intendedUiTarget || !panel?.contains(intendedUiTarget))
                 anchor = panelCloseAnchor(panel) ?? anchor;
         }
-        if (anchor?.control && (anchor.control.matches(":disabled, [aria-disabled=true]") ||
-            !anchor.control.isConnected || !anchor.control.getClientRects().length)) return null;
         if (anchor?.offscreen) anchor.dimOutside = false;
         // Every button gets the focus. A level goal is world-guided, so it dims only while its
         // upgrade button is there to tap, never during the construction wait.
@@ -1892,9 +1900,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
             )
                 return fallbackAnchor(step, tutorial);
-            revealGuidedUiTarget(step, source);
-            const scrolledAway = scrolledAwayAnchor(source);
-            if (scrolledAway) return scrolledAway;
             const handTarget = guide.target === "resource_request_card"
                 ? source.querySelector<HTMLElement>(".sow-hud__request-actions") || source
                 : source;
@@ -1918,6 +1923,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 if (!result) return null;
             }
             result.control = source;
+            if (handTarget !== source) result.scrollTarget = handTarget;
         }
         if (guide.gesture === "drag" && guide.to) {
             if (guide.kind === "world") {
@@ -1946,71 +1952,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
         }
         return result;
-    }
-
-    // The nearest panel that scrolls the control, and which way the control lies when its center
-    // is outside the panel's visible area (null while it is in view).
-    function scrollClip(control: HTMLElement) {
-        for (let node = control.parentElement; node && node !== document.body; node = node.parentElement) {
-            const style = window.getComputedStyle(node);
-            const vertical = /(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1;
-            const horizontal = /(auto|scroll)/.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
-            if (!vertical && !horizontal) continue;
-            const box = node.getBoundingClientRect();
-            const rect = control.getBoundingClientRect();
-            const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-            const direction = vertical && y > box.bottom ? "down" : vertical && y < box.top ? "up"
-                : horizontal && x > box.right ? "right" : horizontal && x < box.left ? "left" : null;
-            return { container: node, box, rect, direction };
-        }
-        return null;
-    }
-
-    // Scrolls the guided control into its panel once per step. A panel still opening is not
-    // measured yet, so the reveal waits for it instead of giving up.
-    function revealGuidedUiTarget(step: CampaignStep, control?: HTMLElement, scrollKey = step.id) {
-        if (
-            !step ||
-            !step.guide ||
-            (!control && (step.guide.kind !== "ui" || BUILDING_PICK_TARGETS[step.guide.target])) ||
-            runtime.guidedScrollStepId === scrollKey ||
-            !window.SOWCampaignView ||
-            typeof window.SOWCampaignView.resolveUiTarget !== "function"
-        )
-            return;
-        const target = control || window.SOWCampaignView.resolveUiTarget(
-            step.guide.target,
-            document,
-            runtime.episodeId || undefined,
-        );
-        if (!target || target.matches(":disabled") || !target.getClientRects().length) return;
-        if (target.closest(".is-entering, .is-closing")) return;
-        const clip = scrollClip(target);
-        if (clip?.direction) target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-        runtime.guidedScrollStepId = scrollKey;
-    }
-
-    // A control scrolled out of its panel: the hand swipes on the panel's edge toward it.
-    function scrolledAwayAnchor(control: HTMLElement): TutorialAnchor | null {
-        const clip = scrollClip(control);
-        if (!clip?.direction) return null;
-        const { box, rect, direction } = clip;
-        const inset = 36;
-        const vertical = direction === "down" || direction === "up";
-        const x = vertical ? Math.max(box.left + inset, Math.min(box.right - inset, rect.left + rect.width / 2))
-            : direction === "right" ? box.right - inset : box.left + inset;
-        const y = vertical ? (direction === "down" ? box.bottom - inset : box.top + inset)
-            : Math.max(box.top + inset, Math.min(box.bottom - inset, rect.top + rect.height / 2));
-        // Swiping against the direction brings the hidden row in, like a finger on the panel.
-        const reach = Math.min(120, (vertical ? box.height : box.width) * 0.35);
-        return {
-            x, y, width: 56, height: 56,
-            gesture: "drag",
-            toX: vertical ? x : x + (direction === "right" ? -reach : reach),
-            toY: vertical ? y + (direction === "down" ? -reach : reach) : y,
-            control,
-            instruction: tr("tutorial.campaign_deploy_ffa_recover_hint"),
-        };
     }
 
     function syncTransferGuide(step: CampaignStep | null) {
@@ -2152,7 +2093,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         cameraTargetAnchor,
         renderContext,
         anchorFor,
-        revealGuidedUiTarget,
         syncTransferGuide,
         campaignPlayer,
         onMap,

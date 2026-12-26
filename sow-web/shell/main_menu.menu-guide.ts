@@ -1,6 +1,6 @@
 import { renderHudIcon } from "./sow-icons.ts";
 import { UI_TARGETS } from "./campaign/rules.ts";
-import { hideMenuCue, showMenuCue } from "./main_menu.guide-view.ts";
+import { hideMenuCue, revealMenuTarget, showMenuCue } from "./main_menu.guide-view.ts";
 import type { TutorialAnchor } from "./campaign/tutorial-guides.ts";
 import type {
     CampaignDefinition,
@@ -532,7 +532,11 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         nameDone.textContent = tr("menu.done");
         nameDone.hidden = false;
         nameDone.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - nameDone.offsetWidth - 8)) + "px";
-        nameDone.style.top = rect.bottom + 16 + "px";
+        const viewport = window.visualViewport;
+        const top = (viewport?.offsetTop ?? 0) + 8;
+        const bottom = top + (viewport?.height ?? window.innerHeight) - 16 - nameDone.offsetHeight;
+        const y = rect.bottom + 16 <= bottom ? rect.bottom + 16 : rect.top - nameDone.offsetHeight - 16;
+        nameDone.style.top = Math.max(top, Math.min(y, bottom)) + "px";
         showMenuCue("menu", "menu_name_done", nameDone, whisperText("menu.guide.welcome_name.hint"),
             "pointing", input, nameDone);
     }
@@ -545,6 +549,10 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         if (!control.isConnected || !control.matches(UI_TARGETS[guide.targetKey]) ||
             !usableTarget(control, guide.targetKey)) {
             renderState();
+            return;
+        }
+        if (!revealMenuTarget("menu", guide.targetKey, control, scheduleFollow)) {
+            if (nameDone) nameDone.hidden = true;
             return;
         }
         if (guide.targetKey === "menu_display_name" && control instanceof HTMLInputElement) {
@@ -574,6 +582,8 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         });
     }
     window.addEventListener("resize", scheduleFollow);
+    window.visualViewport?.addEventListener("resize", scheduleFollow);
+    window.visualViewport?.addEventListener("scroll", scheduleFollow);
     const sizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(scheduleFollow) : null;
 
     function renderState() {
@@ -652,8 +662,9 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
         if (highlightedTarget !== target) {
             highlightedTarget = target;
             sizeObserver?.disconnect();
-            sizeObserver?.observe(target);
-            target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            for (let el: HTMLElement | null = target; el && el !== menuEl; el = el.parentElement) {
+                sizeObserver?.observe(el);
+            }
         }
         if (candidate.isBridge && matchesPlayed <= 3) {
             if (whisperHost) whisperHost.hidden = true;
@@ -727,7 +738,6 @@ export function createMenuGuide(dependencies: MenuGuideDependencies): MenuGuideC
                 if (command || eventTarget.closest("button, [role=button]")) {
                     event.preventDefault();
                     event.stopPropagation();
-                    highlightedTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
                     scheduleFollow();
                 }
                 return;
