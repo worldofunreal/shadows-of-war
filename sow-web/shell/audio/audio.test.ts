@@ -1,7 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { computePerspective, createRng, DORIAN_D, PENTATONIC_D, vary } from "./dsp.ts";
 import { VoiceBudgetGate } from "./engine.ts";
-import { CATEGORY_VOICE_BUDGET, CUE_REGISTRY, MAX_TOTAL_VOICES } from "./registry.ts";
+import { CATEGORY_VOICE_BUDGET, CUE_REGISTRY, MAX_TOTAL_VOICES, MAX_VOICE_LOAD } from "./registry.ts";
+import {
+    createStereoPair,
+    renderCalibratedNoiseBand,
+    renderGaborAtom,
+    RESYNTH_SR,
+} from "./resynth_kit.ts";
 import { AUDIO_EVENT_STRIDE, AudioCue, type AudioCueId } from "./types.ts";
 
 describe("Procedural Audio Registry & Protocol", () => {
@@ -86,5 +92,77 @@ describe("VoiceBudgetGate", () => {
         // After voices expire, budget recovers cleanly
         expect(gate.count(6000)).toBe(0);
         expect(CATEGORY_VOICE_BUDGET.combat).toBeGreaterThan(0);
+    });
+
+    it("steals the oldest lowest-priority voice and enforces hard caps on critical storms", () => {
+        const gate = new VoiceBudgetGate();
+        const nuke = CUE_REGISTRY[AudioCue.NukeImpact];
+        const stolen: string[] = [];
+
+        // Fill cap with mixed background and normal voices; oldest background must be stolen first.
+        gate.record("combat", 5000, 1, "normal", () => stolen.push("normal-old"), 100);
+        gate.record("combat", 5000, 1, "background", () => stolen.push("bg-new"), 300);
+        gate.record("combat", 5000, 1, "background", () => stolen.push("bg-old"), 200);
+        while (gate.count(1000) < MAX_TOTAL_VOICES + 2) {
+            gate.record("combat", 5000, 1, "foreground", () => stolen.push("fg"), 400);
+        }
+
+        // Critical nuke hits hard totalLimit (MAX_TOTAL_VOICES + 2) and steals oldest lowest-priority voice.
+        expect(gate.admit(AudioCue.NukeImpact, nuke, 1000)).toBe(true);
+        expect(stolen).toEqual(["bg-old"]);
+        gate.record("nuke", 5000, nuke.voiceWeight ?? 1, "critical", () => stolen.push("nuke-1"), 1000);
+        expect(gate.count(1000)).toBe(MAX_TOTAL_VOICES + 2);
+
+        // Critical storm with extreme voice weight cannot exceed hard loadLimit after 3 steals.
+        gate.reset();
+        const heavyLimit = MAX_VOICE_LOAD + 6;
+        for (let i = 0; i < 4; i++) {
+            gate.record("nuke", 5000, Math.ceil(heavyLimit / 4) + 2, "critical", () => stolen.push(`heavy-${i}`), 100 + i);
+        }
+        expect(gate.admit(AudioCue.NukeImpact, nuke, 2000)).toBe(true);
+        expect(gate.count(2000)).toBeLessThanOrEqual(4);
+    });
+});
+
+describe("Optimized Resynthesis Primitives", () => {
+    it("matches Math.cos Hann window within 1e-4 up to 15,000 samples", () => {
+        const len = 15000;
+        const pair = createStereoPair(len);
+        const hz = 440;
+        renderGaborAtom(pair, [0, len, hz, 100000, 50000, 0, 0]);
+        const tau = Math.PI * 2;
+        const w = (tau * hz) / RESYNTH_SR;
+        const step = tau / (len - 1);
+        let maxErrL = 0;
+        let maxErrR = 0;
+        for (let i = 0; i < len; i++) {
+            const env = 0.5 * (1 - Math.cos(step * i));
+            const refL = env * Math.cos(w * i);
+            const refR = env * 0.5 * Math.cos(w * i);
+            maxErrL = Math.max(maxErrL, Math.abs(pair.left[i] - refL));
+            maxErrR = Math.max(maxErrR, Math.abs(pair.right[i] - refR));
+        }
+        expect(maxErrL).toBeLessThan(1e-4);
+        expect(maxErrR).toBeLessThan(1e-4);
+    });
+
+    it("renders finite non-silent stereo output for calibrated noise bands", () => {
+        const hop = 192;
+        const qL = [40, 120, 220, 180, 90, 20];
+        const qR = [35, 110, 210, 175, 80, 15];
+        const len = qL.length * hop;
+        const smooth = createStereoPair(len);
+        const raw = createStereoPair(len);
+        renderCalibratedNoiseBand(smooth, len, hop, [800, 300, 12000, 100, 40, 0, qL, qR], 42, 0.04);
+        renderCalibratedNoiseBand(raw, len, hop, [800, 300, 12000, 100, 40, 0, qL, qR], 42, 1);
+        for (const pair of [smooth, raw]) {
+            let energy = 0;
+            for (let i = 0; i < len; i++) {
+                expect(Number.isFinite(pair.left[i])).toBe(true);
+                expect(Number.isFinite(pair.right[i])).toBe(true);
+                energy += pair.left[i] * pair.left[i] + pair.right[i] * pair.right[i];
+            }
+            expect(energy).toBeGreaterThan(0);
+        }
     });
 });

@@ -61,14 +61,21 @@ export function renderGaborAtom(target: StereoLayerPair, atom: GaborAtom): void 
     const bL = sL * scale;
     const bR = sR * scale;
     const step = TAU / (len - 1);
+    const cwEnv = Math.cos(step);
+    const swEnv = Math.sin(step);
+    let wx = 1;
+    let wy = 0;
     const { left, right } = target;
     for (let i = 0; i < len; i++) {
-        const env = 0.5 * (1 - Math.cos(step * i));
+        const env = 0.5 * (1 - wx);
         left[start + i] += env * (aL * x + bL * y);
         right[start + i] += env * (aR * x + bR * y);
         const nx = x * cw - y * sw;
         y = x * sw + y * cw;
         x = nx;
+        const nwx = wx * cwEnv - wy * swEnv;
+        wy = wx * swEnv + wy * cwEnv;
+        wx = nwx;
     }
 }
 
@@ -97,6 +104,12 @@ export function renderCalibratedNoiseBand(
     const warm = Math.min(2400, Math.ceil((3 * RESYNTH_SR) / Math.max(width, 25)));
     const startSmp = startFr * hop;
     const endSmp = Math.min(length, (startFr + nFr) * hop);
+    const totalOut = endSmp - startSmp;
+    if (totalOut <= 0) return;
+
+    const scale = (peak * norm) / 255;
+    const invHop = 1 / hop;
+    const inv2p31 = 1 / 2147483648;
 
     let s0 = (seedBase | 0) || 1337;
     let s1 = ((Math.imul(seedBase, 0x9e3779b1) ^ 0x5bd1e995) | 0) || 7919;
@@ -104,15 +117,16 @@ export function renderCalibratedNoiseBand(
     let Rn1 = 0, Rn2 = 0, Rx1 = 0, Rx2 = 0, Ry1 = 0, Ry2 = 0, smR = 0;
     const { left, right } = target;
 
-    for (let i = -warm; i < endSmp - startSmp; i++) {
+    // Warm-up pass (no envelope math, no output writes)
+    for (let i = 0; i < warm; i++) {
         s0 ^= s0 << 13;
         s0 ^= s0 >>> 17;
         s0 ^= s0 << 5;
         s1 ^= s1 << 13;
         s1 ^= s1 >>> 17;
         s1 ^= s1 << 5;
-        const nM = s0 / 2147483648;
-        const nS = s1 / 2147483648;
+        const nM = s0 * inv2p31;
+        const nS = s1 * inv2p31;
         const nL = nM;
         const nR = corr * nM + indep * nS;
 
@@ -123,22 +137,85 @@ export function renderCalibratedNoiseBand(
         const Rx = g * (nR - Rn2) + p * Rx1 + q * Rx2;
         const Ry = g * (Rx - Rx2) + p * Ry1 + q * Ry2;
         Rn2 = Rn1; Rn1 = nR; Rx2 = Rx1; Rx1 = Rx; Ry2 = Ry1; Ry1 = Ry;
+    }
 
-        if (i >= 0) {
-            const pos = i / hop;
-            const f0 = Math.min(nFr - 1, pos | 0);
-            const f1 = Math.min(nFr - 1, f0 + 1);
-            const frac = pos - f0;
-            const eL = ((qL[f0] + (qL[f1] - qL[f0]) * frac) / 255) * peak * norm;
-            const eR = ((qR[f0] + (qR[f1] - qR[f0]) * frac) / 255) * peak * norm;
-            if (envSmooth < 1) {
+    // Frame-by-frame output pass with hoisted envSmooth branch
+    if (envSmooth < 1) {
+        for (let fr = 0; fr < nFr; fr++) {
+            const frameBase = fr * hop;
+            if (frameBase >= totalOut) break;
+            const frameEnd = Math.min(totalOut, frameBase + hop);
+            const nextFr = fr + 1 < nFr ? fr + 1 : fr;
+            let eL = qL[fr] * scale;
+            const deL = (qL[nextFr] * scale - eL) * invHop;
+            let eR = qR[fr] * scale;
+            const deR = (qR[nextFr] * scale - eR) * invHop;
+            const outStart = startSmp + frameBase;
+            const outEnd = startSmp + frameEnd;
+            for (let idx = outStart; idx < outEnd; idx++) {
+                s0 ^= s0 << 13;
+                s0 ^= s0 >>> 17;
+                s0 ^= s0 << 5;
+                s1 ^= s1 << 13;
+                s1 ^= s1 >>> 17;
+                s1 ^= s1 << 5;
+                const nM = s0 * inv2p31;
+                const nS = s1 * inv2p31;
+                const nL = nM;
+                const nR = corr * nM + indep * nS;
+
+                const Lx = g * (nL - Ln2) + p * Lx1 + q * Lx2;
+                const Ly = g * (Lx - Lx2) + p * Ly1 + q * Ly2;
+                Ln2 = Ln1; Ln1 = nL; Lx2 = Lx1; Lx1 = Lx; Ly2 = Ly1; Ly1 = Ly;
+
+                const Rx = g * (nR - Rn2) + p * Rx1 + q * Rx2;
+                const Ry = g * (Rx - Rx2) + p * Ry1 + q * Ry2;
+                Rn2 = Rn1; Rn1 = nR; Rx2 = Rx1; Rx1 = Rx; Ry2 = Ry1; Ry1 = Ry;
+
                 smL += (eL - smL) * envSmooth;
                 smR += (eR - smR) * envSmooth;
-                left[startSmp + i] += Ly * smL;
-                right[startSmp + i] += Ry * smR;
-            } else {
-                left[startSmp + i] += Ly * eL;
-                right[startSmp + i] += Ry * eR;
+                left[idx] += Ly * smL;
+                right[idx] += Ry * smR;
+                eL += deL;
+                eR += deR;
+            }
+        }
+    } else {
+        for (let fr = 0; fr < nFr; fr++) {
+            const frameBase = fr * hop;
+            if (frameBase >= totalOut) break;
+            const frameEnd = Math.min(totalOut, frameBase + hop);
+            const nextFr = fr + 1 < nFr ? fr + 1 : fr;
+            let eL = qL[fr] * scale;
+            const deL = (qL[nextFr] * scale - eL) * invHop;
+            let eR = qR[fr] * scale;
+            const deR = (qR[nextFr] * scale - eR) * invHop;
+            const outStart = startSmp + frameBase;
+            const outEnd = startSmp + frameEnd;
+            for (let idx = outStart; idx < outEnd; idx++) {
+                s0 ^= s0 << 13;
+                s0 ^= s0 >>> 17;
+                s0 ^= s0 << 5;
+                s1 ^= s1 << 13;
+                s1 ^= s1 >>> 17;
+                s1 ^= s1 << 5;
+                const nM = s0 * inv2p31;
+                const nS = s1 * inv2p31;
+                const nL = nM;
+                const nR = corr * nM + indep * nS;
+
+                const Lx = g * (nL - Ln2) + p * Lx1 + q * Lx2;
+                const Ly = g * (Lx - Lx2) + p * Ly1 + q * Ly2;
+                Ln2 = Ln1; Ln1 = nL; Lx2 = Lx1; Lx1 = Lx; Ly2 = Ly1; Ly1 = Ly;
+
+                const Rx = g * (nR - Rn2) + p * Rx1 + q * Rx2;
+                const Ry = g * (Rx - Rx2) + p * Ry1 + q * Ry2;
+                Rn2 = Rn1; Rn1 = nR; Rx2 = Rx1; Rx1 = Rx; Ry2 = Ry1; Ry1 = Ry;
+
+                left[idx] += Ly * eL;
+                right[idx] += Ry * eR;
+                eL += deL;
+                eR += deR;
             }
         }
     }
@@ -195,7 +272,7 @@ export function buildMixedBuffer(
     return buffer;
 }
 
-/** Play a mixed stereo `AudioBuffer` into `v.out` with optional micro `playbackRate` jitter & low-pass cutoff. */
+/** Play a mixed stereo `AudioBuffer` into `v.out` with optional micro `playbackRate` jitter, low-pass cutoff, and automatic node disconnect. */
 export function playResynthBuffer(
     v: VoiceRenderCtx,
     buffer: AudioBuffer,
@@ -209,8 +286,9 @@ export function playResynthBuffer(
     src.playbackRate.setValueAtTime(rate, v.now);
     const env = v.ctx.createGain();
     env.gain.setValueAtTime(gain, v.now);
+    let lp: BiquadFilterNode | null = null;
     if (lowpassHz != null && lowpassHz < 16000) {
-        const lp = v.ctx.createBiquadFilter();
+        lp = v.ctx.createBiquadFilter();
         lp.type = "lowpass";
         lp.frequency.setValueAtTime(Math.max(180, lowpassHz), v.now);
         lp.Q.setValueAtTime(0.65, v.now);
@@ -220,6 +298,13 @@ export function playResynthBuffer(
         src.connect(env);
     }
     env.connect(v.out);
+    src.onended = () => {
+        try { src.disconnect(); } catch { /* ignore */ }
+        if (lp) {
+            try { lp.disconnect(); } catch { /* ignore */ }
+        }
+        try { env.disconnect(); } catch { /* ignore */ }
+    };
     src.start(v.now);
     v.registerDuration(buffer.duration / rate);
 }

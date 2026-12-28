@@ -1,4 +1,4 @@
-import { clamp, type VoiceRenderCtx } from "./dsp.ts";
+import { clamp, createRng, type VoiceRenderCtx } from "./dsp.ts";
 import { oscillateRange, playResynthBuffer, RESYNTH_SR, type Range } from "./resynth_kit.ts";
 
 const TAU = Math.PI * 2;
@@ -254,20 +254,94 @@ export function renderMossStepPcm(rng: () => number, intensity = 0.65): { left: 
     return finalizeWarmFoley(l, r, -27.5 + (clamp(intensity, 0.2, 1) - 0.65) * 3.0);
 }
 
-/** `AttackOrder` (Wilderness): wooden stake planted in earth + linen banner flick. */
-export function playWildernessAttack(v: VoiceRenderCtx, intensity: number, gain = 0.9): void {
-    const { left, right } = renderBannerStakePcm(v.rng, intensity);
-    const buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
-    buffer.getChannelData(0).set(left);
-    buffer.getChannelData(1).set(right);
-    playResynthBuffer(v, buffer, gain, 1.0);
+const wildAttackCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+const wildExpandCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+const variantCountCache = new WeakMap<AudioContext, number>();
+const WILD_VARIANTS = 4;
+
+/** Incrementally bakes Wilderness attack & expand variants for default quantized intensity (0.5). */
+export function* prewarmWildernessSteps(ctx: AudioContext, isMobile: boolean): Generator<void, void, void> {
+    const targetVariants = isMobile ? 2 : WILD_VARIANTS;
+    variantCountCache.set(ctx, targetVariants);
+    let atkMap = wildAttackCache.get(ctx);
+    if (!atkMap) {
+        atkMap = new Map();
+        wildAttackCache.set(ctx, atkMap);
+    }
+    let expMap = wildExpandCache.get(ctx);
+    if (!expMap) {
+        expMap = new Map();
+        wildExpandCache.set(ctx, expMap);
+    }
+    const qInt = 0.5;
+    for (let slot = 0; slot < targetVariants; slot++) {
+        const key = `${qInt}:${slot}`;
+        if (!atkMap.has(key)) {
+            const rng = createRng((0x57494c41 + Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+            const { left, right } = renderBannerStakePcm(rng, qInt);
+            const buffer = ctx.createBuffer(2, left.length, RESYNTH_SR);
+            buffer.getChannelData(0).set(left);
+            buffer.getChannelData(1).set(right);
+            atkMap.set(key, buffer);
+            yield;
+        }
+    }
+    for (let slot = 0; slot < targetVariants; slot++) {
+        const key = `${qInt}:${slot}`;
+        if (!expMap.has(key)) {
+            const rng = createRng((0x57494c45 + Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+            const { left, right } = renderMossStepPcm(rng, qInt);
+            const buffer = ctx.createBuffer(2, left.length, RESYNTH_SR);
+            buffer.getChannelData(0).set(left);
+            buffer.getChannelData(1).set(right);
+            expMap.set(key, buffer);
+            yield;
+        }
+    }
 }
 
-/** `LandExpand` (Nature): soft moss/soil step with tiny rounded dry-leaf pops. */
+/** `AttackOrder` (Wilderness): wooden stake planted in earth + linen banner flick (cached variants for mobile). */
+export function playWildernessAttack(v: VoiceRenderCtx, intensity: number, gain = 0.9): void {
+    let map = wildAttackCache.get(v.ctx);
+    if (!map) {
+        map = new Map();
+        wildAttackCache.set(v.ctx, map);
+    }
+    const qInt = Math.round(clamp(intensity, 0.2, 1) * 2) / 2;
+    const count = variantCountCache.get(v.ctx) ?? WILD_VARIANTS;
+    const slot = Math.floor(v.rng() * count);
+    const key = `${qInt}:${slot}`;
+    let buffer = map.get(key);
+    if (!buffer) {
+        const { left, right } = renderBannerStakePcm(v.rng, qInt);
+        buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
+        buffer.getChannelData(0).set(left);
+        buffer.getChannelData(1).set(right);
+        map.set(key, buffer);
+    }
+    const rate = 0.94 + v.rng() * 0.12;
+    playResynthBuffer(v, buffer, gain, rate);
+}
+
+/** `LandExpand` (Nature): soft moss/soil step with tiny rounded dry-leaf pops (cached variants for mobile). */
 export function playWildernessExpand(v: VoiceRenderCtx, intensity: number, gain = 0.48): void {
-    const { left, right } = renderMossStepPcm(v.rng, intensity);
-    const buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
-    buffer.getChannelData(0).set(left);
-    buffer.getChannelData(1).set(right);
-    playResynthBuffer(v, buffer, gain, 1.0);
+    let map = wildExpandCache.get(v.ctx);
+    if (!map) {
+        map = new Map();
+        wildExpandCache.set(v.ctx, map);
+    }
+    const qInt = Math.round(clamp(intensity, 0.2, 1) * 2) / 2;
+    const count = variantCountCache.get(v.ctx) ?? WILD_VARIANTS;
+    const slot = Math.floor(v.rng() * count);
+    const key = `${qInt}:${slot}`;
+    let buffer = map.get(key);
+    if (!buffer) {
+        const { left, right } = renderMossStepPcm(v.rng, qInt);
+        buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
+        buffer.getChannelData(0).set(left);
+        buffer.getChannelData(1).set(right);
+        map.set(key, buffer);
+    }
+    const rate = 0.94 + v.rng() * 0.12;
+    playResynthBuffer(v, buffer, gain, rate);
 }

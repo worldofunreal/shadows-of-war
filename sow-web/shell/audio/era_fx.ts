@@ -788,6 +788,9 @@ function playTake(v: VoiceRenderCtx, spec: TakeSpec, durationSec: number): void 
         const src = v.ctx.createBufferSource();
         src.buffer = buffer;
         src.connect(v.out);
+        src.onended = () => {
+            try { src.disconnect(); } catch { /* ignore */ }
+        };
         src.start(at);
     };
     v.registerDuration(durationSec);

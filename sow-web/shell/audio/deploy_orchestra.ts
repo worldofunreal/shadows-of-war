@@ -1,4 +1,4 @@
-import { type VoiceRenderCtx } from "./dsp.ts";
+import { createRng, type VoiceRenderCtx } from "./dsp.ts";
 import { DEPLOY_WARP3_DATA } from "./deploy_data.ts";
 import {
     buildMixedBuffer,
@@ -29,8 +29,11 @@ export const DEPLOY_WARP3_LAYER_RANGES: readonly [Range, Range, Range, Range] = 
 type FourLayers = [StereoLayerPair, StereoLayerPair, StereoLayerPair, StereoLayerPair];
 
 const layerCache = new WeakMap<AudioContext, FourLayers>();
+const bufferCache = new WeakMap<AudioContext, AudioBuffer[]>();
+const variantCountCache = new WeakMap<AudioContext, number>();
+const DEPLOY_VARIANTS = 4;
 
-function buildWarp3Layers(): FourLayers {
+function* buildWarp3LayersSteps(): Generator<void, FourLayers, void> {
     const N = DEPLOY_WARP3_DATA.length;
     const warp = createStereoPair(N);
     const sub = createStereoPair(N);
@@ -38,19 +41,25 @@ function buildWarp3Layers(): FourLayers {
     const debris = createStereoPair(N);
     const impactSmp = Math.round(DEPLOY_WARP3_DATA.impactSec * RESYNTH_SR);
 
-    for (const atom of DEPLOY_WARP3_DATA.atoms) {
+    const atoms = DEPLOY_WARP3_DATA.atoms;
+    for (let i = 0; i < atoms.length; i++) {
+        const atom = atoms[i];
         const center = atom[0] + atom[1] * 0.5;
         const hz = atom[2];
         const target =
             hz < 210 ? sub : center < impactSmp * 0.85 ? warp : hz >= 1800 ? debris : rocks;
         renderGaborAtom(target, atom);
+        if ((i + 1) % 24 === 0) yield;
     }
 
-    DEPLOY_WARP3_DATA.bands.forEach((band, idx) => {
+    const bands = DEPLOY_WARP3_DATA.bands;
+    for (let idx = 0; idx < bands.length; idx++) {
+        const band = bands[idx];
         const hz = band[0];
         const target = hz < 210 ? sub : hz >= 1800 ? debris : rocks;
         renderCalibratedNoiseBand(target, N, DEPLOY_WARP3_DATA.hop, band, 7241 + Math.imul(idx + 1, 0x9e3779b1));
-    });
+        if ((idx + 1) % 2 === 0) yield;
+    }
 
     // Smoothly route pre-impact mid/high build-up into `warp` so the 4 sliders stay independent.
     const cut = Math.round(DEPLOY_WARP3_DATA.impactSec * 0.78 * RESYNTH_SR);
@@ -69,6 +78,13 @@ function buildWarp3Layers(): FourLayers {
     return [warp, sub, rocks, debris];
 }
 
+function buildWarp3Layers(): FourLayers {
+    const gen = buildWarp3LayersSteps();
+    let step = gen.next();
+    while (!step.done) step = gen.next();
+    return step.value;
+}
+
 function getWarp3Layers(ctx: AudioContext): FourLayers {
     let layers = layerCache.get(ctx);
     if (!layers) {
@@ -79,23 +95,77 @@ function getWarp3Layers(ctx: AudioContext): FourLayers {
 }
 
 /**
- * Pure-code stereo Warp #3 deploy foley with infinite per-play layer oscillation.
- * Pre-renders the 4 stereo layers once per AudioContext; every deploy mixes fresh
- * min/max layer gains + subtle playbackRate jitter in < 1 ms.
+ * Incrementally bakes DeployTroops variants during idle slices, then drops the
+ * raw 4-layer scratch arrays (~1.76 MB) immediately once baked.
+ */
+export function* prewarmDeploySteps(ctx: AudioContext, isMobile: boolean): Generator<void, void, void> {
+    const targetVariants = isMobile ? 2 : DEPLOY_VARIANTS;
+    variantCountCache.set(ctx, targetVariants);
+    let buffers = bufferCache.get(ctx);
+    if (!buffers) {
+        buffers = [];
+        bufferCache.set(ctx, buffers);
+    }
+    let missing = false;
+    for (let slot = 0; slot < targetVariants; slot++) {
+        if (!buffers[slot]) {
+            missing = true;
+            break;
+        }
+    }
+    if (!missing) {
+        layerCache.delete(ctx);
+        return;
+    }
+    const layers = layerCache.get(ctx) ?? (yield* buildWarp3LayersSteps());
+    for (let slot = 0; slot < targetVariants; slot++) {
+        if (buffers[slot]) continue;
+        const rng = createRng((0x57415250 + Math.imul(slot + 1, 0x9e3779b1)) >>> 0);
+        const gains: [number, number, number, number] = [
+            oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[0]),
+            oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[1]),
+            oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[2]),
+            oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[3]),
+        ];
+        buffers[slot] = buildMixedBuffer(ctx, layers, gains, {
+            fadeInMs: 6,
+            fadeOutMs: 14,
+            masterScale: 0.34,
+        });
+        yield;
+    }
+    layerCache.delete(ctx);
+}
+
+/**
+ * Pure-code stereo Warp #3 deploy foley with cached procedural variants.
+ * Pre-renders the 4 stereo layers once per AudioContext and caches up to 4 min/max
+ * mixed AudioBuffers lazily (0 bytes allocated & < 0.02 ms per repeat play on mobile).
  */
 export function playDeployOrchestra(v: VoiceRenderCtx, gain = 0.88): void {
-    const layers = getWarp3Layers(v.ctx);
-    const gains: [number, number, number, number] = [
-        oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[0]),
-        oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[1]),
-        oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[2]),
-        oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[3]),
-    ];
-    const buffer = buildMixedBuffer(v.ctx, layers, gains, {
-        fadeInMs: 6,
-        fadeOutMs: 14,
-        masterScale: 0.34,
-    });
+    let buffers = bufferCache.get(v.ctx);
+    if (!buffers) {
+        buffers = [];
+        bufferCache.set(v.ctx, buffers);
+    }
+    const count = variantCountCache.get(v.ctx) ?? DEPLOY_VARIANTS;
+    const slot = Math.floor(v.rng() * count);
+    let buffer = buffers[slot];
+    if (!buffer) {
+        const layers = getWarp3Layers(v.ctx);
+        const gains: [number, number, number, number] = [
+            oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[0]),
+            oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[1]),
+            oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[2]),
+            oscillateRange(v.rng, DEPLOY_WARP3_LAYER_RANGES[3]),
+        ];
+        buffer = buildMixedBuffer(v.ctx, layers, gains, {
+            fadeInMs: 6,
+            fadeOutMs: 14,
+            masterScale: 0.34,
+        });
+        buffers[slot] = buffer;
+    }
     const rate = 0.96 + v.rng() * 0.08;
     playResynthBuffer(v, buffer, gain, rate);
 }

@@ -339,7 +339,12 @@ export function primeAttackFire(): void {
 }
 
 function nextTake(hits: 1 | 2): StereoLayerPair {
-    let take = ready[hits].shift() ?? heard[hits].shift();
+    const other: 1 | 2 = hits === 1 ? 2 : 1;
+    let take =
+        ready[hits].shift() ??
+        heard[hits].shift() ??
+        ready[other][0] ??
+        heard[other][0];
     if (!take) {
         const steps = job?.hits === hits ? job.steps : startTake(hits);
         if (steps === job?.steps) job = null;
@@ -358,6 +363,7 @@ interface FireState {
     live: { gain: AudioParam; level: number; endsAt: number }[];
 }
 const states = new WeakMap<AudioContext, FireState>();
+const fireBuffers = new WeakMap<AudioContext, WeakMap<StereoLayerPair, AudioBuffer>>();
 
 export function playAttackFire(v: VoiceRenderCtx, kind: number, intensity: number): void {
     const { ctx, now } = v;
@@ -369,15 +375,22 @@ export function playAttackFire(v: VoiceRenderCtx, kind: number, intensity: numbe
 
     const take = nextTake(feeding ? 1 : 2);
     primeAttackFire();
-    const buffer = ctx.createBuffer(2, take.left.length, SR);
-    buffer.getChannelData(0).set(take.left);
-    buffer.getChannelData(1).set(take.right);
+    let byTake = fireBuffers.get(ctx);
+    if (!byTake) fireBuffers.set(ctx, (byTake = new WeakMap()));
+    let buffer = byTake.get(take);
+    if (!buffer) {
+        buffer = ctx.createBuffer(2, take.left.length, SR);
+        buffer.getChannelData(0).set(take.left);
+        buffer.getChannelData(1).set(take.right);
+        byTake.set(take, buffer);
+    }
 
     const tone = TARGET_TONE[kind] ?? TARGET_TONE[CombatAudioSubtype.Nation];
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     const rate = tone.rate * oscillateRange(v.rng, ATTACK_FIRE_RANGES.pitch);
     src.playbackRate.setValueAtTime(rate, now);
+    const cleanup: AudioNode[] = [src];
     let tail: AudioNode = src;
     if (tone.lowDb !== 0) {
         for (const [type, hz, gainDb] of [["lowshelf", 220, tone.lowDb], ["highshelf", 2600, tone.highDb]] as const) {
@@ -387,6 +400,7 @@ export function playAttackFire(v: VoiceRenderCtx, kind: number, intensity: numbe
             shelf.gain.setValueAtTime(gainDb, now);
             tail.connect(shelf);
             tail = shelf;
+            cleanup.push(shelf);
         }
     }
     // Each repeat settles a little lower, so spamming orders never tires the ear.
@@ -396,9 +410,19 @@ export function playAttackFire(v: VoiceRenderCtx, kind: number, intensity: numbe
     env.gain.setValueAtTime(level, now);
     tail.connect(env);
     env.connect(v.out);
+    cleanup.push(env);
+    src.onended = () => {
+        for (let i = 0; i < cleanup.length; i++) {
+            try { cleanup[i].disconnect(); } catch { /* ignore */ }
+        }
+    };
     src.start(now);
 
     state.live = state.live.filter((voice) => voice.endsAt > now);
+    while (state.live.length >= 3) {
+        const oldest = state.live.shift()!;
+        oldest.gain.setTargetAtTime(0.0001, now, 0.006);
+    }
     for (const voice of state.live) voice.gain.setTargetAtTime(voice.level * 0.3, now, 0.05);
     state.live.push({ gain: env.gain, level, endsAt: now + buffer.duration / rate });
     // Only the hit counts against the voice budget: the flame after it is a ducked background tail.

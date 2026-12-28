@@ -1,4 +1,4 @@
-import { clamp, type VoiceRenderCtx } from "./dsp.ts";
+import { clamp, createRng, type VoiceRenderCtx } from "./dsp.ts";
 import { NUKE_DETONATION_DATA } from "./nuke_data.ts";
 import {
     createStereoPair,
@@ -24,26 +24,41 @@ export const NUKE_LAYER_RANGES: readonly [Range, Range, Range, Range] = [
 
 /** Hard cap on overlapping bomb tails so 100 bombs in 2 s never turn into low-end mud. */
 const MAX_ACTIVE_NUKES = 3;
+const NUKE_VARIANTS = 2;
 
 type FourLayers = [StereoLayerPair, StereoLayerPair, StereoLayerPair, StereoLayerPair];
 
 const layerCache = new WeakMap<AudioContext, FourLayers>();
+const bufferCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+const variantCountCache = new WeakMap<AudioContext, number>();
+const maxActiveCache = new WeakMap<AudioContext, number>();
 const activeEnds = new WeakMap<AudioContext, number[]>();
 
-function buildNukeLayers(): FourLayers {
+const NUKE_PREWARM_LEVELS: readonly number[] = [
+    NukeAudioLevel.Atom,
+    NukeAudioLevel.Hydrogen,
+    NukeAudioLevel.MirvWarhead,
+];
+
+function* buildNukeLayersSteps(): Generator<void, FourLayers, void> {
     const N = NUKE_DETONATION_DATA.length;
     const sub = createStereoPair(N);
     const shock = createStereoPair(N);
     const rumble = createStereoPair(N);
     const top = createStereoPair(N);
 
-    for (const atom of NUKE_DETONATION_DATA.atoms) {
+    const atoms = NUKE_DETONATION_DATA.atoms;
+    for (let i = 0; i < atoms.length; i++) {
+        const atom = atoms[i];
         const hz = atom[2];
         const target = hz < 140 ? sub : hz < 550 ? shock : hz < 1800 ? rumble : top;
         renderGaborAtom(target, atom);
+        if ((i + 1) % 24 === 0) yield;
     }
 
-    NUKE_DETONATION_DATA.bands.forEach((band, idx) => {
+    const bands = NUKE_DETONATION_DATA.bands;
+    for (let idx = 0; idx < bands.length; idx++) {
+        const band = bands[idx];
         const hz = band[0];
         const target = hz < 140 ? sub : hz < 550 ? shock : hz < 1800 ? rumble : top;
         // envSmooth = 0.03 kills frame-edge zipper/sizzle noise.
@@ -55,9 +70,17 @@ function buildNukeLayers(): FourLayers {
             7411 + Math.imul(idx + 1, 0x9e3779b1),
             0.03,
         );
-    });
+        if ((idx + 1) % 2 === 0) yield;
+    }
 
     return [sub, shock, rumble, top];
+}
+
+function buildNukeLayers(): FourLayers {
+    const gen = buildNukeLayersSteps();
+    let step = gen.next();
+    while (!step.done) step = gen.next();
+    return step.value;
 }
 
 function getNukeLayers(ctx: AudioContext): FourLayers {
@@ -67,6 +90,51 @@ function getNukeLayers(ctx: AudioContext): FourLayers {
         layerCache.set(ctx, layers);
     }
     return layers;
+}
+
+/**
+ * Incrementally bakes Atom / Hydrogen / MIRV nuke variants during idle slices,
+ * caps concurrent nuke tails on mobile (`2` vs `3`), and drops raw 4-layer
+ * scratch arrays (~3.37 MB) immediately once baked.
+ */
+export function* prewarmNukeSteps(ctx: AudioContext, isMobile: boolean): Generator<void, void, void> {
+    const targetVariants = isMobile ? 1 : NUKE_VARIANTS;
+    variantCountCache.set(ctx, targetVariants);
+    maxActiveCache.set(ctx, isMobile ? 2 : MAX_ACTIVE_NUKES);
+    let map = bufferCache.get(ctx);
+    if (!map) {
+        map = new Map();
+        bufferCache.set(ctx, map);
+    }
+    let missing = false;
+    for (const level of NUKE_PREWARM_LEVELS) {
+        for (let slot = 0; slot < targetVariants; slot++) {
+            if (!map.has(`${level}:${slot}`)) {
+                missing = true;
+                break;
+            }
+        }
+        if (missing) break;
+    }
+    if (!missing) {
+        layerCache.delete(ctx);
+        return;
+    }
+    const layers = layerCache.get(ctx) ?? (yield* buildNukeLayersSteps());
+    for (const level of NUKE_PREWARM_LEVELS) {
+        for (let slot = 0; slot < targetVariants; slot++) {
+            const key = `${level}:${slot}`;
+            if (map.has(key)) continue;
+            const rng = createRng((0x4e554b45 + Math.imul(level * 16 + slot + 1, 0x9e3779b1)) >>> 0);
+            const { left, right } = renderNukeImpactPcm(level, rng, layers, 1.0);
+            const buffer = ctx.createBuffer(2, left.length, RESYNTH_SR);
+            buffer.getChannelData(0).set(left);
+            buffer.getChannelData(1).set(right);
+            map.set(key, buffer);
+            yield;
+        }
+    }
+    layerCache.delete(ctx);
 }
 
 function admitConcurrentNuke(ctx: AudioContext, now: number, durSec: number): boolean {
@@ -81,7 +149,8 @@ function admitConcurrentNuke(ctx: AudioContext, now: number, durSec: number): bo
         if (ends[i] > now) ends[write++] = ends[i];
     }
     ends.length = write;
-    if (ends.length >= MAX_ACTIVE_NUKES) {
+    const cap = maxActiveCache.get(ctx) ?? MAX_ACTIVE_NUKES;
+    if (ends.length >= cap) {
         return false;
     }
     ends.push(now + Math.min(durSec, 1.8));
@@ -229,16 +298,37 @@ export function renderNukeImpactPcm(
  *   - Hard concurrent cap (MAX_ACTIVE_NUKES = 3) for mass bombardments
  */
 export function playNukeImpactFx(v: VoiceRenderCtx, level: number, intensity: number): void {
-    const durGuess = level === NukeAudioLevel.Hydrogen ? 3.85 : level === NukeAudioLevel.MirvWarhead ? 1.05 : 2.75;
+    const hydrogen = level === NukeAudioLevel.Hydrogen;
+    const mirv = level === NukeAudioLevel.MirvWarhead;
+    const durGuess = hydrogen ? 3.85 : mirv ? 1.05 : 2.75;
     if (!admitConcurrentNuke(v.ctx, v.now, durGuess)) {
         v.registerDuration(0.02);
         return;
     }
-    const layers = getNukeLayers(v.ctx);
-    const { left, right, zoomLpHz } = renderNukeImpactPcm(level, v.rng, layers, v.perspective.dryGain);
-    const buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
-    buffer.getChannelData(0).set(left);
-    buffer.getChannelData(1).set(right);
+    let map = bufferCache.get(v.ctx);
+    if (!map) {
+        map = new Map();
+        bufferCache.set(v.ctx, map);
+    }
+    const count = variantCountCache.get(v.ctx) ?? NUKE_VARIANTS;
+    const slot = Math.floor(v.rng() * count);
+    const key = `${level}:${slot}`;
+    let buffer = map.get(key);
+    if (!buffer) {
+        const layers = getNukeLayers(v.ctx);
+        const { left, right } = renderNukeImpactPcm(level, v.rng, layers, 1.0);
+        buffer = v.ctx.createBuffer(2, left.length, RESYNTH_SR);
+        buffer.getChannelData(0).set(left);
+        buffer.getChannelData(1).set(right);
+        map.set(key, buffer);
+    }
+    // Dynamic camera zoom/distance filter computed at playback time (zero buffer reallocation!).
+    const prox = clamp(v.perspective.dryGain, 0, 1);
+    const zoomLpHz = hydrogen
+        ? 390 + prox * 330
+        : mirv
+          ? 700 + prox * 750
+          : 480 + prox * 700;
     const rate = 0.96 + v.rng() * 0.08;
     const gain = 0.72 + 0.28 * clamp(intensity, 0.2, 1);
     playResynthBuffer(v, buffer, gain, rate, zoomLpHz);
