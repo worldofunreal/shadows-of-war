@@ -1195,8 +1195,8 @@ mod tests {
     }
 
     #[test]
-    fn territory_victory_requires_at_least_75_percent_across_match_modes() {
-        assert_eq!(GameConfig::default().map_control_win_percentage, 0.75);
+    fn territory_victory_requires_at_least_50_percent_across_match_modes() {
+        assert_eq!(GameConfig::default().map_control_win_percentage, 0.50);
 
         for (mode, ranked_1v1) in [
             ("FFA", false),
@@ -1204,11 +1204,11 @@ mod tests {
             ("Coop", false),
             ("FFA", true),
         ] {
-            for (leading_tiles, expected_winner) in [(74, None), (75, Some(1))] {
+            for (leading_tiles, expected_winner) in [(49, None), (50, Some(1))] {
                 let config = GameConfig {
                     game_mode: mode.into(),
                     ranked_1v1,
-                    map_control_win_percentage: 0.75,
+                    map_control_win_percentage: 0.50,
                     ..Default::default()
                 };
                 let mut state = GameState::new(42, 10, 10, config.clone());
@@ -1218,7 +1218,7 @@ mod tests {
                     for (id, team, tiles) in [
                         (1, Team::RED, 40),
                         (3, Team::RED, leading_tiles - 40),
-                        (2, Team::BLUE, 99 - leading_tiles),
+                        (2, Team::BLUE, 25),
                     ] {
                         let mut player = Player::new_human(id, format!("P{id}"), [1.0; 3], &config);
                         player.team = Some(team);
@@ -1228,7 +1228,7 @@ mod tests {
                         state.register_player(player);
                     }
                 } else {
-                    for (id, tiles) in [(1, leading_tiles), (2, 99 - leading_tiles)] {
+                    for (id, tiles) in [(1, leading_tiles), (2, 25)] {
                         let mut player = Player::new_human(id, format!("P{id}"), [1.0; 3], &config);
                         player.tile_count = tiles;
                         player.alive = true;
