@@ -6,6 +6,7 @@ mod gpu;
 mod progress;
 pub(crate) mod sfx;
 mod state;
+pub(crate) mod streaks;
 
 pub use state::*;
 

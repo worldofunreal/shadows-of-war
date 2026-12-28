@@ -1,3 +1,4 @@
+use super::streaks::{Activity, Milestone, Pool, Rotation};
 pub use crate::death_nameplate::{DeathNameplateAnimation, DeathNameplateReward};
 pub(crate) use crate::death_nameplate::{elimination_visible_to_viewer, local_gold_reward};
 use sow_render::text::{NameplateStatusSprite, PreparedText};
@@ -112,6 +113,7 @@ pub struct GuideRig {
 #[derive(Default)]
 pub struct TutorialObservation {
     // Only accepted player orders, before the Council runs in tick().
+    /// The territory touches the open sea; a lake does not count.
     pub has_shore: bool,
     /// Neutral land touches the player's border (found in the same pass as contacts, any lesson).
     pub free_land: bool,
@@ -136,6 +138,10 @@ pub struct TutorialObservation {
     pub guide_landing: Option<(u64, Option<u32>)>,
     /// The entity the crossing lesson's boats last sailed at; later boats keep aiming at it until it falls.
     pub boat_target: Option<u16>,
+    /// The shore the player's latest boat left from.
+    pub boat_origin: Option<u32>,
+    /// Shore of departure and water tile of the player's boat an enemy ship sank; the next boat clears it.
+    pub boat_sunk: Option<(u32, u32)>,
     pub seen_attacks: std::collections::HashSet<u64>,
     pub attacks_by_faction_id: std::collections::BTreeMap<String, u64>,
     pub incoming_attack_faction_ids: std::collections::BTreeSet<String>,
@@ -163,6 +169,12 @@ pub struct TutorialObservation {
     pub seen_nukes_by_kind: std::collections::BTreeMap<String, u64>,
     pub rank_target_player_id: Option<u16>,
     pub nuke_target_player_id: Option<u16>,
+    /// Where a freshly armed bomb aims on touch, in world tiles, until the finger moves the aim.
+    pub nuke_aim_start: Option<[f32; 2]>,
+    /// The finger has aimed the bomb in hand (held or dragged); arming a bomb clears it.
+    pub nuke_aimed: bool,
+    /// The Tower and the Camp the bomb and SAM lessons stay on; see `tutorial_guide_buildings`.
+    pub guide_buildings: [Option<GuideBuilding>; 2],
     pub warship_move_orders: u64,
     /// The latest move: its ships, target tile and time. Orders since the last settle.
     pub warship_move_last: Option<(Vec<u64>, u32, web_time::Instant)>,
@@ -230,10 +242,18 @@ pub struct TutorialObservation {
     pub camera_pan_last_zoom: f32,
     pub camera_pan_marker_id: Option<u16>,
     /// Per-tick cache of resolved upgrade/upgrading building anchors so camera pans only re-project.
-    pub building_anchors_cache_key: Option<(u64, u16, usize)>,
+    pub building_anchors_cache_key: Option<(u64, u16, usize, [Option<GuideBuilding>; 2])>,
     pub cached_upgrade_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
     pub cached_upgrading_buildings: Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)>,
     pub cached_top_city_military_camps: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuideBuilding {
+    pub kind: sow_core::game::BuildingKind,
+    pub id: u64,
+    /// The player opened it, rather than the lesson choosing it.
+    pub opened: bool,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq)]
@@ -930,16 +950,16 @@ impl CascadeCalloutKind {
     }
 
     /// How hard a streak callout burns at `step`: 0 (no fire) to 1. A first kill has none; kills
-    /// climb to step 8, the other streaks have three milestones, and combos stay below both.
+    /// climb to step 8, activity tiers climb to 6, and combos stay below both.
     pub(crate) fn streak_heat(self, step: u8) -> f32 {
         let step = f32::from(step);
         let heat = match self {
             Self::KillStreak | Self::MultiKill => (step - 1.0) / 7.0,
-            Self::NuclearStreak => 0.45 * step,
+            Self::NuclearStreak => 0.23 * step,
             Self::NavalStreak
             | Self::UpgradeStreak
             | Self::StructureCaptureStreak
-            | Self::LandingStreak => 0.3 * step,
+            | Self::LandingStreak => (step - 1.0) * 0.20,
             Self::AttackCombo => 0.15 + 0.12 * (step - 1.0),
             _ => 0.0,
         };
@@ -997,82 +1017,6 @@ impl StreakCategory {
         }
     }
 
-    fn initial_activity_milestones(self) -> &'static [u32] {
-        match self {
-            Self::NavalSink | Self::BuildingCapture | Self::TransportLanding => &[3, 6, 10],
-            Self::NuclearDetonation => &[2, 4],
-            Self::BuildingUpgrade => &[5, 15, 30],
-            _ => &[],
-        }
-    }
-
-    fn first_repeating_activity_milestone(self) -> u32 {
-        // Reserve streak callouts for intentional milestones instead of repeating every 8 actions.
-        u32::MAX
-    }
-
-    fn activity_step(self, milestone: u32) -> u8 {
-        let milestones = self.initial_activity_milestones();
-        let step = milestones
-            .iter()
-            .position(|&candidate| candidate == milestone)
-            .map_or_else(
-                || {
-                    milestones.len() as u32
-                        + (milestone - self.first_repeating_activity_milestone()) / 8
-                        + 1
-                },
-                |index| index as u32 + 1,
-            );
-        step.min(8) as u8
-    }
-
-    fn activity_title(self, milestone: u32) -> &'static str {
-        const INDUSTRIAL_OVATIONS: [&str; 4] = [
-            "SKYSCRAPER FEVER!",
-            "CONCRETE EMPIRE!",
-            "TAXES WELL SPENT!",
-            "ARCHITECT GONE WILD!",
-        ];
-        const AMPHIBIOUS_OVATIONS: [&str; 4] = [
-            "AMPHIBIOUS OVERLORD!",
-            "COASTLINE CONQUEROR!",
-            "WATERWAY TYRANT!",
-            "THE SEA IS YOURS!",
-        ];
-        match (self, milestone) {
-            (Self::NavalSink, 1) => "FLEET HUNTER!",
-            (Self::NavalSink, 2) => "DOUBLE SINK!",
-            (Self::NavalSink, 3) => "TRIPLE SINK!",
-            (Self::NavalSink, 5) => "FLEET WRECKER!",
-            (Self::NavalSink, _) => "ADMIRAL!",
-            (Self::NuclearDetonation, 1) => "NUCLEAR STRIKE!",
-            (Self::NuclearDetonation, 2) => "DOUBLE DETONATION!",
-            (Self::NuclearDetonation, _) => "ARMAGEDDON!",
-            (Self::BuildingUpgrade, 1) => "BUILDER!",
-            (Self::BuildingUpgrade, 5) => "INDUSTRIAL RUSH!",
-            (Self::BuildingUpgrade, 10) => "MASTER BUILDER!",
-            (Self::BuildingUpgrade, 20) => "INDUSTRIAL TYCOON!",
-            (Self::BuildingUpgrade, milestone) if milestone >= 58 => {
-                INDUSTRIAL_OVATIONS[((milestone - 58) / 8) as usize % INDUSTRIAL_OVATIONS.len()]
-            }
-            (Self::BuildingUpgrade, _) => "MEGAPROJECT!",
-            (Self::BuildingCapture, 1) => "CONQUEROR!",
-            (Self::BuildingCapture, 2) => "DOUBLE CAPTURE!",
-            (Self::BuildingCapture, 3) => "TRIPLE CAPTURE!",
-            (Self::BuildingCapture, 5) => "DOMINATOR!",
-            (Self::BuildingCapture, _) => "EMPIRE BREAKER!",
-            (Self::TransportLanding, 1) => "BEACHHEAD!",
-            (Self::TransportLanding, 2) => "TWO-FRONT INVASION!",
-            (Self::TransportLanding, 3) => "INVASION FORCE!",
-            (Self::TransportLanding, 5) => "AMPHIBIOUS DOMINANCE!",
-            (Self::TransportLanding, milestone) if milestone >= 8 => {
-                AMPHIBIOUS_OVATIONS[((milestone - 8) / 8) as usize % AMPHIBIOUS_OVATIONS.len()]
-            }
-            _ => "",
-        }
-    }
-
     fn activity_callout_kind(self) -> Option<CascadeCalloutKind> {
         match self {
             Self::NavalSink => Some(CascadeCalloutKind::NavalStreak),
@@ -1115,7 +1059,7 @@ impl AttackComboPosture {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AttackComboFeedback {
     pub target_owner: u16,
-    pub orders: u32,
+    pub title: &'static str,
     pub troops: f64,
     pub posture: AttackComboPosture,
     pub last_at: Instant,
@@ -1305,19 +1249,19 @@ struct KillStreakState {
     count: u16,
     multi_kill_count: u8,
     last_kill_at: Option<web_time::Instant>,
-    rampage_announced: bool,
+    rampage_earned: bool,
 }
 
 #[derive(Clone, Debug, Default)]
-struct TimedActivityStreak {
-    count: u32,
-    last_at: Option<web_time::Instant>,
-}
-
-#[derive(Clone, Debug)]
 pub struct CombatStreakTracker {
     kills: KillStreakState,
-    activities: HashMap<(StreakCategory, u16), TimedActivityStreak>,
+    activities: HashMap<(StreakCategory, u16), Activity>,
+    pub(crate) rotation: Rotation,
+    last_activity: Option<(Instant, u8)>,
+    activity_shown: HashMap<StreakCategory, (Instant, u8)>,
+    last_capture: Option<Instant>,
+    pub(crate) mirv_splits: Vec<(u64, u32)>,
+    pub(crate) pending_salvo: Option<(u64, u32)>,
     advance_by_owner: HashMap<u16, TileAdvanceStreak>,
     attack_by_owner: HashMap<u16, AttackOrderStreak>,
 }
@@ -1340,22 +1284,12 @@ struct TileAdvanceStreak {
     last_at: Option<web_time::Instant>,
 }
 
+// Let a burst resolve to one title before its first frame.
+const ACTIVITY_GATHER: Duration = Duration::from_millis(220);
 const MULTI_KILL_WINDOW_SECS: f32 = 6.5;
-const ACTIVITY_STREAK_WINDOW_SECS: f32 = 15.0;
 const ADVANCE_STREAK_WINDOW_SECS: f32 = 4.5;
 const INITIAL_ADVANCE_MILESTONE: u32 = 50;
 pub(crate) const ATTACK_COMBO_WINDOW: Duration = Duration::from_millis(850);
-
-impl Default for CombatStreakTracker {
-    fn default() -> Self {
-        Self {
-            kills: KillStreakState::default(),
-            activities: HashMap::new(),
-            advance_by_owner: HashMap::new(),
-            attack_by_owner: HashMap::new(),
-        }
-    }
-}
 
 impl Default for TileAdvanceStreak {
     fn default() -> Self {
@@ -1386,34 +1320,6 @@ fn attack_combo_tier(orders: u32) -> Option<usize> {
     ATTACK_COMBO_MILESTONES.iter().position(|&m| m == orders)
 }
 
-fn attack_combo_tier_index(orders: u32) -> usize {
-    ATTACK_COMBO_MILESTONES
-        .iter()
-        .rposition(|&m| orders >= m)
-        .unwrap_or(0)
-}
-
-/// Title for the highest milestone reached; the copy adapts to offense vs defense pressure.
-pub(crate) fn attack_combo_title(orders: u32, posture: AttackComboPosture) -> &'static str {
-    let tier = attack_combo_tier_index(orders);
-    match posture {
-        AttackComboPosture::Offense => ["BARRAGE!", "STAMPEDE!"][tier],
-        AttackComboPosture::Defense => ["HOLD THE LINE!", "NOT ONE STEP BACK!"][tier],
-        AttackComboPosture::HeavyDefense => ["BRACE FOR IMPACT!", "LAST STAND!"][tier],
-    }
-}
-
-fn multi_conquest_callout(count: u8) -> Option<(&'static str, u8)> {
-    match count {
-        0 | 1 => None,
-        2 => Some(("DOUBLE KILL!", 2)),
-        3 => Some(("TRIPLE KILL!", 4)),
-        4 => Some(("QUADRA KILL!", 6)),
-        5 => Some(("PENTA KILL!", 8)),
-        _ => Some(("RAMPAGE!", 8)),
-    }
-}
-
 fn conquest_streak_callout(
     streak: u16,
     _gender: Option<sow_data::geo_entities::Gender>,
@@ -1427,7 +1333,8 @@ fn conquest_streak_callout(
         5 => Some(("MONSTER KILL!", 5)),
         6 => Some(("GODLIKE!", 6)),
         7 => Some(("LEGENDARY!", 7)),
-        _ => Some(("BEYOND GODLIKE!", 8)),
+        8 => Some(("BEYOND GODLIKE!", 8)),
+        _ => None,
     }
 }
 
@@ -1479,64 +1386,88 @@ impl CombatStreakTracker {
         };
         streak.last_kill_at = Some(now);
 
-        if let Some((label, min_step)) = multi_conquest_callout(streak.multi_kill_count)
-            && (label != "RAMPAGE!" || !streak.rampage_announced)
-        {
-            streak.rampage_announced |= label == "RAMPAGE!";
-            return Some((label, min_step, CascadeCalloutKind::MultiKill, category));
+        let multi = streak.multi_kill_count;
+        // Progress follows the original achievement, independently of copy and staging.
+        if (streak.count == 3 && multi == 1) || multi == 6 {
+            streak.rampage_earned = true;
         }
-        let (label, min_step) = conquest_streak_callout(streak.count, gender)?;
-        streak.rampage_announced |= label == "RAMPAGE!";
-        Some((label, min_step, CascadeCalloutKind::KillStreak, category))
+        let rapid = match multi {
+            2 => Some((self.rotation.draw(Pool::Double), 2)),
+            3 => Some((self.rotation.draw(Pool::Triple), 4)),
+            4 => Some(("QUADRA KILL!", 6)),
+            5 => Some(("PENTA KILL!", 8)),
+            n if n == 7 || n % 10 == 0 => Some((self.rotation.draw(Pool::Multi), 8)),
+            _ => None,
+        };
+        if let Some((label, step)) = rapid {
+            return Some((label, step, CascadeCalloutKind::MultiKill, category));
+        }
+        // A rapid sequence has its own cadence. Don't fill its quiet beats with
+        // cumulative titles such as GODLIKE between PENTA and the seventh kill.
+        if multi > 1 {
+            return None;
+        }
+        let (label, step) = match streak.count {
+            12 | 16 => (self.rotation.draw(Pool::Legend), 8),
+            n if n >= 24 && n % 8 == 0 => (self.rotation.draw(Pool::Legend), 8),
+            _ => conquest_streak_callout(streak.count, gender)?,
+        };
+        Some((label, step, CascadeCalloutKind::KillStreak, category))
     }
 
-    /// Each (category, owner) keeps its own count and 30 s window. Streaks not tied to a
-    /// player (naval, nuclear, upgrades, landings) pass owner 0.
-    pub fn record_activity(
+    pub(crate) fn earned_rampage(&self) -> bool {
+        self.kills.rampage_earned
+    }
+
+    /// Building captures have one independent streak per defender. Other activities use 0.
+    pub(crate) fn record_activity(
         &mut self,
         category: StreakCategory,
         owner: u16,
         amount: u32,
-        now: web_time::Instant,
-    ) -> Option<(&'static str, u8)> {
-        let milestones = category.initial_activity_milestones();
-        if amount == 0 || milestones.is_empty() {
+        now: Instant,
+    ) -> Option<Milestone> {
+        if amount == 0 {
             return None;
         }
-        let streak = self.activities.entry((category, owner)).or_default();
-        if streak.last_at.is_some_and(|last| {
-            now.saturating_duration_since(last).as_secs_f32() >= ACTIVITY_STREAK_WINDOW_SECS
-        }) {
-            *streak = TimedActivityStreak::default();
-        }
-        let previous = streak.count;
-        streak.count = streak.count.saturating_add(amount);
-        streak.last_at = Some(now);
+        self.activities
+            .entry((category, owner))
+            .or_default()
+            .add(category, amount, None, now)
+    }
 
-        let crossed = milestones
-            .iter()
-            .enumerate()
-            .filter(|(_, milestone)| previous < **milestone && **milestone <= streak.count)
-            .map(|(_, milestone)| *milestone)
-            .last()
-            .map(|milestone| (milestone, category.activity_step(milestone)));
-        let repeat_start = category.first_repeating_activity_milestone();
-        let repeated = (streak.count >= repeat_start)
-            .then(|| repeat_start + ((streak.count - repeat_start) / 8) * 8)
-            .filter(|&milestone| previous < milestone)
-            .map(|milestone| (milestone, category.activity_step(milestone)));
-        let (milestone, step) = match (crossed, repeated) {
-            (Some(first), Some(second)) => {
-                if first.0 >= second.0 {
-                    first
-                } else {
-                    second
-                }
-            }
-            (Some(crossed), None) | (None, Some(crossed)) => crossed,
-            (None, None) => return None,
-        };
-        Some((category.activity_title(milestone), step))
+    pub(crate) fn record_captures(
+        &mut self,
+        owner: u16,
+        count: u32,
+        kind: Option<sow_core::game::BuildingKind>,
+        now: Instant,
+    ) -> Option<Milestone> {
+        let category = StreakCategory::BuildingCapture;
+        self.activities
+            .entry((category, owner))
+            .or_default()
+            .add(category, count, kind, now)
+    }
+
+    pub(crate) fn can_celebrate(&self, category: StreakCategory, step: u8, now: Instant) -> bool {
+        // A new opponent doesn't buy another common banner. Bigger milestones can escalate.
+        !self.last_activity.is_some_and(|(last, tier)| {
+            let elapsed = now.saturating_duration_since(last);
+            elapsed < Duration::from_millis(2100) && (step <= tier || elapsed >= ACTIVITY_GATHER)
+        }) && !self
+            .activity_shown
+            .get(&category)
+            .is_some_and(|&(last, tier)| {
+                step <= tier && now.saturating_duration_since(last) < Duration::from_secs(7)
+            })
+    }
+
+    pub(crate) fn begins_capture_burst(&mut self, now: Instant) -> bool {
+        // Only the opening capture needs a routine cue. Each capture extends the burst.
+        self.last_capture
+            .replace(now)
+            .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(2))
     }
 
     pub fn record_advance(
@@ -1578,7 +1509,7 @@ impl CombatStreakTracker {
         attack: &sow_core::intent::AttackCommitment,
         now: Instant,
         sim_ms: f64,
-    ) -> (&AttackOrderStreak, bool) {
+    ) -> &AttackOrderStreak {
         let fresh = || AttackOrderStreak {
             initial_reserve: attack.reserve_before,
             troops: 0.0,
@@ -1597,7 +1528,6 @@ impl CombatStreakTracker {
         if reset {
             *streak = fresh();
         }
-        let prev_posture = streak.posture;
         streak.troops += attack.troops;
         streak.orders = streak.orders.saturating_add(1);
         streak.last_at = now;
@@ -1616,8 +1546,7 @@ impl CombatStreakTracker {
         } else {
             streak.posture = AttackComboPosture::Offense;
         }
-        let posture_changed = !reset && streak.orders > 1 && streak.posture != prev_posture;
-        (streak, posture_changed)
+        streak
     }
 }
 
@@ -1873,7 +1802,7 @@ impl UiState {
         if !attack.reserve_before.is_finite() || attack.reserve_before <= 0.0 {
             return;
         }
-        let (streak, posture_changed) = self
+        let streak = self
             .combat_streaks
             .record_attack_order(&attack, now, sim_ms);
         let orders = streak.orders;
@@ -1888,30 +1817,35 @@ impl UiState {
             Some(contribution),
             now,
         );
-        let combo = AttackComboFeedback {
-            target_owner: attack.target_owner,
-            orders,
-            troops: total,
-            posture,
-            last_at: now,
-        };
-        let milestone_tier = attack_combo_tier(orders);
-        if milestone_tier.is_none() && !(posture_changed && orders >= 3) {
+        // Updating the running amount must never reroll the title or replay its entrance.
+        let Some(tier) = attack_combo_tier(orders) else {
             if let Some(index) = self.world_feedback.iter().position(|notice| {
-                matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
+                matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == attack.target_owner))
             }) {
                 if orders < 3 {
                     self.world_feedback.remove(index);
-                } else if let WorldFeedback::Callout(callout) = &mut self.world_feedback[index] {
-                    callout.attack_combo = Some(combo);
-                    callout.icon = Some(posture.icon());
+                } else if let WorldFeedback::Callout(callout) = &mut self.world_feedback[index]
+                    && let Some(combo) = &mut callout.attack_combo
+                {
+                    combo.troops = total;
+                    combo.last_at = now;
                     callout.prepared_label = None;
                 }
             }
             return;
-        }
-        let tier = milestone_tier.unwrap_or_else(|| attack_combo_tier_index(orders));
-
+        };
+        let pool = match posture {
+            AttackComboPosture::Offense => Pool::Offense,
+            AttackComboPosture::Defense => Pool::Defense,
+            AttackComboPosture::HeavyDefense => Pool::Heavy,
+        };
+        let combo = AttackComboFeedback {
+            target_owner: attack.target_owner,
+            title: self.combat_streaks.rotation.draw(pool),
+            troops: total,
+            posture,
+            last_at: now,
+        };
         self.world_feedback.retain(|notice| {
             !matches!(notice, WorldFeedback::Callout(c) if c.attack_combo.is_some_and(|active| active.target_owner == combo.target_owner))
         });
@@ -1922,7 +1856,7 @@ impl UiState {
             Some(posture.icon()),
             now,
         );
-        callout.chain_step = [1, 2, 4, 6, 7, 8][tier];
+        callout.chain_step = tier as u8 + 1;
         callout.ring_radius = 20.0 + 22.0 * intensity;
         callout.screen_offset_y = -68.0;
         callout.sound_pending = true;
@@ -2173,14 +2107,14 @@ impl UiState {
         let mut callout = CascadeCallout::new(world, String::new(), kind, icon, now);
         callout.chain_step = self.advance_cascade(chain_override, now);
         callout.ring_radius = ring_radius;
-        self.stage_cascade_callout(callout, now, label);
+        self.stage_cascade_callout(callout, now, |_| label());
     }
 
     fn stage_cascade_callout(
         &mut self,
         mut next: CascadeCallout,
         now: Instant,
-        label: impl FnOnce() -> String,
+        label: impl FnOnce(&mut Rotation) -> String,
     ) -> bool {
         let priority = next.kind.cascade_priority();
         let next_is_side = matches!(
@@ -2220,20 +2154,23 @@ impl UiState {
                 continue;
             }
             if next.kind.is_streak() && current.kind.is_streak() {
-                if next.streak_category == current.streak_category {
-                    // Keep one callout per category and replace its text with the newest tier.
-                    waiting = Some(index);
-                    next.chain_step = next.chain_step.max(current.chain_step);
-                    if current.start_time > now {
-                        // Not shown yet (a held nuke ovation): the newest event sets when and where.
-                        next.start_time = next.start_time.max(current.start_time);
-                    } else {
-                        next.start_time = current.start_time;
-                        next.world = current.world;
-                        next.screen_offset_y = current.screen_offset_y;
+                // Let a visible title finish. Keep at most one pending celebration, at
+                // its own anchor, so a fresh front never inherits the previous location.
+                let rank = |c: &CascadeCallout| (c.kind.is_kill_streak(), c.chain_step);
+                if current.start_time > now {
+                    // Penta, seven and ten rapid kills all use maximum heat. A larger
+                    // multi still supersedes its predecessor before the first frame.
+                    let larger_multi = next.kind == CascadeCalloutKind::MultiKill
+                        && current.kind == next.kind
+                        && next.chain_step == 8;
+                    if !larger_multi && rank(&next) <= rank(current) {
+                        return false;
                     }
+                    waiting = Some(index);
                 } else {
-                    // Independent streak categories wait their turn instead of hiding one another.
+                    if !next.kind.is_kill_streak() && rank(&next) <= rank(current) {
+                        return false;
+                    }
                     free_at = free_at
                         .max(current.start_time + Duration::from_secs_f32(current.kind.duration()));
                 }
@@ -2248,28 +2185,15 @@ impl UiState {
                 return false;
             }
             if current_priority == priority {
-                if next.kind.is_streak() {
-                    // Upgrade in place: keep the higher tier and restart the reveal so a
-                    // sustained kill burst always shows the current best title instead of
-                    // being dropped.
-                    next.chain_step = next.chain_step.max(current.chain_step);
-                    next.start_time = now;
-                    next.world = current.world;
-                    next.screen_offset_y = current.screen_offset_y;
-                } else {
-                    // Upgrades share the first reveal time so a sustained burst cannot defer it forever.
-                    next.start_time = current.start_time;
-                }
+                next.start_time = current.start_time;
             }
             waiting = Some(index);
         }
         if let Some(index) = waiting {
             self.world_feedback.remove(index);
         }
-        if !next.kind.is_streak() || waiting.is_none() {
-            next.start_time = next.start_time.max(free_at);
-        }
-        next.label = label();
+        next.start_time = next.start_time.max(free_at);
+        next.label = label(&mut self.combat_streaks.rotation);
         self.push_world_feedback(WorldFeedback::Callout(next), now)
     }
 
@@ -2321,15 +2245,23 @@ impl UiState {
         callout.chain_step = min_step;
         callout.ring_radius = 27.0 + 4.0 * f32::from(min_step.min(5));
         callout.screen_offset_y = if has_gold_reward { 62.0 } else { 25.0 };
-        let staged = self.stage_cascade_callout(callout, now, || label.to_string());
+        let staged = self.stage_cascade_callout(callout, now, |_| {
+            if kind == CascadeCalloutKind::MultiKill && multi_kill >= 7 {
+                format!("{label} x{multi_kill}")
+            } else if kind == CascadeCalloutKind::KillStreak && streak > 8 {
+                format!("{label} x{streak}")
+            } else {
+                label.to_string()
+            }
+        });
         Some((label, staged, streak, multi_kill))
     }
 
     pub(crate) fn push_streak_callout(
         &mut self,
         category: StreakCategory,
-        label: impl Into<String>,
-        chain_step: u8,
+        hit: Milestone,
+        bonus: Option<u32>,
         world: [f32; 2],
         icon: CascadeIcon,
         start: web_time::Instant,
@@ -2338,13 +2270,29 @@ impl UiState {
         let Some(kind) = category.activity_callout_kind() else {
             return false;
         };
+        let start = start.max(now + ACTIVITY_GATHER);
         let mut callout = CascadeCallout::new(world, String::new(), kind, Some(icon), start);
         callout.streak_category = Some(category);
-        callout.chain_step = chain_step;
-        callout.ring_radius = 27.0 + 4.0 * f32::from(chain_step.min(5));
-        self.advance_cascade(Some(chain_step), now);
-        let label = label.into();
-        self.stage_cascade_callout(callout, now, move || label)
+        callout.chain_step = hit.step;
+        callout.ring_radius = 19.0 + 5.0 * f32::from(hit.step);
+        let staged = self.stage_cascade_callout(callout, now, |rotation| {
+            let title = rotation.draw(hit.pool);
+            if let Some(amount) = bonus {
+                format!(
+                    "{title} +{}",
+                    crate::utils::format_number(f64::from(amount))
+                )
+            } else {
+                format!("{title} x{}", hit.count)
+            }
+        });
+        if staged {
+            self.combat_streaks.last_activity = Some((now, hit.step));
+            self.combat_streaks
+                .activity_shown
+                .insert(category, (now, hit.step));
+        }
+        staged
     }
 
     pub(crate) fn record_territory_advance(
@@ -2377,7 +2325,7 @@ impl UiState {
         callout.chain_step = self.advance_cascade(None, now);
         callout.ring_radius = 26.0;
         callout.milestone = true;
-        self.stage_cascade_callout(callout, now, || format!("+{milestone} TILES"));
+        self.stage_cascade_callout(callout, now, |_| format!("+{milestone} TILES"));
     }
 
     pub(crate) fn trigger_viewport_alert(&mut self, kind: ViewportAlertKind) {
@@ -2606,7 +2554,7 @@ mod cascade_tests {
         let mut tracker = CombatStreakTracker::default();
         let t0 = web_time::Instant::now();
 
-        // Early kills celebrate individually; the top title repeats at eight-kill intervals.
+        // Early kills celebrate individually. The ninth kill is between milestones.
         assert_eq!(
             tracker.record_kill(PlayerType::Human, Some(Gender::Female), t0),
             Some((
@@ -2726,12 +2674,7 @@ mod cascade_tests {
                 Some(Gender::Female),
                 t0 + Duration::from_secs(65)
             ),
-            Some((
-                "BEYOND GODLIKE!",
-                8,
-                CascadeCalloutKind::KillStreak,
-                StreakCategory::HumanElimination
-            ))
+            None
         );
 
         tracker.reset();
@@ -2805,7 +2748,11 @@ mod cascade_tests {
         );
         assert_eq!(
             tracker.record_activity(StreakCategory::NavalSink, 0, 2, t0 + Duration::from_secs(5)),
-            Some(("TRIPLE SINK!", 1))
+            Some(Milestone {
+                pool: Pool::Sink,
+                step: 1,
+                count: 3
+            })
         );
         assert_eq!(
             tracker.record_activity(
@@ -2814,15 +2761,19 @@ mod cascade_tests {
                 5,
                 t0 + Duration::from_secs(1)
             ),
-            Some(("INDUSTRIAL RUSH!", 1))
+            Some(Milestone {
+                pool: Pool::Upgrade,
+                step: 1,
+                count: 5
+            })
         );
-        // Idle gap beyond 15 s resets the activity window.
+        // Each idle gap exceeds the respective activity window.
         assert_eq!(
             tracker.record_activity(
                 StreakCategory::BuildingUpgrade,
                 0,
                 1,
-                t0 + Duration::from_secs(17)
+                t0 + Duration::from_secs(22)
             ),
             None
         );
@@ -2831,7 +2782,7 @@ mod cascade_tests {
                 StreakCategory::NavalSink,
                 0,
                 1,
-                t0 + Duration::from_secs(22)
+                t0 + Duration::from_secs(31)
             ),
             None
         );
@@ -2846,7 +2797,11 @@ mod cascade_tests {
                 1,
                 t0 + Duration::from_secs(2)
             ),
-            Some(("DOUBLE DETONATION!", 1))
+            Some(Milestone {
+                pool: Pool::Nuclear,
+                step: 1,
+                count: 2
+            })
         );
     }
 

@@ -748,7 +748,9 @@ pub(super) fn render(
         ui.app.settings_state.graphics_quality,
     );
     let size = PROGRESS_BAR_SIZE.map(|axis| axis * sf);
-    let show_bars = lod.shows_progress_bars();
+    // Bars cover the building sprites: none while the tutorial asks to tap a building.
+    let tap_target = ui.tutorial_active && ui.tutorial_building_glow.is_some();
+    let show_bars = lod.shows_progress_bars() && !tap_target;
     let max_bars = if show_bars {
         MAX_PROGRESS_BARS_VISIBLE
     } else {
@@ -814,7 +816,9 @@ pub(super) fn render(
     if placed_count < max_bars {
         let mut worst: Option<(usize, CandidateWork)> = None;
         for &entry in cache.active_work() {
+            // Its own color already shows the recovery; the seconds wait for a tap or hover.
             if entry.in_port_panel
+                || entry.recovering
                 || Some(entry.id) == selected_id
                 || Some(entry.id) == hovered_id
                 || entry.bx < view_min[0]
@@ -867,8 +871,7 @@ pub(super) fn render(
             };
             if let Some(center) = try_place_bar(
                 candidate.entry,
-                // A run of captures must not pile bars up at the screen edge.
-                show_bars && !candidate.entry.recovering,
+                show_bars,
                 lod,
                 zoom_scaled,
                 input,

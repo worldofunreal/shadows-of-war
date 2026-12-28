@@ -6,6 +6,7 @@ pub mod movers;
 pub(crate) mod nameplates;
 pub(crate) mod overlays;
 pub(crate) mod railways;
+mod recovery;
 
 pub(crate) use feedback::{UpgradeBurst, UpgradeFeedback};
 pub(crate) use overlays::{BuildingRenderCache, building_at_pointer, render_overlays};

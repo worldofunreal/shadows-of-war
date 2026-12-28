@@ -224,12 +224,30 @@ fn shade_sprite(in: VertexOutput) -> vec4<f32> {
     return vec4<f32>(rgb, tex.a * mask * in.color.a * globals.shader_params[__TEXT_AVATAR_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x);
 }
 
+// A captured building that pays less for now: color fills it from the ground up to
+// `1 - drained`, with a lit edge that sways; the rest is cold and dim. `y` runs 0 (top) to 1.
+fn building_power(rgb: vec3<f32>, x: f32, y: f32, drained: f32, px: f32) -> vec3<f32> {
+    if (drained <= 0.001) {
+        return rgb;
+    }
+    let sway = sin(x * 11.0 + globals.terrain_flags.y * 2.4) * 0.012;
+    let above = drained + sway - y;
+    let gray = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+    let cold = vec3<f32>(0.50, 0.56, 0.68) * (gray * 0.78 + 0.05);
+    let edge = above / max(0.022, 1.1 * px);
+    let lit = exp(-edge * edge) * min(drained * 12.0, 1.0);
+    return mix(rgb, cold, smoothstep(-px, px, above)) + vec3<f32>(1.0, 0.66, 0.22) * lit * 0.6;
+}
+
 fn shade_building_sprite(in: VertexOutput) -> vec4<f32> {
     let opacity = in.color.a * globals.shader_params[__TEXT_BUILDING_OPACITY__].x * globals.shader_params[__TEXT_OPACITY__].x;
     let tint = in.color.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb;
     let tex = textureSampleLevel(building_atlas, building_sampler, clamp(in.uv, in.uv_rect.xy, in.uv_rect.zw), 0.0);
     // `face_dilate` = nuke flash burn: the sprite turns into a white silhouette.
     var rgb = mix(tex.rgb * tint, vec3<f32>(1.0, 0.98, 0.94), clamp(in.face_dilate, 0.0, 1.0));
+    // `content_rect.x` = how much of it is drained (`set_building_power`); art fills 5%..95%.
+    rgb = building_power(rgb, in.local_uv.x, (in.local_uv.y - 0.05) / 0.9, in.content_rect.x,
+        1.1 / max(in.quad_size.y, 1.0));
     var alpha = tex.a * opacity;
     // `outline_thickness` = how far the blast has eaten it (0..1), `underlay` = the wave's
     // direction: an ember edge crosses the art from the side that faces the blast.
@@ -751,6 +769,11 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let glyph_mask = icon_tex.a * icon_in_bounds * inner_mask * glyph_alpha;
     badge_rgb = mix(badge_rgb, glyph_rgb, glyph_mask);
 
+    // `outline_color.a` below zero = how much of it is drained (`set_building_power`).
+    let drained = clamp(-in.outline_color.a, 0.0, 1.0);
+    let power_px = 0.8 / max(in.quad_size.y * base_radius, 1.0);
+    badge_rgb = building_power(badge_rgb, in.local_uv.x, 0.5 + p.y / (2.0 * base_radius), drained, power_px);
+
     // Subtle concentric outer rim indicating dense same-owner neighbors were thinned here.
     let stack_outer = 1.0 - smoothstep(-fw, fw, sdf - 0.064);
     let stack_inner = 1.0 - smoothstep(-fw, fw, sdf - 0.028);
@@ -768,7 +791,13 @@ fn shade_building_marker(in: VertexOutput) -> vec4<f32> {
     let marker_out_a = badge_a * (1.0 - sprite_blend) * in.color.a;
 
     // Cross-fade full-color building art over the fading SDF badge in the transition band.
-    let sprite_rgb = tex.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb;
+    let sprite_rgb = building_power(
+        tex.rgb * globals.shader_params[__TEXT_BUILDING_TINT__].rgb,
+        art_local.x,
+        (art_local.y - 0.05) / 0.9,
+        drained,
+        power_px,
+    );
     let sprite_out_a = tex.a * art_in_bounds * sprite_blend * in.color.a;
 
     let combined_a = sprite_out_a + marker_out_a * (1.0 - sprite_out_a);

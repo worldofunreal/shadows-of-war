@@ -1578,6 +1578,20 @@ impl TextRenderer {
         });
     }
 
+    /// Leave only the lower `power` (0–1) of a queued building in color, the rest drained: a
+    /// captured building that pays less for now.
+    pub fn set_building_power(&mut self, instance: usize, power: f32) {
+        let Some(sprite) = self.upload_instances.get_mut(instance) else {
+            return;
+        };
+        let drained = 1.0 - power.clamp(0.0, 1.0);
+        if sprite.kind == KIND_BUILDING_SPRITE {
+            sprite.content_rect[0] = drained;
+        } else if sprite.kind == KIND_BUILDING_MARKER && sprite.outline_color[3] <= 0.0 {
+            sprite.outline_color[3] = -drained;
+        }
+    }
+
     /// Retain the atlas geometry already queued for a visible world building.
     pub fn track_building_outline(&mut self, instance: usize, scale: f32, focused: bool) {
         let Some((half_size, blend)) = self.building_art(instance, scale) else {

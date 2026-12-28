@@ -147,13 +147,13 @@ Construido en `NukeFx::join_salvo` y `spawn_salvo_clouds`: una salva junta las o
 
 Ninguna letra sobre la explosión mientras se desarrolla:
 
-- **Construido.** La ovación de racha nuclear ("NUCLEAR STRIKE!", etc.) se retiene 2.4 s en la Atómica y 3.2 s en la Hidrógeno, y sale **encima del hongo**, no en el epicentro. El dueño es `blasts::nuke_callout_anchor`: pone el ancla en la cima del sombrero a esa hora (`nuke::cap_top`).
+- **Construido.** Al alcanzar un hito nuclear, la ovación espera 2.4 s en la Atómica y 3.2 s en la Hidrógeno. `blasts::nuke_callout_anchor` la coloca en la cima del hongo a esa hora (`nuke::cap_top`).
 - **Construido.** Una salva MIRV saca una sola ovación sobre su nube compartida. `BlastScene::nuke_callout`, llamado después de `spawn_nuke_detonation`, le pide a `NukeFx::salvo_callout` dos datos:
   - **Lugar:** el centroide de la salva, subido a la cima del sombrero compartido (`cap_top` de la Atómica por el radio de la nube, 12 → 30).
   - **Hora:** 0.5 s de reunión más 2.4 s desde la primera ojiva.
 - Las placas de eliminación esperan a esa misma hora (`nuke_text_hold`).
 - Sin efectos de explosión (`vfx_blasts` apagado), la ojiva vuelve a `nuke_callout_anchor`, sobre su humo (`y − 1.7·inner`).
-- Una ovación que aún no se mostró se reprograma con cada detonación nueva de la misma racha (`stage_cascade_callout`): toma el sitio de la última y nunca adelanta su hora, así una salva MIRV produce una sola ovación.
+- El cliente agrupa las ojivas propias por turno y casilla de separación (`sim/events/mod.rs`). El primer impacto suma una detonación a la racha. Los siguientes actualizan el ancla de esa salva mientras la ovación siga pendiente, sin adelantar su hora ni repetir el sonido.
 - La notificación de HUD `hud.nuke_struck` ("{attacker} → {victim}") no cambia: va en la banda de avisos, fuera del mapa.
 - **Construido.** Las placas de eliminación y botín por nuke esperan lo mismo que la ovación (`BlastScene::nuke_text_hold`, `docs/city-wipe-vfx.md` § Texto).
 

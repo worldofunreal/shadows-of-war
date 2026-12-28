@@ -17,15 +17,18 @@ fn naval_color(snap: &SimSnapshot, owner_id: u16) -> Option<[f32; 3]> {
 
 const NAVAL_FX_COLOR: [f32; 3] = [0.13, 0.83, 0.94];
 
+use crate::app::streaks::Milestone;
 use crate::app::{
     CascadeIcon, DeathNameplateAnimation, DeathNameplateReward, RoutineFeedback, SowApp,
     StreakCategory, WorldFeedback, WorldImpact,
 };
 use crate::render::world::blasts::launch::{Splash, waterline};
 use sow_core::game::UnitType;
+use sow_core::game::{BuildingKind, ProjectileKind};
 use sow_core::protocol::SimSnapshot;
 use sow_render::text::NameplateStatusSprite;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use web_time::Instant;
 
 #[derive(Default)]
 struct StreakBatch {
@@ -44,23 +47,88 @@ impl StreakBatch {
     }
 }
 
-fn stage_activity_streak(
-    ui: &mut crate::app::UiState,
+struct Celebration {
     category: StreakCategory,
-    batch: &StreakBatch,
-    now: web_time::Instant,
-) {
-    let Some(icon) = batch.icon else {
-        return;
-    };
-    let Some((title, step)) = ui
-        .combat_streaks
-        .record_activity(category, 0, batch.count, now)
-    else {
-        return;
-    };
-    let start = now + web_time::Duration::from_secs_f32(batch.delay_secs);
-    ui.push_streak_callout(category, title, step, batch.world, icon, start, now);
+    hit: Milestone,
+    world: [f32; 2],
+    icon: CascadeIcon,
+    delay: f32,
+    bonus: Option<u32>,
+}
+
+impl Celebration {
+    fn consider(self, best: &mut Option<Self>, ui: &crate::app::UiState, now: Instant) {
+        if best.as_ref().is_none_or(|old| self.hit.step > old.hit.step)
+            && ui
+                .combat_streaks
+                .can_celebrate(self.category, self.hit.step, now)
+        {
+            *best = Some(self);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Capture {
+    kind: BuildingKind,
+    level: u8,
+    tile: u32,
+}
+
+#[derive(Default)]
+struct CaptureBatch {
+    count: u32,
+    best: Option<Capture>,
+    mixed: bool,
+}
+
+impl Capture {
+    fn world(self, width: u32) -> [f32; 2] {
+        [
+            (self.tile % width) as f32 + 0.5,
+            (self.tile / width) as f32 + 0.5,
+        ]
+    }
+
+    fn prefer(self, best: &mut Option<Self>) {
+        let rank = |c: Self| (crate::app::structure_capture_priority(c.kind), c.level);
+        if best.is_none_or(|old| rank(self) > rank(old)) {
+            *best = Some(self);
+        }
+    }
+}
+
+// The previous snapshot contains the projectiles that just hit, in detonation order.
+// Each MIRV releases its warheads together from its split tile. Count only its first
+// actual impact, even when the other impacts arrive many ticks later or VFX are off.
+fn salvo_hit(
+    previous: &SimSnapshot,
+    owner: u16,
+    cursor: &mut usize,
+    credited: &mut Vec<(u64, u32)>,
+    max_path: u32,
+) -> Option<((u64, u32), bool)> {
+    while let Some(p) = previous.projectiles.get(*cursor) {
+        *cursor += 1;
+        let speed = usize::from(p.steps_per_tick).max(1);
+        if p.owner_id != owner
+            || p.kind != (ProjectileKind::Nuke { level: 4 })
+            || p.path_cursor + speed < p.path.len()
+        {
+            continue;
+        }
+        let split = (
+            previous.tick.saturating_sub((p.path_cursor / speed) as u64),
+            p.src_tile,
+        );
+        if credited.contains(&split) {
+            return Some((split, false));
+        }
+        credited.retain(|&(tick, _)| previous.tick.saturating_sub(tick) <= u64::from(max_path));
+        credited.push(split);
+        return Some((split, true));
+    }
+    None
 }
 
 impl SowApp {
@@ -126,33 +194,32 @@ impl SowApp {
         let mut naval_sinks = StreakBatch::default();
         let mut nuclear_detonations = StreakBatch::default();
         let mut building_upgrades = StreakBatch::default();
-        let mut captures_by_owner: BTreeMap<u16, u32> = BTreeMap::new();
+        let mut captures_by_owner = BTreeMap::<u16, CaptureBatch>::new();
+        let mut landing = None;
+        let mut mirv_cursor = 0;
+        let mut nuclear_salvo = None;
+        let mut pending_cloud = None;
         let mut transport_landings = StreakBatch::default();
-        let mut best_captured: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
-        let mut best_tutorial_capture: Option<(sow_core::game::BuildingKind, u8, u32)> = None;
-        let now_instant = web_time::Instant::now();
+        let mut best_captured = None;
+        let now_instant = Instant::now();
         let map_w = self.sim.map_w.max(1);
-        let owned_building_ids: HashSet<u64> = if events
-            .iter()
-            .any(|event| matches!(event, sow_core::game::GameEvent::StructureUpgraded { .. }))
-        {
-            self.sim
-                .current_snapshot
-                .as_ref()
-                .unwrap_or(snap)
-                .buildings
-                .iter()
-                .filter(|building| building.owner_id == my_id)
-                .map(|building| building.id)
-                .collect()
-        } else {
-            HashSet::new()
-        };
         let vfx_blasts = crate::theme::dev_config::DevConfig::with(|dev| dev.vfx_blasts);
         self.sfx.sync_server_phase(&snap.phase);
         self.sfx.begin_tick();
         for event in events {
             if let Some(capture) = event.tile_capture_summary() {
+                // A transport arrival alone can be a refund on our own shore. The
+                // matching tile transfer distinguishes a successful hostile landing.
+                if landing.take() == Some((capture.last_x, capture.last_y))
+                    && capture.new_owner == my_id
+                    && capture.previous_owner != 0
+                    && capture.previous_owner != my_id
+                {
+                    transport_landings.record(
+                        [capture.last_x as f32 + 0.5, capture.last_y as f32 + 0.5],
+                        CascadeIcon::Status(NameplateStatusSprite::Boat),
+                    );
+                }
                 if my_id != 0 && capture.new_owner == my_id && capture.previous_owner != my_id {
                     let captured = captured_tiles.entry(capture.previous_owner).or_insert((
                         0,
@@ -230,12 +297,7 @@ impl SowApp {
                 }
                 sow_core::game::GameEvent::TransportShipLanded { owner_id, x, y } => {
                     self.show_ambient_naval_impact(snap, owner_id, x, y, now_instant);
-                    if my_id != 0 && owner_id == my_id {
-                        transport_landings.record(
-                            [x as f32 + 0.5, y as f32 + 0.5],
-                            CascadeIcon::Status(NameplateStatusSprite::Boat),
-                        );
-                    }
+                    landing = (my_id != 0 && owner_id == my_id).then_some((x, y));
                     let tile_idx = (y * map_w + x) as usize;
                     let landed_on_me = my_id != 0
                         && self
@@ -701,37 +763,50 @@ impl SowApp {
                     level,
                     ..
                 } => {
-                    if my_id != 0 && new_owner == my_id && old_owner != 0 && old_owner != my_id {
-                        *captures_by_owner.entry(old_owner).or_default() += 1;
-                        let candidate = (kind, level, tile_idx);
-                        let replace = best_captured.is_none_or(|(best_kind, _, _)| {
-                            crate::app::structure_capture_priority(kind)
-                                > crate::app::structure_capture_priority(best_kind)
-                        });
-                        if replace {
-                            best_captured = Some(candidate);
-                        }
+                    if my_id == 0 || new_owner != my_id {
+                        continue;
                     }
-                    if new_owner == my_id && my_id != 0 && self.sim.config.tutorial {
-                        let candidate = (kind, level, tile_idx);
-                        let replace = best_tutorial_capture.is_none_or(|(best_kind, _, _)| {
-                            crate::app::structure_capture_priority(kind)
-                                > crate::app::structure_capture_priority(best_kind)
-                        });
-                        if replace {
-                            best_tutorial_capture = Some(candidate);
-                        }
+                    let capture = Capture {
+                        kind,
+                        level,
+                        tile: tile_idx,
+                    };
+                    if old_owner != 0 && old_owner != my_id {
+                        let batch = captures_by_owner.entry(old_owner).or_default();
+                        batch.count += 1;
+                        batch.mixed |= batch.best.is_some_and(|old| old.kind != kind);
+                        capture.prefer(&mut batch.best);
+                        capture.prefer(&mut best_captured);
+                    } else if self.sim.config.tutorial {
+                        capture.prefer(&mut best_captured);
                     }
                 }
-                sow_core::game::GameEvent::StructureUpgraded { id, tile_idx, .. } => {
-                    if my_id != 0 && owned_building_ids.contains(&id) {
-                        building_upgrades.record(
-                            [
-                                (tile_idx % map_w) as f32 + 0.5,
-                                (tile_idx / map_w) as f32 + 0.5,
-                            ],
-                            CascadeIcon::Status(NameplateStatusSprite::UpgradeSparkle),
-                        );
+                sow_core::game::GameEvent::StructureReady { id, tile_idx, .. }
+                | sow_core::game::GameEvent::StructureUpgraded { id, tile_idx, .. } => {
+                    // Buildings are sorted by id. A queued level may already be building
+                    // by the end of the tick, so read its completing level from the prior snapshot.
+                    let instant =
+                        matches!(event, sow_core::game::GameEvent::StructureUpgraded { .. });
+                    let buildings = if instant {
+                        &snap.buildings
+                    } else if let Some(previous) = &self.sim.current_snapshot {
+                        &previous.buildings
+                    } else {
+                        continue;
+                    };
+                    if my_id != 0
+                        && let Ok(index) = buildings.binary_search_by_key(&id, |b| b.id)
+                    {
+                        let b = &buildings[index];
+                        if b.owner_id == my_id && b.level > 1 && b.under_construction != instant {
+                            building_upgrades.record(
+                                [
+                                    (tile_idx % map_w) as f32 + 0.5,
+                                    (tile_idx / map_w) as f32 + 0.5,
+                                ],
+                                CascadeIcon::Status(NameplateStatusSprite::UpgradeSparkle),
+                            );
+                        }
                     }
                 }
                 sow_core::game::GameEvent::NukeDetonated {
@@ -779,6 +854,33 @@ impl SowApp {
                         );
                     }
                     if my_id != 0 && owner_id == my_id {
+                        use crate::render::world::blasts::NukeBomb;
+                        let (salvo, first) = if NukeBomb::from_radii(inner_radius, outer_radius)
+                            == NukeBomb::MirvWarhead
+                        {
+                            let Some(previous) = self.sim.current_snapshot.as_ref() else {
+                                continue;
+                            };
+                            let Some((split, first)) = salvo_hit(
+                                previous,
+                                my_id,
+                                &mut mirv_cursor,
+                                &mut self.ui.combat_streaks.mirv_splits,
+                                map_w.max(self.sim.map_h),
+                            ) else {
+                                continue;
+                            };
+                            (Some(split), first)
+                        } else {
+                            (None, true)
+                        };
+                        if !first
+                            && (!vfx_blasts
+                                || (salvo != nuclear_salvo
+                                    && salvo != self.ui.combat_streaks.pending_salvo))
+                        {
+                            continue;
+                        }
                         // The ovation waits for the cloud to settle and sits above it (a MIRV
                         // salvo's shared cloud once its blast is drawn).
                         let epicenter = [tile_x as f32 + 0.5, tile_y as f32 + 0.5];
@@ -797,8 +899,18 @@ impl SowApp {
                                 outer_radius,
                             )
                         };
-                        nuclear_detonations
-                            .record(world, CascadeIcon::Status(NameplateStatusSprite::Radiation));
+                        if first {
+                            nuclear_salvo = salvo;
+                            nuclear_detonations.record(
+                                world,
+                                CascadeIcon::Status(NameplateStatusSprite::Radiation),
+                            );
+                        } else if salvo == nuclear_salvo {
+                            nuclear_detonations.world = world;
+                        } else {
+                            pending_cloud = Some((world, delay));
+                            continue;
+                        }
                         nuclear_detonations.delay_secs = nuclear_detonations.delay_secs.max(delay);
                     }
                 }
@@ -856,109 +968,119 @@ impl SowApp {
                 _ => {}
             }
         }
-        stage_activity_streak(
-            &mut self.ui,
-            StreakCategory::NavalSink,
-            &naval_sinks,
-            now_instant,
-        );
-        stage_activity_streak(
-            &mut self.ui,
-            StreakCategory::NuclearDetonation,
-            &nuclear_detonations,
-            now_instant,
-        );
-        // Nuked players' plates wait for their city to fall and the cloud to settle, whatever
-        // order this tick's events came in (docs/city-wipe-vfx.md § Texto).
         if let Some(hold) = self.ui.blast_scene.nuke_text_hold(now_instant) {
             self.ui.hold_nuke_deaths(now_instant, hold);
         }
-        stage_activity_streak(
-            &mut self.ui,
-            StreakCategory::BuildingUpgrade,
-            &building_upgrades,
-            now_instant,
-        );
-        stage_activity_streak(
-            &mut self.ui,
-            StreakCategory::TransportLanding,
-            &transport_landings,
-            now_instant,
-        );
-
-        let mut capture_milestone: Option<(&'static str, u8)> = None;
-        for (&owner, &count) in &captures_by_owner {
-            if let Some(hit) = self.ui.combat_streaks.record_activity(
-                StreakCategory::BuildingCapture,
-                owner,
-                count,
-                now_instant,
-            ) && capture_milestone.is_none_or(|(_, step)| hit.1 > step)
-            {
-                capture_milestone = Some(hit);
+        // Later warheads move the cloud. Re-anchor a waiting title once per tick,
+        // without replaying a sound, rolling new copy or moving visible text.
+        if let Some((world, delay)) = pending_cloud {
+            for notice in &mut self.ui.world_feedback {
+                if let WorldFeedback::Callout(c) = notice
+                    && c.streak_category == Some(StreakCategory::NuclearDetonation)
+                    && c.start_time > now_instant
+                {
+                    c.world = world;
+                    c.start_time = c
+                        .start_time
+                        .max(now_instant + web_time::Duration::from_secs_f32(delay));
+                    break;
+                }
             }
         }
-        if let Some((kind, level, tile_idx)) = best_captured {
-            let world = [
-                (tile_idx % map_w) as f32 + 0.5,
-                (tile_idx / map_w) as f32 + 0.5,
-            ];
-            let icon = CascadeIcon::Building(kind);
-            if let Some((title, step)) = capture_milestone {
-                let label = if self.sim.config.tutorial {
-                    let bonus = u32::from(level.max(1)) * 120;
-                    format!("{title} +{}", crate::utils::format_number(bonus as f64))
-                } else {
-                    title.to_string()
-                };
-                self.ui.push_streak_callout(
-                    StreakCategory::BuildingCapture,
-                    label,
-                    step,
-                    world,
+        // Count every front, but only put the most significant achievement on screen.
+        let mut winner = None;
+        for (owner, batch) in captures_by_owner {
+            let Some(capture) = batch.best else { continue };
+            let category = StreakCategory::BuildingCapture;
+            if let Some(hit) = self.ui.combat_streaks.record_captures(
+                owner,
+                batch.count,
+                (!batch.mixed).then_some(capture.kind),
+                now_instant,
+            ) {
+                Celebration {
+                    category,
+                    hit,
+                    world: capture.world(map_w),
+                    icon: CascadeIcon::Building(capture.kind),
+                    delay: 0.0,
+                    bonus: self
+                        .sim
+                        .config
+                        .tutorial
+                        .then_some(u32::from(capture.level.max(1)) * 120),
+                }
+                .consider(&mut winner, &self.ui, now_instant);
+            }
+        }
+        for (category, batch) in [
+            (StreakCategory::NuclearDetonation, nuclear_detonations),
+            (StreakCategory::TransportLanding, transport_landings),
+            (StreakCategory::NavalSink, naval_sinks),
+            (StreakCategory::BuildingUpgrade, building_upgrades),
+        ] {
+            let Some(icon) = batch.icon else { continue };
+            if let Some(hit) =
+                self.ui
+                    .combat_streaks
+                    .record_activity(category, 0, batch.count, now_instant)
+            {
+                Celebration {
+                    category,
+                    hit,
+                    world: batch.world,
                     icon,
-                    now_instant,
-                    now_instant,
-                );
-            } else if let Some((kind, level, tile_idx)) = best_tutorial_capture {
-                let bonus_troops = u32::from(level.max(1)) * 120;
+                    delay: batch.delay_secs,
+                    bonus: None,
+                }
+                .consider(&mut winner, &self.ui, now_instant);
+            }
+        }
+        let mut celebrated = None;
+        if let Some(c) = winner {
+            let staged = self.ui.push_streak_callout(
+                c.category,
+                c.hit,
+                c.bonus,
+                c.world,
+                c.icon,
+                now_instant + web_time::Duration::from_secs_f32(c.delay),
+                now_instant,
+            );
+            if staged {
+                celebrated = Some(c.category);
+                if c.category == StreakCategory::NuclearDetonation {
+                    self.ui.combat_streaks.pending_salvo = nuclear_salvo;
+                }
+            }
+        }
+        if let Some(capture) = best_captured {
+            let tutorial = self.sim.config.tutorial;
+            let opening = self.ui.combat_streaks.begins_capture_burst(now_instant);
+            if (tutorial && celebrated != Some(StreakCategory::BuildingCapture))
+                || (opening && celebrated.is_none())
+            {
                 self.ui.push_cascade_callout(
-                    [
-                        (tile_idx % map_w) as f32 + 0.5,
-                        (tile_idx / map_w) as f32 + 0.5,
-                    ],
-                    || format!("+{}", crate::utils::format_number(bonus_troops as f64)),
+                    capture.world(map_w),
+                    || {
+                        if tutorial {
+                            format!(
+                                "+{}",
+                                crate::utils::format_number(
+                                    f64::from(capture.level.max(1)) * 120.0
+                                )
+                            )
+                        } else {
+                            "CAPTURED".to_string()
+                        }
+                    },
                     None,
                     crate::app::CascadeCalloutKind::Capture,
-                    Some(CascadeIcon::Building(kind)),
-                    18.0,
-                    now_instant,
-                );
-            } else {
-                self.ui.push_cascade_callout(
-                    world,
-                    || "CAPTURED".to_string(),
-                    None,
-                    crate::app::CascadeCalloutKind::Capture,
-                    Some(icon),
+                    Some(CascadeIcon::Building(capture.kind)),
                     18.0,
                     now_instant,
                 );
             }
-        } else if let Some((kind, level, tile_idx)) = best_tutorial_capture {
-            let bonus_troops = u32::from(level.max(1)) * 120;
-            self.ui.push_cascade_callout(
-                [
-                    (tile_idx % map_w) as f32 + 0.5,
-                    (tile_idx / map_w) as f32 + 0.5,
-                ],
-                || format!("+{}", crate::utils::format_number(bonus_troops as f64)),
-                None,
-                crate::app::CascadeCalloutKind::Capture,
-                Some(crate::app::CascadeIcon::Building(kind)),
-                18.0,
-                now_instant,
-            );
         }
         for (target_owner, (tiles, wx, wy)) in captured_tiles {
             self.ui

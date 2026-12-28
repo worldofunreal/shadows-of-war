@@ -33,6 +33,11 @@ El avance se cuenta en segundos globales (`tick / 10`), no desde cada captura. T
 
 ## Lo que ve el jugador
 
-- Barra roja con los segundos que faltan sobre sus edificios (`feedback/upgrades.rs`), más discreta que una obra: cede su lugar si no cabe.
+Sólo en sus propios edificios, y nunca en Torres, que no pierden nada (`render/world/recovery.rs`, curvas en `render/motion.rs`, `building_power` en `text_glow.wgsl`):
+
+- **Entrada:** al capturarlo se sacude y su color se vacía hacia abajo.
+- **Mientras dura:** el color lo llena desde la base hasta lo que rinde ahora (30% a 100%) y el resto queda gris. De lejos, el icono se llena igual. Va dentro del mismo dibujo, sin elementos extra.
+- **Salida:** al llegar a 100% salta y le cruza un brillo, hasta 12 a la vez y sin brillo en gráficos bajos. Si fue por mejora, se llena de golpe con el festejo dorado de siempre.
+- Barra roja con los segundos que faltan, sólo al seleccionarlo o pasarle el mouse (`feedback/upgrades.rs`).
 - El panel del edificio muestra lo que rinde ahora, y la mejora muestra lo que rendirá sin déficit.
 - Tutorial: interrupción `captured_building` de `deploy_ffa`, una sola vez, con la primera captura.

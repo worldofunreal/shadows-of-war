@@ -14,6 +14,8 @@ const BUILDING_MIN_MARKER_SIZE: f32 = 14.0;
 const BUILDING_ZOOM_STEPS_PER_OCTAVE: f32 = 4.0;
 /// Keep work bars through readable building LODs; hide only the final far bands.
 const BUILDING_PROGRESS_HIDE_LOD_BANDS: i16 = 3;
+/// Captured buildings that light up at once when they reach full output.
+const RESTORED_GLOW_BUDGET: usize = 12;
 const BUILDING_FOOTPRINT_FILL: f32 = 0.9;
 const BUILDING_UPGRADE_SCALES: [f32; 4] = [1.0, 1.15, 1.3, 1.5];
 /// Cross-owner spacing ratio relative to `min_spacing_px` so frontline enemy structures stay visible.
@@ -447,6 +449,7 @@ impl BuildingLod {
 
 #[derive(Clone, Copy)]
 struct RenderedBuilding {
+    id: u64,
     bx: f32,
     by: f32,
     kind: BuildingKind,
@@ -493,9 +496,7 @@ pub(crate) struct BuildingRenderCache {
     owner_colors: Vec<Option<[f32; 3]>>,
     city_levels: HashMap<u32, u8>,
     active_work: Vec<ActiveWorkEntry>,
-    /// Ids of captured buildings still recovering at `recovering_tick`, ascending.
-    recovering: Vec<u64>,
-    recovering_tick: Option<u64>,
+    recovery: super::recovery::CapturedRecovery,
     work_by_tile: HashMap<u32, usize>,
     work_tick: Option<u64>,
     work_owner: Option<u16>,
@@ -571,27 +572,6 @@ impl BuildingRenderCache {
         fp
     }
 
-    fn sync_recovering(&mut self, sim: &SimState) {
-        let Some(engine) = sim.engine.as_ref() else {
-            self.recovering.clear();
-            self.recovering_tick = None;
-            return;
-        };
-        let tick = engine.state.tick;
-        if self.recovering_tick == Some(tick) {
-            return;
-        }
-        self.recovering_tick = Some(tick);
-        self.recovering.clear();
-        self.recovering.extend(
-            engine
-                .captured_buildings
-                .iter()
-                .filter(|(_, captured)| captured.seconds_left(tick) > 0)
-                .map(|(&id, _)| id),
-        );
-    }
-
     fn sync_building_index(&mut self, snapshot: &SimSnapshot, map_w: u32, my_id: u16) -> u64 {
         let map_w = map_w.max(1);
         let buildings_fp = self.cached_buildings_fingerprint(snapshot);
@@ -634,7 +614,7 @@ impl BuildingRenderCache {
                 }
             } else if building.arsenal_build.is_some() || !building.warship_queue.is_empty() {
                 1
-            } else if self.recovering.binary_search(&building.id).is_ok() {
+            } else if self.recovery.is_recovering(building.id) {
                 0
             } else {
                 continue;
@@ -772,7 +752,9 @@ fn render_buildings(
     now: Instant,
 ) {
     let my_id = sim.my_player_id.unwrap_or(ui.app.hud_state.my_player_id);
-    ui.building_render_cache.sync_recovering(sim);
+    ui.building_render_cache
+        .recovery
+        .sync(sim.engine.as_ref(), my_id, now);
     let quality = ui.app.settings_state.graphics_quality;
     let is_low_gfx = quality == crate::ui::settings::GraphicsQuality::Low;
     let cull_floor = BUILDING_CULL_FLOOR * quality.building_cull_zoom_scale();
@@ -864,6 +846,7 @@ fn render_buildings(
     );
     let buildings = ui.building_render_cache.buildings.as_slice();
     let level_labels = ui.building_render_cache.level_labels.as_ref();
+    let recovery = &ui.building_render_cache.recovery;
     let (next_hovered_building, next_exiting_hover) = if desktop_hover_enabled {
         let [wx, wy] =
             input.screen_to_world([input.last_mouse_x as f32, input.last_mouse_y as f32]);
@@ -966,6 +949,8 @@ fn render_buildings(
         .filter(|(tile, ..)| selected_tile != Some(*tile));
     let mut glow_instance = None;
     let mut selected_instance = None;
+    let mut restored = [None; RESTORED_GLOW_BUDGET];
+    let mut restored_count = 0usize;
 
     let mut celebration_budget = 24usize;
     let hovered_tile = next_hovered_building.map(|(tile, _)| tile);
@@ -1087,11 +1072,26 @@ fn render_buildings(
                 sprite_tint[2] += 0.08 * flash;
             }
         }
+        // Captured by the player and still paying less: its color shows how much.
+        let recovering = (building.owner_id == my_id)
+            .then(|| recovery.paint(building.id, now, reduced_motion))
+            .flatten();
+        let mut shift_x = 0.0;
+        if let Some(super::recovery::RecoveryPaint { motion, .. }) = &recovering {
+            sx *= motion.scale[0];
+            sy *= motion.scale[1];
+            shift_x = building_size[0] * motion.shake;
+            // The base stays planted.
+            lift_y += building_size[1] * ((1.0 - motion.scale[1]) * 0.5 - motion.lift);
+            for channel in &mut sprite_tint[..3] {
+                *channel += 0.5 * motion.flash;
+            }
+        }
         if building.local_construction {
             sprite_tint[1] *= 0.91 * pulse;
             sprite_tint[2] *= 0.72 * pulse;
         }
-        let animated_center = [building_center[0], building_center[1] + lift_y];
+        let animated_center = [building_center[0] + shift_x, building_center[1] + lift_y];
         let animated_size = [building_size[0] * sx, building_size[1] * sy];
         // Every kind and level has art in assets/art/buildings (checked by tests).
         if let Some(uv_rect) =
@@ -1181,6 +1181,16 @@ fn render_buildings(
                     }
                 }
             }
+            if let Some(paint) = &recovering {
+                text.set_building_power(building_instance, paint.motion.power);
+                if let Some(elapsed) = paint.restored
+                    && !is_low_gfx
+                    && restored_count < RESTORED_GLOW_BUDGET
+                {
+                    restored[restored_count] = Some((building_instance, elapsed));
+                    restored_count += 1;
+                }
+            }
             text.track_building_outline(
                 building_instance,
                 building_scale,
@@ -1194,11 +1204,7 @@ fn render_buildings(
             }
         }
 
-        if is_pure_sprite
-            && (building.kind == BuildingKind::MissileSilo
-                || (building.kind == BuildingKind::MilitaryCamp
-                    && building.level >= BuildingKind::STRATEGIC_LEVEL))
-        {
+        if is_pure_sprite && building.kind == BuildingKind::MissileSilo {
             text.push_status_sprite(
                 NameplateStatusSprite::Radiation,
                 building_center,
@@ -1241,6 +1247,20 @@ fn render_buildings(
                 }
             }
         }
+    }
+    for (instance, elapsed) in restored.into_iter().flatten() {
+        let hop = crate::render::motion::building_select_motion(elapsed, false);
+        let fade = 1.0 - elapsed / crate::render::motion::BUILDING_REFILL_SECS;
+        text.push_building_glow(
+            instance,
+            building_scale,
+            sf,
+            [0.36, 1.0, 0.66, 0.9 * fade.clamp(0.0, 1.0)],
+            [0.90, 1.0, 0.94],
+            0.8 + 0.5 * hop.flash,
+            hop.flash,
+            hop.shine,
+        );
     }
     // The selected building's own outline, in its ring's colour (`render_building_selection_focus`).
     if let (Some(menu), Some((instance, under_construction))) = (selected_menu, selected_instance) {
@@ -1365,10 +1385,7 @@ fn render_buildings(
                     text.push_building_sprite_burn(
                         pre_center, base_size, uv_rect, tint, burn, 0.0, [0.0; 2],
                     );
-                    if building.kind == BuildingKind::MissileSilo
-                        || (building.kind == BuildingKind::MilitaryCamp
-                            && building.level >= BuildingKind::STRATEGIC_LEVEL)
-                    {
+                    if building.kind == BuildingKind::MissileSilo {
                         let marker_extent = marker_size[0].max(marker_size[1]);
                         text.push_status_sprite(
                             NameplateStatusSprite::Radiation,
@@ -2902,6 +2919,7 @@ fn collect_buildings(
             .flatten()
             .unwrap_or(FALLBACK_OWNER_RGB);
         cache.scratch_candidates.push(RenderedBuilding {
+            id: building.id,
             bx,
             by,
             kind: building.kind,

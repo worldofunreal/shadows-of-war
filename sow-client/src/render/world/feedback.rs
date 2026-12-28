@@ -516,7 +516,7 @@ fn render_cascade_callout(
             } else if let Some(combo) = callout.attack_combo {
                 callout.label = format!(
                     "{} +{}",
-                    crate::app::attack_combo_title(combo.orders, combo.posture),
+                    combo.title,
                     crate::utils::format_number(combo.troops)
                 );
             }
@@ -525,7 +525,17 @@ fn render_cascade_callout(
                 .1
         }
     };
-    let measure = prepared.measure_at(font_size);
+    // Fit the whole phrase, icon and count through the pop even on narrow phones.
+    let mut measure = prepared.measure_at(font_size);
+    let mut font_size = font_size;
+    if emphatic {
+        let available = (layout.screen[0] - (28.0 + 5.0 * fb_scale) * sf).max(1.0);
+        let width = measure.width + font_size * 0.95 * motion.icon_scale[0];
+        if width > available {
+            font_size *= available / width;
+            measure = prepared.measure_at(font_size);
+        }
+    }
     let icon_size = if shield {
         23.0 * fb_scale * sf
     } else {

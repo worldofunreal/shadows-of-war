@@ -154,6 +154,7 @@ impl SowApp {
         self.ui.endgame_cache = None;
         self.ui.endgame_sequence = None;
         self.ui.reset_combat_feedback();
+        self.ui.combat_streaks.rotation.seed = seed;
         self.sim.last_synced_cost_tick = None;
         self.sim.last_synced_hud_key = None;
         self.sim.fog_dirty = true;

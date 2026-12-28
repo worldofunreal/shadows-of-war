@@ -32,6 +32,7 @@ impl SowApp {
         pre_secs: f32,
         now_instant: web_time::Instant,
     ) {
+        let had_rampage = self.ui.combat_streaks.earned_rampage();
         let callout = self.ui.record_kill_callout(
             wx,
             wy,
@@ -44,25 +45,23 @@ impl SowApp {
         let streak = self.ui.combat_streaks.kill_streak(victim_type);
         self.progress.best_match_conquest_streak =
             self.progress.best_match_conquest_streak.max(streak);
-        if let Some((title, staged, _, multi)) = callout {
-            if title == "RAMPAGE!" {
-                self.progress.rampage_count = self.progress.rampage_count.saturating_add(1);
-            }
-            if staged {
-                crate::store_portals::track_product_event_with(
-                    "conquest_streak_milestone",
-                    &serde_json::json!({
-                        "title": title,
-                        "streak": streak,
-                        "multi": multi,
-                        "victim_type": match victim_type {
-                            sow_core::player::PlayerType::Human => "human",
-                            sow_core::player::PlayerType::Bot => "tribe",
-                            sow_core::player::PlayerType::Nation => "nation",
-                        },
-                    }),
-                );
-            }
+        if !had_rampage && self.ui.combat_streaks.earned_rampage() {
+            self.progress.rampage_count = self.progress.rampage_count.saturating_add(1);
+        }
+        if let Some((title, true, _, multi)) = callout {
+            crate::store_portals::track_product_event_with(
+                "conquest_streak_milestone",
+                &serde_json::json!({
+                    "title": title,
+                    "streak": streak,
+                    "multi": multi,
+                    "victim_type": match victim_type {
+                        sow_core::player::PlayerType::Human => "human",
+                        sow_core::player::PlayerType::Bot => "tribe",
+                        sow_core::player::PlayerType::Nation => "nation",
+                    },
+                }),
+            );
         }
     }
 
