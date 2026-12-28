@@ -1,4 +1,5 @@
 import { asset, esc, menuUi, root } from "./main_menu.core.ts";
+import { renderHudIcon } from "./sow-icons.ts";
 import type { MenuSkinOffer, MenuState } from "./main_menu.state.ts";
 
 export function skinName(skin: MenuSkinOffer) {
@@ -90,8 +91,7 @@ export function renderStoreCard(card: {
     );
 }
 
-const EYE_ICON =
-    "<svg viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='currentColor' stroke-width='2.2' aria-hidden='true'><path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z'/><circle cx='12' cy='12' r='3'/></svg>";
+const EYE_ICON = renderHudIcon("skin_preview", "sow-store__preview-icon");
 
 // Keep grouping in presentation. A new or older server may offer IDs the
 // shell does not yet recognize, so unclassified skins remain accessible.
@@ -165,7 +165,7 @@ export function renderSkinCard(skin: MenuSkinOffer, lockedAction = "", discount 
         image: skinIconAttributes(skin.id, asset(skin.asset_path)),
         label: skinLabel(skin),
         name: skinName(skin),
-        note: "<small class='sow-store__card-note is-preview'>" + EYE_ICON + esc(SOW_t("store.preview")) + "</small>",
+        note: "<small class='sow-store__card-note is-preview'>" + EYE_ICON + "<span>" + esc(SOW_t("store.preview")) + "</span></small>",
         discount: skin.owned ? 0 : discount,
         action: renderSkinAction(skin, lockedAction),
     });

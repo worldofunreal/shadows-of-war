@@ -4403,7 +4403,27 @@ html[dir="rtl"] .leader-arrow {
 }
 .leaderboards-section .sow-profile-host--site,
 .player-profile-section .sow-profile-host--site {
-  margin-top: 24px;
+  margin-top: 12px;
+}
+:is(.leaderboards-section, .player-profile-section) .guide-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--faint);
+  font-size: 13px;
+}
+:is(.leaderboards-section, .player-profile-section) .guide-breadcrumbs a {
+  color: var(--muted);
+  transition: color 0.15s ease;
+}
+:is(.leaderboards-section, .player-profile-section) .guide-breadcrumbs a:hover {
+  color: var(--orange);
+}
+:is(.leaderboards-section, .player-profile-section) .guide-breadcrumbs [aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
 }
 .sow-profile__boot-title {
   margin: 0 0 12px;

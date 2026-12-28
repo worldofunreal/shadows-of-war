@@ -5,6 +5,7 @@
    ========================================================================== */
 
 .sow-profile-host {
+  --sow-profile-sticky-top: 0px;
   --sow-profile-font: var(--sow-ui-font, "Work Sans", system-ui, sans-serif);
   --sow-profile-surface: var(--sow-tactical-panel-base);
   --sow-profile-surface-soft: var(--sow-tactical-surface-subcard-bg);
@@ -580,6 +581,17 @@
   linear-gradient(180deg, #1c2028, #0f1116);
 }
 
+.sow-profile-host .sow-profile__ladder-card.is-selected::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline: 16%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--rank-light, #ffe8a3), transparent);
+  opacity: 0.78;
+  pointer-events: none;
+}
+
 .sow-profile-host .sow-profile__ladder-card .sow-ranked__emblem {
   width: 44px;
   animation: none;
@@ -693,6 +705,18 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
   grid-column: span 3;
 }
 
+.sow-profile-host .sow-profile__stat-winrate {
+  background: radial-gradient(110% 140% at 50% 0%, rgb(127 208 68 / 12%), transparent 62%),
+    linear-gradient(180deg, rgb(4 6 9 / 72%), rgb(12 14 18 / 72%));
+  border-color: rgb(127 208 68 / 18%);
+}
+
+.sow-profile-host .sow-profile__stat-laurels {
+  background: radial-gradient(110% 140% at 50% 0%, color-mix(in srgb, var(--sow-tactical-accent) 14%, transparent), transparent 62%),
+    linear-gradient(180deg, rgb(4 6 9 / 72%), rgb(12 14 18 / 72%));
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 20%, transparent);
+}
+
 .sow-profile-host .sow-profile__stat-cell:hover {
   border-color: rgb(255 255 255 / 12%);
 }
@@ -785,7 +809,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
    ========================================================================== */
 .sow-profile-host .sow-profile__tabs {
   position: sticky;
-  top: 0;
+  top: var(--sow-profile-sticky-top, 0px);
   z-index: 12;
   display: grid;
   grid-template-columns: repeat(var(--sow-profile-tab-count, 5), minmax(0, 1fr));
@@ -820,6 +844,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 }
 
 .sow-profile-host .sow-profile__tab-icon {
+  display: block;
   flex: 0 0 auto;
   width: 17px;
   height: 17px;
@@ -860,6 +885,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 .sow-profile-host .sow-profile__tab.is-active .sow-profile__tab-icon {
   opacity: 1;
   color: var(--sow-tactical-accent-bright);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--sow-tactical-accent) 42%, transparent));
 }
 
 /* ==========================================================================
@@ -916,6 +942,28 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
   white-space: nowrap;
 }
 
+.sow-profile-host .sow-profile__tab-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.sow-profile-host .sow-profile__history-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+
+.sow-profile-host .sow-profile__history-bar .sow-profile__history-filters {
+  margin-bottom: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .sow-profile-host .sow-profile__text-action {
   padding: 4px 0;
   background: transparent;
@@ -937,45 +985,45 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 
 /* Scoped Ranked Overview Card inside Profile Overview Sidebar */
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__overview {
-  padding: 16px;
+  padding: 13px 14px;
   border-radius: 14px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__mode-tabs {
-  margin-bottom: 12px;
+  display: none;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__hero {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   text-align: start;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__emblem {
-  width: 72px;
+  width: 56px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__emblem b {
-  font-size: 11px;
-  padding: 1px 6px;
+  font-size: 10px;
+  padding: 1px 5px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__summary {
   width: 100%;
   min-width: 0;
-  gap: 6px;
+  gap: 5px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__summary h2 {
   font-family: var(--sow-profile-font);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 900;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__points {
-  font-size: 20px;
+  font-size: 17px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__summary .sow-ranked__placements {
@@ -984,14 +1032,14 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__placements span {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   font-size: 11px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__progress {
-  padding: 10px 12px;
-  gap: 6px;
+  padding: 8px 10px;
+  gap: 5px;
   border-radius: 10px;
 }
 
@@ -1002,13 +1050,13 @@ html[dir="rtl"] .sow-profile-host .sow-profile__ladder-bar i {
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
+  gap: 7px;
+  margin-top: 10px;
 }
 
 .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__actions > :is(button, a) {
   width: 100%;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 10px;
   font-size: 11px;
 }
@@ -1823,7 +1871,7 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 
 .sow-profile-host .sow-profile__ach-rail {
   position: sticky;
-  top: 58px;
+  top: calc(var(--sow-profile-sticky-top, 0px) + 60px);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2952,7 +3000,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   padding: 4px;
   border-radius: 12px;
   border: 1px solid var(--sow-profile-line);
-  background: rgba(9, 12, 18, 0.9);
+  background: linear-gradient(180deg, #07080b, #0d0f14);
+  box-shadow: var(--sow-profile-recess);
 }
 
 .sow-lb__board-tab {
@@ -2985,9 +3034,10 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 
 .sow-lb__board-tab[aria-pressed="true"],
 .sow-lb__board-tab.is-active {
-  border-color: var(--sow-tactical-surface-accent-border);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sow-tactical-accent) 22%, rgba(22, 26, 36, 0.94)), rgba(13, 16, 24, 0.96));
-  color: var(--sow-gold-bright, #ffe8a3);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 48%, #14161b);
+  background: var(--sow-profile-raised);
+  color: #fff8e8;
+  box-shadow: var(--sow-profile-bevel);
 }
 
 .sow-lb__toolbar {
@@ -2998,7 +3048,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--sow-profile-line);
-  background: var(--sow-tactical-surface-subcard-bg);
+  background: #0b0d12;
+  box-shadow: var(--sow-profile-recess);
 }
 
 .sow-lb__search-wrap {
@@ -3012,8 +3063,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   min-height: 38px;
   padding: 7px 34px 7px 34px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 11, 18, 0.88);
+  border: 1px solid rgb(255 255 255 / 11%);
+  background: #07080b;
   color: #f8fafc;
   font-size: 13px;
 }
@@ -3026,6 +3077,12 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   color: #94a3b8;
   pointer-events: none;
   display: inline-flex;
+}
+
+.sow-lb__search-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .sow-lb__search-clear {
@@ -3094,20 +3151,22 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   flex: 0 0 auto;
   padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 16, 24, 0.88);
+  border: 1px solid rgb(255 255 255 / 9%);
+  background: rgb(7 9 13 / 86%);
   color: #cbd5e1;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
+  box-shadow: var(--sow-profile-recess);
 }
 
 .sow-lb__tier-chip[aria-pressed="true"],
 .sow-lb__tier-chip.is-active {
   border-color: var(--rank-light, #ffe8a3);
-  background: color-mix(in srgb, var(--rank-glow, #c8974d) 20%, rgba(16, 20, 30, 0.95));
+  background: color-mix(in srgb, var(--rank-glow, #c8974d) 20%, #12141a);
   color: var(--rank-light, #ffe8a3);
+  box-shadow: var(--sow-profile-bevel);
 }
 
 .sow-lb__tier-chip .sow-ranked__emblem {
@@ -3138,10 +3197,11 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   gap: 5px;
   padding: 12px 14px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--rank-light) 44%, rgba(255, 255, 255, 0.14));
+  border: 1px solid color-mix(in srgb, var(--rank-light) 38%, #181a20);
   background:
     radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--rank-glow) 22%, transparent), transparent 68%),
-    linear-gradient(170deg, rgba(21, 26, 37, 0.96), rgba(10, 13, 20, 0.98));
+    linear-gradient(170deg, #171a21, #0b0c10);
+  box-shadow: var(--sow-profile-bevel);
   color: #f8fafc;
   text-decoration: none;
   text-align: center;
@@ -3283,8 +3343,9 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 }
 
 .sow-lb__row.is-self {
-  border-color: var(--sow-tactical-surface-accent-border);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 11%, rgba(16, 20, 30, 0.94));
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 48%, #14161b);
+  background: radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent), transparent 56%),
+    var(--sow-profile-row);
 }
 
 .sow-lb__rank {
@@ -3407,8 +3468,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 .sow-skeleton {
   height: 62px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(90deg, rgba(22, 27, 38, 0.85), rgba(34, 42, 58, 0.9), rgba(22, 27, 38, 0.85));
+  border: 1px solid rgb(255 255 255 / 7%);
+  background: linear-gradient(90deg, #101218, #1c2029, #101218);
   animation: sow-skeleton-pulse 1.4s ease-in-out infinite;
 }
 
@@ -3419,17 +3480,44 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 
 .sow-player-lookup__card {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   padding: clamp(18px, 3vw, 26px);
   border-radius: 16px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  background: var(--sow-profile-panel);
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 26%, #181a20);
+  border-top-color: color-mix(in srgb, var(--sow-tactical-accent) 46%, #2a2d35);
+  background: var(--sow-profile-corner), var(--sow-profile-row);
+  box-shadow: var(--sow-profile-bevel), 0 14px 32px rgb(0 0 0 / 45%);
+}
+
+.sow-player-lookup__kicker {
+  color: var(--sow-gold-bright, #fde047);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.sow-player-lookup__card h1 {
+  margin: 0;
+  color: #fff8e8;
+  font-size: clamp(22px, 3.2vw, 30px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.sow-player-lookup__hint {
+  margin: 0;
+  color: #9ba8bd;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .sow-player-lookup__search-row {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+  margin-top: 2px;
 }
 
 .sow-player-lookup__results {
@@ -3449,7 +3537,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   padding: 16px;
   border-radius: 14px;
   border: 1px solid var(--sow-profile-line);
-  background: var(--sow-tactical-surface-subcard-bg);
+  background: var(--sow-profile-row);
+  box-shadow: var(--sow-profile-bevel);
 }
 
 .sow-player-lookup__champ-box h2 {
@@ -3463,40 +3552,41 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
    10. Public Site Host Theme Defaults (.sow-profile-host--site)
    ========================================================================== */
 .sow-profile-host--site {
-  --sow-profile-surface: rgba(15, 19, 28, 0.94);
-  --sow-profile-surface-soft: rgba(24, 30, 44, 0.86);
-  --sow-profile-line: rgba(255, 255, 255, 0.11);
-  --sow-profile-gold-line: rgba(215, 181, 116, 0.34);
-  --sow-profile-panel: linear-gradient(160deg, rgba(20, 25, 36, 0.94), rgba(11, 14, 21, 0.98));
+  --sow-profile-sticky-top: 82px;
+  --sow-profile-surface: rgb(9 10 13 / 98%);
+  --sow-profile-surface-soft: rgb(17 19 25 / 92%);
+  --sow-profile-line: rgb(255 255 255 / 9%);
+  --sow-profile-gold-line: rgb(245 197 66 / 34%);
+  --sow-profile-panel: linear-gradient(155deg, rgb(22 24 30 / 96%), rgb(9 10 13 / 98%) 74%);
   --sow-profile-gold: #f5c542;
   --sow-profile-gold-bright: #fde047;
   --sow-profile-gold-deep: #7a581d;
-  --sow-profile-gold-glow: rgba(245, 197, 66, 0.25);
+  --sow-profile-gold-glow: rgb(245 197 66 / 25%);
   --sow-tactical-accent: #f5c542;
   --sow-tactical-accent-bright: #fde047;
-  --sow-tactical-panel-base: rgba(12, 16, 24, 0.94);
-  --sow-tactical-surface-border: rgba(255, 255, 255, 0.11);
-  --sow-tactical-surface-accent-border: rgba(245, 197, 66, 0.48);
-  --sow-tactical-surface-accent-border-soft: rgba(245, 197, 66, 0.24);
-  --sow-tactical-surface-card-bg: linear-gradient(165deg, rgba(18, 22, 32, 0.95), rgba(10, 12, 18, 0.98));
-  --sow-tactical-surface-subcard-bg: rgba(12, 16, 24, 0.84);
-  --sow-tactical-surface-compact-bg: rgba(20, 25, 36, 0.9);
-  --sow-tactical-track-bg: rgba(6, 9, 14, 0.82);
-  --sow-tactical-track-border: rgba(255, 255, 255, 0.12);
-  --sow-tactical-focus-outline: 2px solid #f5c542;
+  --sow-tactical-panel-base: rgb(9 10 13 / 98%);
+  --sow-tactical-surface-border: rgb(255 255 255 / 9%);
+  --sow-tactical-surface-accent-border: rgb(245 197 66 / 52%);
+  --sow-tactical-surface-accent-border-soft: rgb(245 197 66 / 30%);
+  --sow-tactical-surface-card-bg: linear-gradient(155deg, rgb(22 24 30 / 96%), rgb(9 10 13 / 98%) 74%);
+  --sow-tactical-surface-subcard-bg: linear-gradient(180deg, rgb(20 22 28 / 92%), rgb(10 11 15 / 96%));
+  --sow-tactical-surface-compact-bg: linear-gradient(180deg, rgb(24 26 33 / 92%), rgb(12 13 18 / 98%));
+  --sow-tactical-track-bg: linear-gradient(180deg, rgb(7 8 11 / 96%), rgb(13 15 20 / 98%));
+  --sow-tactical-track-border: rgb(255 255 255 / 11%);
+  --sow-tactical-focus-outline: 2px solid #fde047;
   --sow-tactical-focus-offset: 2px;
   --sow-control-accent: #f5c542;
   --sow-control-accent-bright: #fde047;
-  --sow-control-muted: #94a3b8;
+  --sow-control-muted: rgb(235 231 220 / 65%);
   --sow-gold: #f5c542;
   --sow-gold-bright: #fde047;
   --sow-cyan: #38bdf8;
   --sow-muted: #94a3b8;
-  --sow-text: #f8fafc;
-  --sow-line: rgba(255, 255, 255, 0.14);
+  --sow-text: #f5f1e8;
+  --sow-line: rgb(255 255 255 / 12%);
   --sow-button-radius: 8px;
-  --sow-button-dark-bg: linear-gradient(180deg, rgba(28, 34, 48, 0.94), rgba(14, 18, 27, 0.98));
-  --sow-button-dark-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --sow-button-dark-bg: linear-gradient(180deg, rgb(24 26 33 / 92%), rgb(12 13 18 / 98%));
+  --sow-button-dark-shadow: 0 4px 14px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 6%);
   color-scheme: dark;
   color: var(--sow-text);
 }
@@ -3528,16 +3618,31 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   gap: 8px;
   min-height: 42px;
   padding: 0 18px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(255 255 255 / 13%);
   border-radius: 8px;
-  background: rgba(16, 21, 30, 0.92);
-  color: #f1f5f9;
+  background: linear-gradient(180deg, rgb(34 38 47 / 92%), rgb(14 16 21 / 94%));
+  box-shadow: var(--sow-profile-bevel);
+  color: #f5f1e8;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   text-decoration: none;
   cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.sow-profile-host--site .sow-menu__secondary:hover,
+.sow-profile-host--site .sow-menu__secondary:focus-visible {
+  border-color: var(--sow-gold);
+  color: var(--sow-gold-bright);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 700px) {
+  .sow-profile-host--site {
+    --sow-profile-sticky-top: calc(86px + var(--site-sat, 0px));
+  }
 }
 
 /* ==========================================================================
@@ -3587,13 +3692,22 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 /* Mobile Portrait (Phones & Vertical Webviews) */
 @media (max-width: 680px), (orientation: portrait) {
   .sow-profile-host .sow-profile__hero-stage {
-    min-height: 198px;
-    gap: 28px;
+    min-height: 184px;
+    gap: 22px;
     padding: 12px 14px 14px;
     background-image:
-      linear-gradient(180deg, rgba(9, 11, 16, 0.28) 0%, rgba(9, 11, 16, 0.56) 48%, rgba(9, 11, 16, 0.98) 100%),
-      var(--sow-hero-portrait, var(--sow-hero));
-    background-position: center 16%;
+      linear-gradient(180deg, rgba(9, 10, 13, 0.16) 0%, rgba(9, 10, 13, 0.46) 52%, rgba(9, 10, 13, 0.98) 100%),
+      linear-gradient(90deg, rgba(9, 10, 13, 0.88) 0%, rgba(9, 10, 13, 0.4) 50%, rgba(9, 10, 13, 0.1) 100%),
+      var(--sow-hero);
+    background-position: 72% 18%;
+  }
+
+  html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
+    background-image:
+      linear-gradient(180deg, rgba(9, 10, 13, 0.16) 0%, rgba(9, 10, 13, 0.46) 52%, rgba(9, 10, 13, 0.98) 100%),
+      linear-gradient(270deg, rgba(9, 10, 13, 0.88) 0%, rgba(9, 10, 13, 0.4) 50%, rgba(9, 10, 13, 0.1) 100%),
+      var(--sow-hero);
+    background-position: 28% 18%;
   }
 
   .sow-profile-host .sow-profile__viewing-tag {
@@ -3640,6 +3754,14 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
     padding: 10px 12px 12px;
   }
 
+  .sow-profile-host .sow-profile__stat-cell {
+    padding: 8px 5px;
+  }
+
+  .sow-profile-host .sow-profile__overview-sidebar .sow-ranked__emblem {
+    width: 48px;
+  }
+
   .sow-profile-host .sow-profile__ladder-card {
     grid-template-columns: 36px minmax(0, 1fr);
     gap: 8px;
@@ -3677,8 +3799,8 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 
   .sow-profile-host .sow-profile__tab-label {
     max-width: 100%;
-    font-size: 9px;
-    letter-spacing: 0.02em;
+    font-size: clamp(8.5px, 2.35vw, 10px);
+    letter-spacing: 0.01em;
   }
 
   .sow-profile__detail-backdrop {
@@ -3714,6 +3836,10 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 
 /* Mobile Compact Landscape (Short height) */
 @media (orientation: landscape) and (max-height: 680px) {
+  .sow-profile-host--site {
+    --sow-profile-sticky-top: 0px;
+  }
+
   .sow-profile-host .sow-profile__hero-stage {
     min-height: 118px;
     gap: 10px;
@@ -3828,9 +3954,40 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
 }
 
 @media (max-width: 640px) {
+  .sow-profile-host .sow-profile__history-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   .sow-profile-host .sow-profile__achievements-dossier {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .sow-profile-host .sow-profile__achievements-laurel-card {
+    padding: 9px 11px;
+    gap: 9px;
+  }
+
+  .sow-profile-host .sow-profile__achievements-laurel-icon {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .sow-profile-host .sow-profile__achievements-laurel-icon img {
+    width: 22px;
+    height: 22px;
+  }
+
+  .sow-profile-host .sow-profile__achievements-laurel-val {
+    font-size: 19px;
+  }
+
+  .sow-profile-host .sow-profile__achievements-progress-card {
+    padding: 9px 11px;
+    gap: 6px;
   }
 
   .sow-profile-host .sow-profile__ach-toolbar {
@@ -3839,14 +3996,39 @@ html[dir="rtl"] .sow-profile-host .sow-profile__hero-stage {
   }
 
   .sow-profile-host .sow-profile__ach-controls {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
     flex: 1 1 100%;
-    justify-content: flex-start;
   }
 
   .sow-profile-host .sow-profile__ach-dd {
-    flex: 1 1 120px;
-    width: auto;
-    min-width: 100px;
+    grid-column: span 2;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .sow-profile-host .sow-profile__ach-playable,
+  .sow-profile-host .sow-profile__ach-view-toggle {
+    min-height: 32px;
+    font-size: 11px;
+  }
+
+  .sow-profile-host .sow-profile__ach-playable {
+    grid-column: span 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sow-profile-host .sow-profile__ach-view-toggle {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sow-profile-host .sow-profile__ach-playable + .sow-profile__ach-view-toggle {
+    grid-column: span 3;
   }
 
   :is(.sow-profile-host, #sow-menu) .sow-profile__achievement-grid,

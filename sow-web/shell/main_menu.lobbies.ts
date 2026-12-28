@@ -260,6 +260,8 @@ interface LobbyCardState {
 const lobbyCardStates = new WeakMap<HTMLElement, LobbyCardState>();
 const leavingCardTimers = new WeakMap<HTMLElement, number>();
 const pendingEmptyTimers = new WeakMap<HTMLElement, number>();
+const quietSyncContainers = new WeakSet<HTMLElement>();
+let preservedHomeLobbyList: HTMLElement | null = null;
 
 function isLobbyMotionReduced(): boolean {
     if (menuUi.state && menuUi.state.settings && menuUi.state.settings.reduced_motion) return true;
@@ -415,10 +417,18 @@ function renderEtaInnerMarkup(statusText: string): string {
     );
 }
 
-function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
+function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot, eager = false) {
     const etaUrgent = snap.isCountingDown && snap.timerSecs > 0 && snap.timerSecs <= 5;
     const nearFull = snap.maxPlayers > 0 && snap.numPlayers / snap.maxPlayers >= 0.8;
     const isFull = snap.maxPlayers > 0 && snap.numPlayers >= snap.maxPlayers;
+    const thumbUrl = lobbyThumb(lobby);
+    const currentArtAttrs = eager
+        ? "src='" +
+          esc(thumbUrl) +
+          "' data-thumb-src='" +
+          esc(thumbUrl) +
+          "' data-thumb-state='loaded' alt='' loading='eager' fetchpriority='high' decoding='async'"
+        : "data-thumb-src='" + esc(thumbUrl) + "' alt='' loading='lazy' decoding='async'";
     const interactionAttrs = isFull
         ? "role='group' tabindex='-1' aria-disabled='true'"
         : "role='button' tabindex='0' data-command='join_lobby'";
@@ -445,9 +455,9 @@ function renderLobbyCard(lobby: MenuLobby, snap: LobbyCardSnapshot) {
         esc(snap.mapName) +
         "'>" +
         "<div class='sow-menu__lobby-media' aria-hidden='true'>" +
-        "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' data-thumb-src='" +
-        esc(lobbyThumb(lobby)) +
-        "' alt='' loading='lazy' decoding='async'>" +
+        "<img class='sow-menu__lobby-art sow-menu__lobby-art--current' " +
+        currentArtAttrs +
+        ">" +
         "<img class='sow-menu__lobby-art sow-menu__lobby-art--incoming' alt='' decoding='async' hidden>" +
         "<span class='sow-menu__lobby-vfx-blade'></span>" +
         "<span class='sow-menu__lobby-vfx-flash'></span>" +
@@ -981,7 +991,7 @@ function syncLockIcon(card: HTMLElement, hasPassword: boolean, animate: boolean)
     }
 }
 
-function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean) {
+function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean, quiet = false) {
     const state = ensureLobbyCardState(card);
     const prev = state.snapshot;
     const next = buildLobbySnapshot(lobby);
@@ -1022,7 +1032,7 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean) 
         card.setAttribute("aria-label", lobbyLabel(next));
     }
     state.snapshot = next;
-    const animate = !browser && shouldAnimateCard();
+    const animate = !browser && !quiet && shouldAnimateCard();
     if (prev.hasPassword !== next.hasPassword) syncLockIcon(card, next.hasPassword, animate);
     if (
         !plan.isRotation &&
@@ -1055,10 +1065,15 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean) 
     const nextUrl = lobbyThumb(lobby);
     const currentArt = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current");
     if (plan.mapChanged && currentArt) {
-        if (browser) currentArt.removeAttribute("src");
-        currentArt.dataset.thumbSrc = nextUrl;
-        delete currentArt.dataset.thumbState;
-        delete currentArt.dataset.thumbLoadingUrl;
+        if (browser) {
+            currentArt.removeAttribute("src");
+            currentArt.dataset.thumbSrc = nextUrl;
+            delete currentArt.dataset.thumbState;
+            delete currentArt.dataset.thumbLoadingUrl;
+        } else {
+            currentArt.dataset.thumbSrc = nextUrl;
+            currentArt.dataset.thumbState = "loaded";
+        }
     }
     const fireHudTransitions = function () {
         if (!card.isConnected || state.transitionGen !== gen) return;
@@ -1139,10 +1154,10 @@ function updateLobbyCard(card: HTMLElement, lobby: MenuLobby, browser: boolean) 
         });
 }
 
-function makeLobbyCard(lobby: MenuLobby) {
+function makeLobbyCard(lobby: MenuLobby, eager = false) {
     const template = document.createElement("template");
     const snapshot = buildLobbySnapshot(lobby);
-    template.innerHTML = renderLobbyCard(lobby, snapshot).trim();
+    template.innerHTML = renderLobbyCard(lobby, snapshot, eager).trim();
     const card = template.content.querySelector<HTMLElement>("[data-lobby-card]")!;
     lobbyCardStates.set(card, {
         snapshot,
@@ -1317,6 +1332,7 @@ function syncLobbyList(
     emptyMessage: string,
     showCreateAction = false,
 ) {
+    const quiet = quietSyncContainers.delete(container);
     const browser = container.dataset.lobbyList === "browser";
     const reducedMotion = browser || isLobbyMotionReduced();
     const isHomeList = container.dataset.lobbyList === "home";
@@ -1426,19 +1442,19 @@ function syncLobbyList(
 
         const isNew = !card;
         if (!card) {
-            card = makeLobbyCard(lobby);
+            card = makeLobbyCard(lobby, !browser);
         } else {
             clearLeavingCardState(card);
             clearVacancyTimer(card);
-            updateLobbyCard(card, lobby, browser);
+            updateLobbyCard(card, lobby, browser, quiet);
         }
         if (card !== cursor) {
             container.insertBefore(card, cursor);
         } else if (cursor) {
             cursor = cursor.nextElementSibling;
         }
-        observeLobbyCardArt(card);
-        if (isNew && !reducedMotion) {
+        if (browser) observeLobbyCardArt(card);
+        if (isNew && !reducedMotion && !quiet) {
             animateLobbyCardEnter(card, enterIndex);
             enterIndex += 1;
         }
@@ -1451,6 +1467,84 @@ function syncLobbyList(
             dismissLobbyCard(leftover, reducedMotion);
         }
     });
+}
+
+function settleLobbyCardForReuse(card: HTMLElement): void {
+    clearLeavingCardState(card);
+    clearVacancyTimer(card);
+    card.classList.remove("is-entering", "is-chassis-pulse", "is-fx-active");
+    card.style.removeProperty("--sow-lobby-enter-delay");
+    delete card.dataset.lobbyFx;
+
+    const artCurrent =
+        card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--current") ||
+        card.querySelector<HTMLImageElement>(".sow-menu__lobby-art");
+    const artIncoming = card.querySelector<HTMLImageElement>(".sow-menu__lobby-art--incoming");
+    if (artIncoming && artIncoming.getAttribute("src") && artCurrent) {
+        artCurrent.src = artIncoming.src;
+        artCurrent.classList.remove("is-art-missing");
+        artIncoming.hidden = true;
+        artIncoming.removeAttribute("src");
+    }
+
+    const state = lobbyCardStates.get(card);
+    if (state) {
+        clearCardTimers(state);
+        state.transitionGen += 1;
+        state.etaGen += 1;
+        state.countGen += 1;
+        card.dataset.lobbyModeTone = state.snapshot.modeTone;
+    }
+
+    card.querySelectorAll(".sow-lobby-slot__out, .sow-lobby-map__ghost").forEach(function (node) {
+        node.remove();
+    });
+    card.querySelectorAll<HTMLElement>(".sow-lobby-slot__val").forEach(function (node) {
+        node.classList.remove("sow-lobby-slot__in", "is-dir-up", "is-dir-down");
+        node.style.removeProperty("--sow-slot-delay");
+    });
+    card.querySelector("[data-lobby-mode]")?.classList.remove("is-swapping");
+    card.querySelector("[data-lobby-status-for]")?.classList.remove("is-tick-pulse", "is-eta-reset");
+    card.querySelector("[data-lobby-count]")?.classList.remove("is-delta-up", "is-delta-down", "is-count-reset");
+    const stage = card.querySelector<HTMLElement>(".sow-lobby-map-stage");
+    if (stage) {
+        stage.classList.remove("is-kinetic", "is-rule-sweeping");
+        stage.style.removeProperty("--sow-map-delay");
+        if (state) {
+            const heading = stage.querySelector<HTMLElement>("[data-lobby-map]");
+            if (heading) heading.textContent = state.snapshot.mapLabel;
+        }
+    }
+}
+
+export function captureHomeLobbyList(panel: HTMLElement | null): void {
+    if (!panel || panel.dataset.screenPanel !== "home") return;
+    const list = panel.querySelector<HTMLElement>("[data-lobby-list='home']");
+    if (list && list.querySelector("[data-lobby-card]")) {
+        preservedHomeLobbyList = list;
+    }
+}
+
+export function restoreHomeLobbyList(panel: HTMLElement | null): boolean {
+    if (!panel || panel.dataset.screenPanel !== "home" || !preservedHomeLobbyList) return false;
+    const placeholder = panel.querySelector<HTMLElement>("[data-lobby-list='home']");
+    if (!placeholder) return false;
+    if (preservedHomeLobbyList === placeholder) return true;
+    clearPendingEmptyTimer(preservedHomeLobbyList);
+    preservedHomeLobbyList.querySelectorAll<HTMLElement>("[data-lobby-card]").forEach(settleLobbyCardForReuse);
+    placeholder.replaceWith(preservedHomeLobbyList);
+    quietSyncContainers.add(preservedHomeLobbyList);
+    return true;
+}
+
+export function clearPreservedHomeLobbyList(): void {
+    if (!preservedHomeLobbyList) return;
+    clearPendingEmptyTimer(preservedHomeLobbyList);
+    preservedHomeLobbyList.querySelectorAll<HTMLElement>("[data-lobby-card]").forEach(function (card) {
+        cleanupCardOnRemoval(card);
+        clearLeavingCardState(card);
+    });
+    preservedHomeLobbyList = null;
 }
 
 export function updateLobbyViews() {

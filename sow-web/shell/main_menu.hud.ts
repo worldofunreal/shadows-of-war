@@ -2060,13 +2060,20 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         ? hudRefs.nameplate.getBoundingClientRect()
         : null;
     let portraitWidth: number | null = null;
-    if (portrait && plateRect && plateRect.width > 0) {
+    let portraitVisualWidth: number | null = null;
+    if (portrait) {
       const computedScale = window.getComputedStyle
         ? parseFloat(window.getComputedStyle(notifications).scale || "1")
         : 1;
       const notifScale =
         Number.isFinite(computedScale) && computedScale > 0 ? computedScale : 1;
-      portraitWidth = Math.max(120, Math.floor(plateRect.width / notifScale));
+      const plateW =
+        plateRect && plateRect.width > 0 ? Math.floor(plateRect.width / notifScale) : 224;
+      const maxAvailW = Math.floor(
+        Math.max(120, (window.innerWidth - 16) / notifScale),
+      );
+      portraitWidth = Math.min(Math.max(plateW, 312), maxAvailW);
+      portraitVisualWidth = Math.round(portraitWidth * notifScale);
     }
     let inlineStart = null;
     if (anchor.source !== "safe") {
@@ -2080,8 +2087,8 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         Math.max(0, window.innerWidth - 32),
       );
       const notificationWidth =
-        portrait && plateRect && plateRect.width > 0
-          ? Math.round(plateRect.width)
+        portrait && portraitVisualWidth != null
+          ? portraitVisualWidth
           : notifications.offsetWidth || fallbackWidth;
       inlineStart = Math.max(
         8,

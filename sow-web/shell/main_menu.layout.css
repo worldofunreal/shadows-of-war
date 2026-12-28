@@ -964,7 +964,7 @@
   :where(
     .sow-menu__command,
     .sow-heroes__featured,
-    .sow-profile__dossier > .sow-profile__hero,
+    .sow-profile__dossier > .sow-profile__heading,
     .sow-campaign__intro,
     .sow-browser__header,
     .sow-create__rail,
@@ -1018,7 +1018,7 @@
   :where(
     .sow-menu__command,
     .sow-heroes__featured,
-    .sow-profile__dossier > .sow-profile__hero,
+    .sow-profile__dossier > .sow-profile__heading,
     .sow-campaign__intro,
     .sow-campaign__intro h1,
     .sow-browser__header,
@@ -1056,7 +1056,7 @@
     :where(
       .sow-menu__command,
       .sow-heroes__featured,
-      .sow-profile__dossier > .sow-profile__hero,
+      .sow-profile__dossier > .sow-profile__heading,
       .sow-campaign__intro,
       .sow-campaign__intro h1,
       .sow-browser__header,
@@ -1939,44 +1939,43 @@
 /* Header height and shell row share one size; content never gets a stretched first row. */
 @media (max-width: 680px), (orientation: portrait) {
   #sow-menu {
-    --sow-menu-header-height: 52px;
+    --sow-menu-header-height: 54px;
   }
   #sow-menu .sow-menu__topbar {
-    --sow-topbar-avatar: 40px;
-    --sow-topbar-name-size: 18px;
-    --sow-topbar-meter-height: 18px;
-    --sow-topbar-meter-max-width: 140px;
-    --sow-topbar-meter-radius: 3px;
-    --sow-topbar-meter-text: 11px;
-    --sow-topbar-pill-icon: 26px;
-    --sow-topbar-pill-text: 16px;
+    --sow-topbar-avatar: 38px;
+    --sow-topbar-name-size: 15px;
+    --sow-topbar-meter-height: 6px;
+    --sow-topbar-meter-max-width: 158px;
+    --sow-topbar-meter-radius: 999px;
+    --sow-topbar-meter-text: 10px;
+    --sow-topbar-pill-height: 34px;
+    --sow-topbar-pill-icon: 19px;
+    --sow-topbar-pill-text: 13px;
+    --sow-topbar-button: 34px;
     gap: 8px;
-    padding: 3px 4px;
+    padding: 0 8px;
   }
 }
 
-/* Both currencies stay in one row. Small values do not reserve the maximum amount width. */
+/* Both currencies stay inside one compact capsule. */
 @media (max-width: 680px) {
   #sow-menu .sow-menu__nameplate {
-    column-gap: 6px;
+    gap: 3px 8px;
   }
   #sow-menu .sow-menu__level {
-    min-width: 18px;
-    height: 17px;
-    padding-inline: 4px;
+    min-width: 17px;
+    height: 16px;
+    padding-inline: 3px;
   }
   #sow-menu .sow-menu__level strong {
-    font-size: 11px;
-  }
-  #sow-menu .sow-menu__currency {
-    padding-inline: 0;
-    gap: 2px;
+    font-size: 10px;
   }
   #sow-menu .sow-menu__top-actions {
-    gap: 4px;
+    gap: 6px;
   }
   #sow-menu .sow-menu__currency {
-    padding-inline: 4px;
+    padding: 0 8px 0 7px;
+    gap: 4px;
   }
   #sow-menu .sow-menu__avatar::before {
     content: "";
@@ -1985,75 +1984,96 @@
   }
 }
 
-/* Keep both decorated balances readable on narrow phones. */
+/* Keep both balances crisp on narrow phones. */
 @media (max-width: 399px) {
   #sow-menu .sow-menu__topbar {
-    --sow-topbar-avatar: 36px;
-    --sow-topbar-name-size: 16px;
-    --sow-topbar-pill-icon: 22px;
-    --sow-topbar-pill-text: 14px;
-    --sow-topbar-button: 36px;
-    gap: 5px;
+    --sow-topbar-avatar: 34px;
+    --sow-topbar-name-size: 14px;
+    --sow-topbar-pill-height: 32px;
+    --sow-topbar-pill-icon: 17px;
+    --sow-topbar-pill-text: 12.5px;
+    --sow-topbar-button: 32px;
+    gap: 6px;
   }
   #sow-menu .sow-menu__currency {
-    padding-inline: 2px;
-    gap: 3px;
+    padding: 0 7px 0 6px;
+    gap: 3.5px;
   }
 }
 
-/* Reserve readable amounts even in a 320px viewport, including two six-glyph balances. */
+/* Reserve readable amounts even in a 320px viewport. */
 @media (max-width: 359px) {
   #sow-menu .sow-menu__topbar {
     --sow-topbar-avatar: 32px;
-    --sow-topbar-name-size: 16px;
-    --sow-topbar-meter-height: 17px;
-    --sow-topbar-meter-text: 10.5px;
-    --sow-topbar-pill-icon: 20px;
-    --sow-topbar-pill-text: 14px;
-    --sow-topbar-button: 36px;
-    gap: 4px;
-    padding-inline: 3px;
+    --sow-topbar-name-size: 13.5px;
+    --sow-topbar-meter-height: 5px;
+    --sow-topbar-meter-text: 9.5px;
+    --sow-topbar-pill-height: 30px;
+    --sow-topbar-pill-icon: 16px;
+    --sow-topbar-pill-text: 12px;
+    --sow-topbar-button: 30px;
+    gap: 5px;
   }
   #sow-menu .sow-menu__nameplate {
-    column-gap: 4px;
+    gap: 2px 6px;
   }
-  #sow-menu .sow-menu__xp-value {
-    padding-inline: 5px;
+  #sow-menu .sow-menu__currency {
+    padding: 0 5px;
+    gap: 3px;
   }
   #sow-menu .sow-menu__top-actions {
-    gap: 3px;
+    gap: 4px;
   }
 }
 
 @media (min-width: 400px) and (orientation: landscape) and (max-height: 560px),
        (min-width: 400px) and (orientation: landscape) and (max-height: 680px) {
   #sow-menu {
-    --sow-menu-header-height: 52px;
+    --sow-menu-header-height: 48px;
   }
   #sow-menu .sow-menu__topbar {
-    --sow-topbar-avatar: 40px;
-    --sow-topbar-name-size: 18px;
-    --sow-topbar-meter-height: 18px;
-    --sow-topbar-meter-max-width: 140px;
-    --sow-topbar-meter-radius: 3px;
-    --sow-topbar-meter-text: 11px;
-    padding-block: 3px;
+    --sow-topbar-avatar: 36px;
+    --sow-topbar-name-size: 14.5px;
+    --sow-topbar-meter-height: 6px;
+    --sow-topbar-meter-max-width: 176px;
+    --sow-topbar-meter-radius: 999px;
+    --sow-topbar-meter-text: 10px;
+    --sow-topbar-pill-height: 32px;
+    --sow-topbar-pill-icon: 18px;
+    --sow-topbar-pill-text: 13px;
+    --sow-topbar-button: 32px;
+    padding: 0 8px;
   }
 }
 
-/* Phone portrait: the main-menu bottom nav owns the viewport edge instead of
-   floating inside the inset shell. Desktop and compact landscape keep the
-   floating card. */
+/* Phone portrait: header and bottom nav both own the viewport edge cleanly.
+   Desktop and compact landscape keep the floating card. */
 @media (max-width: 680px) and (orientation: portrait) {
   #sow-menu .sow-menu__shell {
+    padding-top: 0;
     padding-bottom: 0;
     /* No dead band between the header, the content and the footer. */
     row-gap: 0;
   }
 
-  #sow-menu [data-screen-panel="home"].sow-menu__main,
-  #sow-menu [data-screen-panel="queue"].sow-menu__main {
-    padding-top: 8px;
+  #sow-menu .sow-menu__topbar {
+    width: calc(100% + 24px);
+    max-width: none;
+    height: auto;
+    min-height: calc(var(--sow-menu-header-height) + env(safe-area-inset-top, 0px));
+    margin: 0 -12px;
+    padding: calc(7px + env(safe-area-inset-top, 0px)) 12px 7px;
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 28%, rgb(255 255 255 / 9%));
+    border-radius: 0;
+    background: linear-gradient(180deg, rgb(7 8 11 / 96%) 0%, rgb(13 15 20 / 90%) 100%);
+    box-shadow:
+      inset 0 -1px 0 rgb(255 255 255 / 5%),
+      0 8px 20px rgb(0 0 0 / 46%);
+  }
+
+  #sow-menu .sow-menu__screen-stage > [data-screen-panel] {
+    padding-top: 10px;
   }
 
   #sow-menu .sow-menu__nav-dock {

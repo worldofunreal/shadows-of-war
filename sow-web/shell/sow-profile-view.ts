@@ -846,7 +846,9 @@ export function renderProfileAchievementsCodex(opts: {
     const toolbar =
         "<div class='sow-profile__ach-toolbar' data-ach-toolbar>" +
         "<div class='sow-profile__ach-search-wrap sow-control-search'>" +
-        "<span class='sow-profile__ach-search-icon sow-control-search__icon' aria-hidden='true'><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='11' cy='11' r='8'/><line x1='21' y1='21' x2='16.65' y2='16.65'/></svg></span>" +
+        "<span class='sow-profile__ach-search-icon sow-control-search__icon' aria-hidden='true'>" +
+        renderHudIcon("profile_search", "sow-profile__search-glyph") +
+        "</span>" +
         "<input type='search' class='sow-profile__ach-search-input sow-control-search__input' placeholder='" +
         esc(tSafe("profile.search_achievements", "Search achievements, heroes, or regions…")) +
         "' value='" +
@@ -954,19 +956,11 @@ export function renderProfileAchievementsCodex(opts: {
 }
 
 function profileTabIconSvg(tabId: string): string {
-    if (tabId === "leaders") {
-        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l3.5 5 5-2-2 10H5.5l-2-10 5 2L12 3Z'/><path d='M6 20h12'/></svg>";
-    }
-    if (tabId === "history") {
-        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14.5 17.5 3 6V3h3l11.5 11.5'/><path d='m13 19 6-6'/><path d='M16 16l4 4'/><path d='M19 21l2-2'/><path d='m9.5 6.5 5-3.5h3v3l-3.5 5'/><path d='M5 14l4 4'/><path d='M3 19l2 2'/></svg>";
-    }
-    if (tabId === "achievements") {
-        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/><path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/><path d='M4 22h16'/><path d='M10 14.66V17c0 .55-.45 1-1 1H8c-.55 0-1 .45-1 1v1h10v-1c0-.55-.45-1-1-1h-1c-.55 0-1-.45-1-1v-2.34'/><path d='M18 4H6v7a6 6 0 0 0 12 0V4Z'/></svg>";
-    }
-    if (tabId === "victories") {
-        return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='11' width='5' height='9' rx='1'/><rect x='9.5' y='4' width='5' height='16' rx='1'/><rect x='16' y='14' width='5' height='6' rx='1'/></svg>";
-    }
-    return "<svg class='sow-profile__tab-icon' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='7' height='8' rx='1.5'/><rect x='14' y='3' width='7' height='5' rx='1.5'/><rect x='14' y='12' width='7' height='9' rx='1.5'/><rect x='3' y='15' width='7' height='6' rx='1.5'/></svg>";
+    if (tabId === "leaders") return renderHudIcon("profile_commanders", "sow-profile__tab-icon");
+    if (tabId === "history") return renderHudIcon("profile_history", "sow-profile__tab-icon");
+    if (tabId === "achievements") return renderHudIcon("profile_achievements", "sow-profile__tab-icon");
+    if (tabId === "victories") return renderHudIcon("profile_leaderboards", "sow-profile__tab-icon");
+    return renderHudIcon("profile_overview", "sow-profile__tab-icon");
 }
 
 /** Renders the canonical mobile-app-first segmented tab bar shared between /play/ and /players/. */
@@ -1122,7 +1116,9 @@ export function renderProfileStatsRibbon(data: ProfileData | null): string {
         "</span></strong><span>" +
         esc(tSafe("profile.laurels", "Laurels")) +
         "</span></div>" +
-        "<div class='sow-profile__stat-cell sow-profile__stat-kda'>" +
+        "<div class='sow-profile__stat-cell sow-profile__stat-kda' title='" +
+        esc(tSafe("profile.kda", "K/D/A")) +
+        "'>" +
         "<strong><i class='sow-profile__kda-k'>" +
         esc(kills) +
         "</i><i class='sow-profile__kda-d'>" +
@@ -1144,6 +1140,7 @@ export function renderProfileHeader(opts: {
     extraTopActions?: string;
     avatarFallbackUrl?: string;
     activeRankedQueue?: "Ranked1v1" | "RankedFFA";
+    hideBreadcrumbPill?: boolean;
 }): string {
     const data = opts.data;
     const title = opts.own
@@ -1181,10 +1178,11 @@ export function renderProfileHeader(opts: {
     const heroDesktop = profileHeroBackdropUrl(showcaseLeaderId);
     const heroPortrait = profileHeroPortraitUrl(showcaseLeaderId);
     const topActionsHtml = opts.extraTopActions || "";
-    const showHeadingTop = !opts.own || Boolean(topActionsHtml);
+    const showBreadcrumbPill = !opts.own && !opts.hideBreadcrumbPill;
+    const showHeadingTop = showBreadcrumbPill || Boolean(topActionsHtml);
     const headingTopHtml = showHeadingTop
         ? "<div class='sow-profile__heading-top'>" +
-          (!opts.own
+          (showBreadcrumbPill
               ? "<div class='sow-profile__breadcrumbs'><span class='sow-profile__kicker'>" +
                 esc(title) +
                 "</span><span class='sow-profile__viewing-tag'>· " +
@@ -1244,8 +1242,14 @@ export function renderProfileHeader(opts: {
 export function renderProfileLeaderCard(leader: ProfileLeader, rankIndex?: number): string {
     const summary = leader || ({} as ProfileLeader);
     const leaderInfo = leaderById(summary.leader);
-    const winRate = Math.round((summary.win_rate || 0) * 100);
+    const rawRate = Number(summary.win_rate) || 0;
+    const winRate = Math.max(0, Math.min(100, Math.round(rawRate > 1 ? rawRate : rawRate * 100)));
     const level = levelFromXp(summary.xp || 0);
+    const xp = profileStat(summary.xp);
+    const xpText =
+        xp > 0
+            ? (xp >= 1000 ? (xp / 1000).toFixed(xp >= 10000 ? 0 : 1).replace(/\.0$/, "") + "K XP" : xp + " XP")
+            : "";
     const rankAttr =
         typeof rankIndex === "number" && rankIndex >= 0 && rankIndex < 3
             ? " data-top-rank='" + (rankIndex + 1) + "'"
@@ -1256,7 +1260,9 @@ export function renderProfileLeaderCard(leader: ProfileLeader, rankIndex?: numbe
         ">" +
         "<div class='sow-profile__leader-avatar-frame'><img " +
         avatarImageAttribute(assetUrl("gameplay/avatars/" + leaderArtSlug(leaderInfo) + ".webp")) +
-        " alt='' width='52' height='52' loading='lazy'><span class='sow-profile__leader-badge'>" +
+        " alt='' width='52' height='52' loading='lazy'><span class='sow-profile__leader-badge' title='" +
+        esc(tSafe("profile.level", "LV {level}", { level })) +
+        "'>" +
         esc(level) +
         "</span></div>" +
         "<div class='sow-profile__leader-info'><div class='sow-profile__leader-header'><strong>" +
@@ -1267,15 +1273,14 @@ export function renderProfileLeaderCard(leader: ProfileLeader, rankIndex?: numbe
         winRate +
         "%'></i></div><div class='sow-profile__leader-meta'><span>" +
         esc(
-            tSafe("profile.commander_stats", "{matches} matches · {wins} wins ({rate}%)", {
-                matches: summary.matches_played || 0,
+            tSafe("profile.ranked_record", "{wins} wins · {games} matches", {
                 wins: summary.wins || 0,
-                rate: winRate,
+                games: summary.matches_played || 0,
             }),
         ) +
-        "</span><small>" +
-        esc(tSafe("profile.level", "Level {level}", { level })) +
-        "</small></div></div></article>"
+        "</span>" +
+        (xpText ? "<small>" + esc(xpText) + "</small>" : "") +
+        "</div></div></article>"
     );
 }
 
@@ -1744,6 +1749,7 @@ export function createProfileController(
             snapshotError: error,
             extraTopActions: backToBoards,
             activeRankedQueue,
+            hideBreadcrumbPill: true,
         });
 
         const tabsNav = renderProfileTabs({
@@ -1815,9 +1821,9 @@ export function createProfileController(
                     esc(tSafe("profile.no_leader_history", "No commander history recorded yet.")) +
                     "</p>";
             content =
-                "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+                "<section class='sow-profile__section' aria-label='" +
                 esc(tSafe("profile.tab_commanders", "Commanders")) +
-                "</h2><span class='sow-profile__section-note'>" +
+                "'><div class='sow-profile__tab-meta'><span class='sow-profile__section-note'>" +
                 esc(tSafe("profile.leader_count", "{count} commanders", { count: (profile.leaders || []).length })) +
                 "</span></div><div class='sow-profile__leaders'>" +
                 leaderList +
@@ -1844,12 +1850,13 @@ export function createProfileController(
                       "</button>"
                     : "";
             content =
-                "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+                "<section class='sow-profile__section' aria-label='" +
                 esc(tSafe("profile.match_history", "Match History")) +
-                "</h2><span class='sow-profile__section-note'>" +
+                "'><div class='sow-profile__history-bar'>" +
+                renderHistoryQueueFilterPills(historyQueueFilter) +
+                "<span class='sow-profile__section-note'>" +
                 esc(tSafe("profile.match_count", "{count} matches", { count: profile.matches_played || 0 })) +
                 "</span></div>" +
-                renderHistoryQueueFilterPills(historyQueueFilter) +
                 "<div class='sow-profile__history'>" +
                 rows +
                 "</div>" +
@@ -1862,11 +1869,9 @@ export function createProfileController(
                 state: achState,
             });
             content =
-                "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+                "<section class='sow-profile__section' aria-label='" +
                 esc(tSafe("profile.achievements", "Achievements")) +
-                "</h2><span class='sow-profile__section-note'>" +
-                esc((profile.laurels || 0) + " " + tSafe("profile.laurels", "Laurels")) +
-                "</span></div>" +
+                "'>" +
                 codex.markup +
                 "</section>";
         }
@@ -2290,9 +2295,11 @@ export function renderPlayerLookup(
                 ? "<div class='sow-profile__status'>" + esc(options.errorMessage) + "</div>"
                 : "") +
             "<section class='sow-player-lookup__card'>" +
-            "<h1>" +
+            "<span class='sow-player-lookup__kicker'>" +
+            esc(tSafe("profile.player_profile", "Player Profile")) +
+            "</span><h1>" +
             esc(tSafe("site.players_heading", "Player Lookup")) +
-            "</h1><p class='sow-profile__empty' style='margin:0'>" +
+            "</h1><p class='sow-player-lookup__hint'>" +
             esc(
                 tSafe(
                     "site.players_lookup_hint",
@@ -2300,7 +2307,9 @@ export function renderPlayerLookup(
                 ),
             ) +
             "</p><div class='sow-player-lookup__search-row'>" +
-            "<div class='sow-lb__search-wrap' style='flex:1'><span class='sow-lb__search-icon' aria-hidden='true'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='11' cy='11' r='8'/><line x1='21' y1='21' x2='16.65' y2='16.65'/></svg></span>" +
+            "<div class='sow-lb__search-wrap' style='flex:1'><span class='sow-lb__search-icon' aria-hidden='true'>" +
+            renderHudIcon("profile_search", "sow-lb__search-glyph") +
+            "</span>" +
             "<input type='search' class='sow-lb__search-input' data-lookup-input placeholder='" +
             esc(tSafe("site.search_players_placeholder", "Search player handle...")) +
             "' value='" +

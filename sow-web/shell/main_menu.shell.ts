@@ -79,6 +79,8 @@ import {
 import {
     campaignEpisodeSagaId,
     campaignBackdropArt,
+    captureHomeLobbyList,
+    clearPreservedHomeLobbyList,
     cloneConfig,
     cycleCreateMap,
     formatQueueCountdown,
@@ -91,6 +93,7 @@ import {
     renderHome,
     renderPasswordModal,
     renderQueue,
+    restoreHomeLobbyList,
     selectCreateMap,
     stepCreateSlider,
     syncCreateDraft,
@@ -291,11 +294,6 @@ const saveProgress = createSaveProgress({
         menuUi.authModalOpen = true;
         syncOverlaysOnly();
     },
-    openSettings: function () {
-        MenuSfx.modalOpen();
-        menuUi.settingsOpen = true;
-        syncOverlaysOnly();
-    },
     sync: function () {
         syncOverlaysOnly();
     },
@@ -435,6 +433,15 @@ function menuMusicAssetUrl(track: MenuMusicTrack) {
     return version ? url + "?v=" + encodeURIComponent(version) : url;
 }
 
+function menuMusicIsMobile(): boolean {
+    const ua = navigator.userAgent || "";
+    return (
+        /Android|iPhone|iPad|iPod/i.test(ua) ||
+        (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1) ||
+        Boolean(window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches)
+    );
+}
+
 function menuMusicSetVolumes(mixes: number[], fade?: number) {
     if (!menuMusic.decks) return;
     const base = menuMusicMuted() ? 0 : menuMusicVolume();
@@ -442,8 +449,13 @@ function menuMusicSetVolumes(mixes: number[], fade?: number) {
     menuMusic.decks.forEach(function (deck, index) {
         const volume = base * (mixes[index] || 0) * factor;
         const gain = menuMusic.spectrumGains && menuMusic.spectrumGains[index];
-        if (gain) gain.gain.value = volume;
-        else deck.volume = volume;
+        if (gain && menuMusic.audioContext) {
+            gain.gain.setTargetAtTime(volume, menuMusic.audioContext.currentTime, 0.015);
+        } else if (gain) {
+            gain.gain.value = volume;
+        } else {
+            deck.volume = volume;
+        }
     });
 }
 
@@ -566,10 +578,7 @@ function menuMusicPrepareSpectrum() {
         if (canvas) canvas.hidden = true;
         return;
     }
-    const mobile =
-        /Android/i.test(navigator.userAgent || "") ||
-        Boolean(window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches);
-    if (mobile) {
+    if (menuMusicIsMobile()) {
         menuMusic.spectrumUnavailable = true;
         const canvas = menuMusicSpectrumCanvas();
         if (canvas) canvas.hidden = true;
@@ -767,7 +776,9 @@ function menuMusicSetTrack(track: MenuMusicTrack) {
     menuMusic.playBlocked = false;
     menuMusic.fetchRequested = false;
     if (!menuMusic.decks) return;
-    menuMusic.decks.forEach(function (deck) {
+    const mobile = menuMusicIsMobile();
+    menuMusic.decks.forEach(function (deck, index) {
+        deck.loop = mobile && index === 0;
         try {
             deck.currentTime = 0;
         } catch {}
@@ -797,9 +808,8 @@ function menuMusicFinishLoaderCycle(cycleId: number) {
 function menuMusicResetOnMenuReturn(previousState: MenuState | null, nextState: MenuState) {
     if (!previousState || nextState.phase !== "MainMenu") return false;
     const returnedFromGame = previousState.phase !== "MainMenu";
-    const leftLobby = previousState.phase === "MainMenu" && previousState.waiting && !nextState.waiting;
     return (
-        (returnedFromGame || leftLobby) &&
+        returnedFromGame &&
         nextState.loader_job !== "EnterGame" &&
         nextState.loader_job !== "ExitGame"
     );
@@ -903,7 +913,7 @@ function menuMusicSetMediaMetadata() {
     }
 }
 
-function menuMusicPlayDeck(index: number) {
+function menuMusicPlayDeck(index: number, fallbackDeck?: number) {
     const deck = menuMusic.decks && menuMusic.decks[index];
     if (!deck || menuMusic.playBlocked || !menuMusicCanPlay()) return false;
     if (!menuMusic.fetchRequested) menuMusicBeginLoading();
@@ -913,12 +923,31 @@ function menuMusicPlayDeck(index: number) {
     const crossfade = menuMusic.crossfade;
     void deck.play().catch(function (error: unknown) {
         if (!deck.paused) return;
-        if (crossfade === menuMusic.crossfade && crossfade?.incoming === index) {
+        const wasCrossfade = crossfade === menuMusic.crossfade && crossfade?.incoming === index;
+        if (wasCrossfade) {
+            menuMusicCancelFrame();
             menuMusic.crossfade = null;
+            if (menuMusic.decks) {
+                menuMusic.decks[menuMusic.active].loop = true;
+            }
             menuMusicSetVolumes(menuMusicMixes());
+            return;
         }
         const name = error && typeof error === "object" && "name" in error ? error.name : undefined;
         if (name === "AbortError" || !menuMusicCanPlay()) return;
+        if (name === "NotAllowedError" && fallbackDeck != null && menuMusic.decks?.[fallbackDeck]) {
+            menuMusic.active = fallbackDeck;
+            const prev = menuMusic.decks[fallbackDeck];
+            prev.loop = true;
+            try {
+                prev.currentTime = 0;
+            } catch {}
+            menuMusicSetVolumes(menuMusicMixes());
+            void prev.play().catch(function () {
+                menuMusic.playBlocked = true;
+            });
+            return;
+        }
         if (name === "NotAllowedError") menuMusic.playBlocked = true;
         else console.error("[SOW MUSIC] Opus playback failed:", error);
     });
@@ -927,9 +956,18 @@ function menuMusicPlayDeck(index: number) {
 
 function menuMusicBeginCrossfade() {
     if (!menuMusic.decks || menuMusic.crossfade || menuMusic.playBlocked || !menuMusicCanPlay()) return;
+    if (menuMusicIsMobile() || menuMusic.decks[menuMusic.active].loop) return;
     const incoming = 1 - menuMusic.active;
+    const incomingDeck = menuMusic.decks[incoming];
+    if (incomingDeck.readyState < 2) {
+        incomingDeck.preload = "auto";
+        try {
+            incomingDeck.load();
+        } catch {}
+        return;
+    }
     try {
-        menuMusic.decks[incoming].currentTime = 0;
+        incomingDeck.currentTime = 0;
     } catch {}
     menuMusic.crossfade = {
         outgoing: menuMusic.active,
@@ -945,10 +983,11 @@ function menuMusicCreatePlayer() {
     try {
         const url = menuMusicAssetUrl(menuMusic.track);
         if (!url) return false;
+        const mobile = menuMusicIsMobile();
         menuMusic.decks = [new window.Audio(), new window.Audio()];
         menuMusic.decks!.forEach(function (deck, index) {
             deck.preload = "none";
-            deck.loop = false;
+            deck.loop = mobile && index === 0;
             deck.volume = 0;
             deck.addEventListener("error", function () {
                 console.error("[SOW MUSIC] Opus theme failed to load:", deck.error || "media error");
@@ -965,6 +1004,15 @@ function menuMusicCreatePlayer() {
                 menuMusic.playBlocked = false;
                 menuMusicSetMediaMetadata();
                 menuMusicSyncMediaPlayback();
+                if (!menuMusicIsMobile() && index === menuMusic.active) {
+                    const standby = menuMusic.decks?.[1 - index];
+                    if (standby && standby.readyState === 0) {
+                        standby.preload = "auto";
+                        try {
+                            standby.load();
+                        } catch {}
+                    }
+                }
                 if (menuMusic.crossfade?.incoming === index) menuMusicScheduleCrossfade();
             });
             deck.addEventListener("pause", menuMusicSyncMediaPlayback);
@@ -972,7 +1020,9 @@ function menuMusicCreatePlayer() {
                 if (
                     index !== menuMusic.active ||
                     deck.paused ||
-                    deck.ended
+                    deck.ended ||
+                    deck.loop ||
+                    menuMusicIsMobile()
                 )
                     return;
                 if (
@@ -987,16 +1037,39 @@ function menuMusicCreatePlayer() {
                 menuMusicSyncMediaPlayback();
                 if (index !== menuMusic.active || !deck.ended || !menuMusicCanPlay()) return;
                 if (menuMusic.crossfade && menuMusic.crossfade.outgoing === index) {
-                    menuMusicFinishCrossfade();
+                    const inc = menuMusic.decks?.[menuMusic.crossfade.incoming];
+                    if (inc && !inc.paused && !inc.ended && inc.readyState >= 2) {
+                        menuMusicFinishCrossfade();
+                        return;
+                    }
+                    menuMusicCancelFrame();
+                    menuMusic.crossfade = null;
+                    menuMusic.active = index;
+                    try {
+                        deck.currentTime = 0;
+                    } catch {}
+                    menuMusicSetVolumes(menuMusicMixes());
+                    menuMusicPlayDeck(index);
                     return;
                 }
                 console.warn("[SOW MUSIC] loop crossfade missed the track end; restarting at the opening.");
-                menuMusic.active = 1 - index;
-                try {
-                    menuMusic.decks![menuMusic.active].currentTime = 0;
-                } catch {}
-                menuMusicSetVolumes(menuMusicMixes());
-                menuMusicPlayDeck(menuMusic.active);
+                const alt = 1 - index;
+                const altDeck = menuMusic.decks?.[alt];
+                if (altDeck && !menuMusicIsMobile() && altDeck.readyState >= 2) {
+                    menuMusic.active = alt;
+                    try {
+                        altDeck.currentTime = 0;
+                    } catch {}
+                    menuMusicSetVolumes(menuMusicMixes());
+                    menuMusicPlayDeck(alt, index);
+                } else {
+                    menuMusic.active = index;
+                    try {
+                        deck.currentTime = 0;
+                    } catch {}
+                    menuMusicSetVolumes(menuMusicMixes());
+                    menuMusicPlayDeck(index);
+                }
             });
             deck.src = url;
         });
@@ -1024,6 +1097,9 @@ function syncMenuMusic(nextState: MenuState | null, userGesture: boolean, volume
     if (userGesture) {
         menuMusic.activated = true;
         menuMusic.playBlocked = false;
+    }
+    if (nextState.phase === "Playing" || nextState.loader_job === "EnterGame") {
+        audioEngine.primeBattleAudio();
     }
     if (menuMusicLoaderActive(nextState)) {
         menuMusicPausePlayback();
@@ -1171,13 +1247,15 @@ function renderTopbar() {
         (levelXp.pct / 100).toFixed(4) +
         "' data-xp-empty='" +
         (levelXp.pct <= 0 ? "true" : "false") +
-        "'></i><span class='sow-menu__xp-value' id='sow-menu-account-xp'><b data-progression-xp-value>" +
+        "'></i></span><span class='sow-menu__xp-value' id='sow-menu-account-xp'><b data-progression-xp-value>" +
         esc(levelXp.current + "/" + levelXp.required) +
         "</b><small>" +
         esc(SOW_t("menu.xp")) +
-        "</small></span></span></button></div>" +
+        "</small></span></button></div>" +
         "<div class='sow-menu__top-actions'>" +
+        "<div class='sow-menu__treasury'>" +
         balances +
+        "</div>" +
         "<button class='sow-menu__topbar-settings sow-control-crest' type='button' data-command='toggle_settings' aria-label='" +
         esc(SOW_t("menu.settings")) +
         "'>" +
@@ -1795,12 +1873,16 @@ function syncScreenPanel(screen: string, screenChanged: boolean, forceReplace = 
     if (!menuUi.state) return;
     const stage = root.querySelector<HTMLElement>("[data-screen-stage]");
     if (!stage) return;
+    if (forceReplace) clearPreservedHomeLobbyList();
     if (screenChanged) {
         storeScrollByTab.clear();
+        const current = activeScreenPanel();
+        if (current?.dataset.screenPanel === "home") captureHomeLobbyList(current);
         const next = panelFromMarkup(renderScreenPanel(screen));
         if (!next) return;
+        if (screen === "home" && !forceReplace) restoreHomeLobbyList(next);
         const settings = menuUi.state.settings;
-        const browser = screen === "browser" || activeScreenPanel()?.dataset.screenPanel === "browser";
+        const browser = screen === "browser" || current?.dataset.screenPanel === "browser";
         sowScreenMotion.show(stage, next, browser || !!settings.reduced_motion, function () {
             if (menuViewPending) syncMenuStateView();
         });
@@ -2087,6 +2169,7 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
             } catch {}
         }
     }
+    updateLobbyViews();
     updateDynamic();
     if (screen === "store" && screenChanged) loadStoreCatalog();
     if (screen === "store" && screenChanged && typeof window.SOW_trackExperienceEvent === "function") {
@@ -2102,7 +2185,6 @@ export function render(precomputedOrOptions?: string | RenderOptions) {
     syncDropdowns();
     menuUi.lastRenderKey = opts.precomputedKey !== undefined ? opts.precomputedKey : renderKey();
     syncBladeCanvasVisibility();
-    updateLobbyViews();
     if (screen === "create") syncCreateMapStage();
 }
 
@@ -7009,6 +7091,7 @@ export function syncMenuStateView() {
     syncWikiPhase(state.phase);
     if (state.phase !== "MainMenu") leaveSkinPreview();
     if (state.phase === "Playing") {
+        clearPreservedHomeLobbyList();
         menuViewPending = false;
         if (!root.hidden) {
             root.hidden = true;

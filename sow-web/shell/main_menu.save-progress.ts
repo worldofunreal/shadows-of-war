@@ -1,6 +1,6 @@
 // Jest guests are asked once when the tutorial ends, then once after three
 // later matches. Declining the first prompt or closing Jest's login dialog
-// shows the Settings login control. The three-match reminder is the last prompt.
+// shows where Settings opens, then its login control. The three-match reminder is the last prompt.
 // Registered players are never asked. Runs in the menu guide phase, after the
 // match return sequence, and holds other menu guides while it is on screen.
 
@@ -10,7 +10,7 @@ import { avatarImage, esc, menuUi, portalOffersSignIn, root } from "./main_menu.
 import { hideMenuCue, revealMenuTarget, showMenuCue } from "./main_menu.guide-view.ts";
 
 type Prompt = "tutorial" | "third";
-type Tour = "account" | "close";
+type Tour = "open" | "account" | "close";
 
 interface SaveRecord {
     tutorialEnded?: boolean;
@@ -23,7 +23,6 @@ interface Dependencies {
     /** True when the menu may show guidance now (home, nothing else open). */
     canPresent: () => boolean;
     openSignIn: () => void;
-    openSettings: () => void;
     sync: () => void;
 }
 
@@ -97,7 +96,7 @@ export function createSaveProgress(deps: Dependencies) {
         }
         if (guest !== null) wasGuest = guest;
         if (tour) {
-            if (!menuUi.settingsOpen || guest === false) endTour();
+            if (guest === false || (tour !== "open" && !menuUi.settingsOpen)) endTour();
             return;
         }
         if (prompt) {
@@ -191,7 +190,6 @@ export function createSaveProgress(deps: Dependencies) {
         if (!prompt) return;
         MenuSfx.modalClose();
         if (prompt === "tutorial") {
-            // Open Settings and retire the prompt in the same overlay sync.
             prompt = null;
             startTour();
         } else {
@@ -200,8 +198,13 @@ export function createSaveProgress(deps: Dependencies) {
     }
 
     function startTour() {
+        tour = "open";
+        deps.sync();
+        if (!frame) frame = window.requestAnimationFrame(follow);
+    }
+
+    function showAccount() {
         tour = "account";
-        if (!menuUi.settingsOpen) deps.openSettings();
         const el = ensureCoach();
         el.dataset.mode = "tour";
         el.setAttribute("role", "region");
@@ -218,7 +221,6 @@ export function createSaveProgress(deps: Dependencies) {
             root.querySelector<HTMLButtonElement>(".sow-menu__settings-close")?.focus({ preventScroll: true });
         };
         el.hidden = true;
-        if (!frame) frame = window.requestAnimationFrame(follow);
     }
 
     function endTour() {
@@ -236,14 +238,25 @@ export function createSaveProgress(deps: Dependencies) {
         return coach;
     }
 
-    // Follow both the scrolling account row and the fixed Settings header.
+    // Follow the Settings button, then the scrolling account row and the fixed Settings header.
     function follow() {
         frame = 0;
-        if (!tour || !coach) return;
-        if (!menuUi.settingsOpen || root.hidden) {
+        if (tour === "open" && menuUi.settingsOpen) showAccount();
+        if (!tour) return;
+        if (root.hidden || (tour !== "open" && !menuUi.settingsOpen)) {
             endTour();
             return;
         }
+        if (tour === "open") {
+            const button = deps.canPresent() ? root.querySelector<HTMLElement>(".sow-menu__topbar-settings") : null;
+            if (!button?.getClientRects().length) hideMenuCue("settings");
+            else if (revealMenuTarget("settings", "settings_open", button))
+                showMenuCue("settings", "settings_open", button,
+                    t("menu.save_progress_tour_settings", "Open Settings here."), "pointing");
+            frame = window.requestAnimationFrame(follow);
+            return;
+        }
+        if (!coach) return;
         const closing = tour === "close";
         const selector = closing ? ".sow-menu__settings-close" : ".sow-menu__settings-signin";
         const target = root.querySelector<HTMLElement>(selector);

@@ -1,6 +1,7 @@
 import { avatarImageAttribute } from "./avatar-presentation.ts";
 import { computeTabSlideDirection, triggerTabBodyTransition } from "./main_menu.motion.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
+import { renderHudIcon } from "./sow-icons.ts";
 import {
     esc,
     getLeaderCatalog,
@@ -632,7 +633,9 @@ export function createLeaderboardController(
             "</div>" +
             "<div class='sow-lb__toolbar'>" +
             "<div class='sow-lb__search-wrap'>" +
-            "<span class='sow-lb__search-icon' aria-hidden='true'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'><circle cx='11' cy='11' r='8'/><line x1='21' y1='21' x2='16.65' y2='16.65'/></svg></span>" +
+            "<span class='sow-lb__search-icon' aria-hidden='true'>" +
+            renderHudIcon("profile_search", "sow-lb__search-glyph") +
+            "</span>" +
             "<input type='search' class='sow-lb__search-input' data-lb-search placeholder='" +
             esc(tSafe("site.search_players_placeholder", "Search player handle...")) +
             "' value='" +

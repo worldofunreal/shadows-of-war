@@ -949,9 +949,9 @@ function profileContentMarkup(data: ProfileData | null) {
               esc(profileSnapshotError() || SOW_t("profile.loading_profile")) +
               "</p>";
         content =
-            "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+            "<section class='sow-profile__section' aria-label='" +
             esc(SOW_t("profile.tab_commanders")) +
-            "</h2><span class='sow-profile__section-note'>" +
+            "'><div class='sow-profile__tab-meta'><span class='sow-profile__section-note'>" +
             esc(
                 SOW_t("profile.leader_count", {
                     count: complete ? (data.leaders || []).length : "-",
@@ -991,14 +991,15 @@ function profileContentMarkup(data: ProfileData | null) {
                   "</button>"
                 : "";
         content =
-            "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+            "<section class='sow-profile__section' aria-label='" +
             esc(SOW_t("profile.match_history")) +
-            "</h2><span class='sow-profile__section-note'>" +
+            "'><div class='sow-profile__history-bar'>" +
+            renderHistoryQueueFilterPills(menuUi.profileHistoryQueueFilter || "all") +
+            "<span class='sow-profile__section-note'>" +
             esc(
                 SOW_t("profile.match_count", { count: data ? data.matches_played : 0 }),
             ) +
             "</span></div>" +
-            renderHistoryQueueFilterPills(menuUi.profileHistoryQueueFilter || "all") +
             "<div class='sow-profile__history'>" +
             historyList +
             "</div>" +
@@ -1006,20 +1007,16 @@ function profileContentMarkup(data: ProfileData | null) {
             "</section>";
     } else if (data && menuUi.profileTab === "achievements") {
         content =
-            "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+            "<section class='sow-profile__section' aria-label='" +
             esc(SOW_t("profile.achievements")) +
-            "</h2><span class='sow-profile__section-note'>" +
-            esc(data.laurels || 0) +
-            " " +
-            esc(SOW_t("profile.laurels")) +
-            "</span></div>" +
+            "'>" +
             profileAchievementsMarkup(data, complete) +
             "</section>";
     } else if (menuUi.profileTab === "victories") {
         content =
-            "<section class='sow-profile__section'><div class='sow-profile__section-head'><h2>" +
+            "<section class='sow-profile__section' aria-label='" +
             esc(SOW_t("profile.leaderboards")) +
-            "</h2></div><div class='sow-profile__lb-host' data-game-lb-mount data-patch-preserve='profile-leaderboard'></div></section>";
+            "'><div class='sow-profile__lb-host' data-game-lb-mount data-patch-preserve='profile-leaderboard'></div></section>";
     } else if (!data) {
         content =
             "<section class='sow-profile__state' aria-live='polite'><strong>" +
@@ -1084,7 +1081,7 @@ export function renderProfile() {
                     id: tab,
                     label:
                         tab === "victories"
-                            ? SOW_t("profile.leaderboards")
+                            ? SOW_t("profile.tab_ranks")
                             : SOW_t("profile.tab_" + (tab === "leaders" ? "commanders" : tab)),
                 };
             },
