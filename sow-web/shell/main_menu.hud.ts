@@ -1313,25 +1313,25 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
           '<small class="sow-hud__analytics-subline">' +
           esc(analyticsKeyLabel(player.leader)) +
           "</small></th><td>" +
-          (latest ? analyticsNumber(latest.troops) : "—") +
+          (latest ? analyticsNumber(latest.troops) : "-") +
           (latest
             ? '<small class="sow-hud__analytics-subline">+' +
               analyticsNumber(latest.troops_per_second) +
               "/s</small>"
             : "") +
           "</td><td>" +
-          (latest ? analyticsNumber(latest.gold) : "—") +
+          (latest ? analyticsNumber(latest.gold) : "-") +
           (latest
             ? '<small class="sow-hud__analytics-subline">+' +
               analyticsNumber(latest.gold_per_second) +
               "/s</small>"
             : "") +
           "</td><td>" +
-          (latest ? analyticsNumber(latest.territory_percent) + "%" : "—") +
+          (latest ? analyticsNumber(latest.territory_percent) + "%" : "-") +
           "</td><td>" +
-          esc(choices || "—") +
+          esc(choices || "-") +
           '</td><td class="sow-hud__analytics-council">' +
-          esc(council ? council.economy + " / " + council.attack : "—") +
+          esc(council ? council.economy + " / " + council.attack : "-") +
           "</td></tr>"
         );
       })
@@ -2584,7 +2584,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
       '" data-sow-tooltip="' +
       esc(SOW_t("hud.era_automation")) +
       '" data-sow-tooltip-placement="start">' +
-      hudIcon("bot") +
+      hudIcon("council") +
       "</button>" +
       '  <button type="button" class="sow-hud__icon-btn" data-command="center_camera" aria-label="' +
       esc(SOW_t("hud.center_camera")) +
@@ -3877,7 +3877,7 @@ function requiredHudQuery(root: ParentNode, selector: string): HTMLElement {
         const maxCountText = maxEnabled ? "×" + maxCount : "";
         if (maxLabelEl && maxLabelEl.textContent !== maxCountText) maxLabelEl.textContent = maxCountText;
         const maxCostEl = maxBtn.querySelector<HTMLElement>("[data-production-max-cost]");
-        const maxCostText = maxEnabled ? formatHudMetric(maxCost) : "—";
+        const maxCostText = maxEnabled ? formatHudMetric(maxCost) : "-";
         if (maxCostEl && maxCostEl.textContent !== maxCostText) maxCostEl.textContent = maxCostText;
         maxBtn.classList.toggle("is-locked", !maxEnabled);
         maxBtn.classList.toggle("is-unaffordable", !maxEnabled && warship.affordable === false);

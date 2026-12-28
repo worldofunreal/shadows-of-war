@@ -39,104 +39,45 @@ export function getActiveDirective(missions: MenuMission[]): MenuMission | null 
 
 export function missionIconSvg(icon: string): string {
     switch (icon) {
+        case "banner":
+            return renderHudIcon("mission_banner", "sow-missions__glyph");
         case "shield":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("council_defense", "sow-missions__glyph");
         case "tower":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='M4 21V5a1 1 0 0 1 1-1h3v3h4V4h3a1 1 0 0 1 1 1v16'/><path d='M2 21h20'/><path d='M9 10h6'/><path d='M9 14h6'/><path d='M10 21v-3a2 2 0 0 1 4 0v3'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_tower", "sow-missions__glyph");
         case "sword":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<polyline points='14.5 17.5 3 6 3 3 6 3 17.5 14.5'/><line x1='13' y1='19' x2='19' y2='13'/><line x1='16' y1='16' x2='20' y2='20'/><line x1='19' y1='21' x2='21' y2='19'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_sword", "sow-missions__glyph");
         case "swords":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='M14.5 17.5 3 6 3 3 6 3 17.5 14.5M13 19l6-6M16 16l4 4M19 21l2-2'/><path d='M9.5 17.5 21 6 21 3 18 3 6.5 14.5M11 19l-6-6M8 16l-4 4M5 21l-2-2'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("council_attack", "sow-missions__glyph");
         case "rotation":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/><path d='M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16'/><path d='M16 16h5v5'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_rotation", "sow-missions__glyph");
         case "crosshair":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<circle cx='12' cy='12' r='8'/><line x1='12' y1='2' x2='12' y2='6'/><line x1='12' y1='18' x2='12' y2='22'/><line x1='2' y1='12' x2='6' y2='12'/><line x1='18' y1='12' x2='22' y2='12'/><circle cx='12' cy='12' r='2'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_crosshair", "sow-missions__glyph");
         case "team":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><path d='M23 21v-2a4 4 0 0 0-3-3.87'/><path d='M16 3.13a4 4 0 0 1 0 7.75'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_team", "sow-missions__glyph");
         case "globe":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<circle cx='12' cy='12' r='10'/><line x1='2' y1='12' x2='22' y2='12'/><path d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_globe", "sow-missions__glyph");
         case "crown":
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<path d='m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14v2H5v-2z'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_crown", "sow-missions__glyph");
         default:
-            return (
-                "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-                "<circle cx='12' cy='12' r='10'/><polyline points='12 6 12 12 14 14'/>" +
-                "</svg>"
-            );
+            return renderHudIcon("mission_clock", "sow-missions__glyph");
     }
 }
 
 export function videoPlayIconSvg(): string {
-    return (
-        "<svg class='sow-missions__video-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round' aria-hidden='true'>" +
-        "<rect x='2' y='5' width='14' height='14' rx='2'/><path d='m16 10 6-4v12l-6-4z'/>" +
-        "</svg>"
-    );
+    return renderHudIcon("mission_video", "sow-missions__video-icon");
 }
 
 export function swapIconSvg(): string {
-    return (
-        "<svg class='sow-missions__swap-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-        "<path d='m16 3 4 4-4 4'/><path d='M20 7H4'/><path d='m8 21-4-4 4-4'/><path d='M4 17h16'/>" +
-        "</svg>"
-    );
+    return renderHudIcon("mission_swap", "sow-missions__swap-icon");
 }
 
 export function arrowRightIconSvg(): string {
-    return (
-        "<svg class='sow-missions__go-icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-        "<path d='M5 12h14'/><path d='m13 6 6 6-6 6'/>" +
-        "</svg>"
-    );
+    return renderHudIcon("mission_arrow", "sow-missions__go-icon");
 }
 
-export function lockIconSvg(size = 15): string {
-    return (
-        "<svg width='" +
-        size +
-        "' height='" +
-        size +
-        "' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>" +
-        "<rect x='5' y='11' width='14' height='10' rx='2'/>" +
-        "<path d='M8 11V7a4 4 0 0 1 8 0v4'/>" +
-        "</svg>"
-    );
+export function lockIconSvg(_size = 15): string {
+    return renderHudIcon("mission_lock", "sow-missions__lock-icon");
 }
 
 function missionActionTooltipAttrs(actionTarget: string | undefined, missionId?: string): string {
@@ -414,26 +355,23 @@ export function renderMissionsModal(): string {
     const currentMissions = missions.filter((m) => m.category === activeTab);
     const onboardingTotal = missions.filter((m) => m.category === "onboarding");
     const onboardingCompleted = onboardingTotal.filter((m) => m.completed || m.claimed).length;
+    const onboardingReady = onboardingTotal.filter((m) => !m.locked && m.completed && !m.claimed).length;
     const dailyTotal = missions.filter((m) => m.category === "daily");
     const dailyCompleted = dailyTotal.filter((m) => m.completed || m.claimed).length;
+    const dailyReady = dailyTotal.filter((m) => !m.locked && m.completed && !m.claimed).length;
     const dailyLocked = dailyTotal.length > 0 && dailyTotal.every((m) => Boolean(m.locked));
     const weeklyTotal = missions.filter((m) => m.category === "weekly");
     const weeklyCompleted = weeklyTotal.filter((m) => m.completed || m.claimed).length;
+    const weeklyReady = weeklyTotal.filter((m) => !m.locked && m.completed && !m.claimed).length;
     const weeklyLocked = weeklyTotal.length > 0 && weeklyTotal.every((m) => Boolean(m.locked));
+    const totalReady = onboardingReady + dailyReady + weeklyReady;
     const tacticsUnlockTooltip =
         SOW_t("missions.unlock_after_tactics") ||
-        "Complete Tactics in Campaign to unlock Daily & Weekly Operations.";
+        "Finish Tactics in Campaign to unlock Daily & Weekly missions.";
     const tacticsUnlockBadge =
         SOW_t("missions.unlock_tactics_short") ||
         SOW_t("menu.campaign") ||
         "Tactics";
-
-    let subtitle = SOW_t("missions.onboarding_subtitle");
-    if (activeTab === "daily") {
-        subtitle = SOW_t("missions.daily_subtitle");
-    } else if (activeTab === "weekly") {
-        subtitle = SOW_t("missions.weekly_subtitle");
-    }
 
     const adAvailable = isRewardedAdAvailable();
     const state = menuUi.state;
@@ -461,10 +399,13 @@ export function renderMissionsModal(): string {
 
     const lockBanner = periodLocked
         ? "<div class='sow-missions__locked-banner'>" +
-          "<span>" +
+          "<span class='sow-missions__locked-banner-icon' aria-hidden='true'>" +
+          lockIconSvg(16) +
+          "</span>" +
+          "<span class='sow-missions__locked-banner-copy'>" +
           esc(tacticsUnlockTooltip) +
           "</span>" +
-          "<button class='sow-missions__btn-go' type='button' data-command='mission_action' data-action-target='campaign_tactics'>" +
+          "<button class='sow-missions__btn-go sow-missions__btn-go--compact' type='button' data-command='mission_action' data-action-target='campaign_tactics'>" +
           esc(tacticsUnlockBadge) +
           arrowRightIconSvg() +
           "</button>" +
@@ -488,18 +429,19 @@ export function renderMissionsModal(): string {
                   let actionHtml = "";
 
                   if (isLocked) {
-                      const lockLabel =
-                          m.category === "onboarding"
-                              ? SOW_t("missions.locked_prev_step")
-                              : tacticsUnlockTooltip;
-                      actionHtml =
-                          "<span class='sow-missions__locked-badge' tabindex='0' role='img' aria-label='" +
-                          esc(lockLabel) +
-                          "' data-sow-tooltip='" +
-                          esc(lockLabel) +
-                          "' data-sow-tooltip-icon='lock' data-sow-tooltip-tone='muted' data-sow-tooltip-placement='start' data-sow-tooltip-tap='true'>" +
-                          lockIconSvg(15) +
-                          "</span>";
+                      if (periodLocked) {
+                          actionHtml = "";
+                      } else {
+                          const lockLabel = SOW_t("missions.locked_prev_step");
+                          actionHtml =
+                              "<span class='sow-missions__locked-badge' tabindex='0' role='img' aria-label='" +
+                              esc(lockLabel) +
+                              "' data-sow-tooltip='" +
+                              esc(lockLabel) +
+                              "' data-sow-tooltip-icon='lock' data-sow-tooltip-tone='muted' data-sow-tooltip-placement='start' data-sow-tooltip-tap='true'>" +
+                              lockIconSvg(15) +
+                              "</span>";
+                      }
                   } else if (m.claimed) {
                       actionHtml =
                           "<span class='sow-missions__claimed-badge'>" +
@@ -558,7 +500,7 @@ export function renderMissionsModal(): string {
                                   "' data-sow-tooltip-icon='swap' data-sow-tooltip-tone='gold'>" +
                                   swapIconSvg() +
                                   "<span>" +
-                                  esc(SOW_t("missions.swap_free")) +
+                                  esc(SOW_t("missions.swap")) +
                                   "</span></button>";
                           } else if (totalSwapsLeft > 0 && adAvailable) {
                               swapBtn =
@@ -662,10 +604,11 @@ export function renderMissionsModal(): string {
     const onboardingTabMarkup = onboardingEnabled
         ? "<button type='button' role='tab' class='sow-missions__tab" +
           (activeTab === "onboarding" ? " is-active" : "") +
+          (onboardingReady > 0 ? " has-ready" : "") +
           "' data-command='switch_missions_tab' data-missions-tab='onboarding' aria-selected='" +
           (activeTab === "onboarding" ? "true" : "false") +
           "'>" +
-          "<span>" +
+          "<span class='sow-missions__tab-label'>" +
           esc(SOW_t("missions.tab_onboarding")) +
           "</span>" +
           "<span class='sow-missions__tab-badge'>" +
@@ -675,6 +618,11 @@ export function renderMissionsModal(): string {
           "</span>" +
           "</button>"
         : "";
+
+    const onboardingPct =
+        onboardingTotal.length > 0
+            ? Math.min(100, Math.round((onboardingCompleted / onboardingTotal.length) * 100))
+            : 0;
 
     const swapQuotaHtml =
         isPeriodTab && !periodLocked
@@ -689,17 +637,56 @@ export function renderMissionsModal(): string {
               "</span></span>"
             : "";
 
+    const metaBarHtml =
+        activeTab === "onboarding"
+            ? "<div class='sow-missions__meta-bar sow-missions__meta-bar--progress'>" +
+              "<div class='sow-missions__starter-bar'><div class='sow-missions__starter-fill' style='width:" +
+              onboardingPct +
+              "%;'></div></div>" +
+              "<span class='sow-missions__starter-count'>" +
+              onboardingCompleted +
+              " / " +
+              onboardingTotal.length +
+              "</span>" +
+              "</div>"
+            : isPeriodTab && !periodLocked
+              ? "<div class='sow-missions__meta-bar'>" +
+                "<div class='sow-missions__reset-notice'>" +
+                renderHudIcon("mission_clock", "sow-missions__meta-icon") +
+                "<span>" +
+                esc(
+                    activeTab === "weekly"
+                        ? SOW_t("missions.weekly_resets_in")
+                        : SOW_t("missions.daily_resets_in"),
+                ) +
+                ": <strong>" +
+                (activeTab === "weekly"
+                    ? formatWeeklyResetCountdown()
+                    : formatDailyResetCountdown()) +
+                "</strong></span>" +
+                "</div>" +
+                swapQuotaHtml +
+                "</div>"
+              : "";
+
     return (
         "<div class='sow-menu__overlay sow-missions-backdrop' data-menu-overlay='missions'>" +
         "<section class='sow-menu__modal sow-missions-modal' role='dialog' aria-modal='true' aria-labelledby='sow-missions-title'>" +
         "<div class='sow-menu__modal-head'>" +
         "<div class='sow-missions__modal-title-group'>" +
         "<span class='sow-missions__modal-icon' aria-hidden='true'>" +
-        missionIconSvg("tower") +
+        missionIconSvg("banner") +
         "</span>" +
         "<h2 id='sow-missions-title'>" +
         esc(SOW_t("missions.missions_modal_title")) +
         "</h2>" +
+        (totalReady > 0
+            ? "<span class='sow-missions__header-ready' aria-label='" +
+              esc(SOW_t("missions.directive_ready")) +
+              "'>" +
+              totalReady +
+              "</span>"
+            : "") +
         "</div>" +
         "<button class='sow-menu__icon-button sow-missions__close' type='button' data-command='close_missions' aria-label='" +
         esc(SOW_t("menu.close")) +
@@ -710,6 +697,7 @@ export function renderMissionsModal(): string {
         "<button type='button' role='tab' class='sow-missions__tab" +
         (activeTab === "daily" ? " is-active" : "") +
         (dailyLocked ? " is-locked" : "") +
+        (dailyReady > 0 ? " has-ready" : "") +
         "' data-command='switch_missions_tab' data-missions-tab='daily' aria-selected='" +
         (activeTab === "daily" ? "true" : "false") +
         "'" +
@@ -719,15 +707,13 @@ export function renderMissionsModal(): string {
               "' data-sow-tooltip-icon='lock' data-sow-tooltip-tone='gold' data-sow-tooltip-placement='bottom'"
             : "") +
         ">" +
-        "<span>" +
+        "<span class='sow-missions__tab-label'>" +
         esc(SOW_t("missions.tab_daily")) +
         "</span>" +
         (dailyLocked
-            ? "<span class='sow-missions__tab-badge is-locked'>" +
+            ? "<span class='sow-missions__tab-badge is-locked' aria-hidden='true'>" +
               lockIconSvg(11) +
-              "<span>" +
-              esc(tacticsUnlockBadge) +
-              "</span></span>"
+              "</span>"
             : "<span class='sow-missions__tab-badge'>" +
               dailyCompleted +
               "/" +
@@ -737,6 +723,7 @@ export function renderMissionsModal(): string {
         "<button type='button' role='tab' class='sow-missions__tab" +
         (activeTab === "weekly" ? " is-active" : "") +
         (weeklyLocked ? " is-locked" : "") +
+        (weeklyReady > 0 ? " has-ready" : "") +
         "' data-command='switch_missions_tab' data-missions-tab='weekly' aria-selected='" +
         (activeTab === "weekly" ? "true" : "false") +
         "'" +
@@ -746,15 +733,13 @@ export function renderMissionsModal(): string {
               "' data-sow-tooltip-icon='lock' data-sow-tooltip-tone='gold' data-sow-tooltip-placement='bottom'"
             : "") +
         ">" +
-        "<span>" +
+        "<span class='sow-missions__tab-label'>" +
         esc(SOW_t("missions.tab_weekly")) +
         "</span>" +
         (weeklyLocked
-            ? "<span class='sow-missions__tab-badge is-locked'>" +
+            ? "<span class='sow-missions__tab-badge is-locked' aria-hidden='true'>" +
               lockIconSvg(11) +
-              "<span>" +
-              esc(tacticsUnlockBadge) +
-              "</span></span>"
+              "</span>"
             : "<span class='sow-missions__tab-badge'>" +
               weeklyCompleted +
               "/" +
@@ -763,35 +748,7 @@ export function renderMissionsModal(): string {
         "</button>" +
         "</div>" +
         "<div class='sow-missions__body'>" +
-        "<div class='sow-missions__header-info'>" +
-        "<p class='sow-missions__subtitle'>" +
-        esc(subtitle) +
-        "</p>" +
-        (activeTab === "daily"
-            ? "<div class='sow-missions__reset-group'>" +
-              swapQuotaHtml +
-              "<div class='sow-missions__reset-notice'>" +
-              "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><polyline points='12 6 12 12 16 14'/></svg>" +
-              "<span>" +
-              esc(SOW_t("missions.daily_resets_in")) +
-              ": <strong>" +
-              formatDailyResetCountdown() +
-              "</strong></span>" +
-              "</div></div>"
-            : "") +
-        (activeTab === "weekly"
-            ? "<div class='sow-missions__reset-group'>" +
-              swapQuotaHtml +
-              "<div class='sow-missions__reset-notice'>" +
-              "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><polyline points='12 6 12 12 16 14'/></svg>" +
-              "<span>" +
-              esc(SOW_t("missions.weekly_resets_in")) +
-              ": <strong>" +
-              formatWeeklyResetCountdown() +
-              "</strong></span>" +
-              "</div></div>"
-            : "") +
-        "</div>" +
+        metaBarHtml +
         lockBanner +
         "<div class='sow-missions__list'>" +
         itemsMarkup +

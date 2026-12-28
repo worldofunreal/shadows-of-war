@@ -469,6 +469,7 @@
 #sow-menu .sow-menu__main-nav-item::after {
   content: "";
   position: absolute;
+  z-index: -1;
   inset-block-start: 2px;
   inset-inline: 24%;
   height: 2.5px;
@@ -1780,14 +1781,15 @@
     align-self: center;
     width: 100%;
     max-height: 100%;
-    gap: clamp(6px, 1.2vh, 10px);
-    padding: clamp(10px, 1.8vh, 16px) clamp(12px, 1.8vw, 18px);
+    gap: clamp(5px, 1vh, 8px);
+    padding: clamp(8px, 1.4vh, 12px) clamp(10px, 1.5vw, 14px);
     overflow-x: hidden;
     overflow-y: auto;
     border-radius: var(--sow-tactical-surface-radius, 10px);
   }
 
   #sow-menu [data-screen-panel="home"] .sow-menu__home-public {
+    flex: 0 0 auto;
     margin: 0;
     min-width: 0;
   }
@@ -1798,41 +1800,54 @@
   }
 
   #sow-menu [data-screen-panel="home"] .sow-menu__home-public .sow-menu__lobby {
-    aspect-ratio: 16 / 9;
+    aspect-ratio: auto;
     width: 100%;
-    height: auto;
+    height: clamp(88px, 29dvh, 138px);
+  }
+
+  #sow-menu [data-screen-panel="home"] .sow-menu__home-public .sow-menu__lobby-top {
+    top: 8px;
+    inset-inline: 8px;
+  }
+
+  #sow-menu [data-screen-panel="home"] .sow-menu__home-public .sow-menu__lobby-bottom {
+    bottom: 8px;
+    inset-inline: 8px;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-home__directive {
+    flex: 0 0 auto;
     min-width: 0;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-menu__home-actions {
+    flex: 0 0 auto;
     gap: 6px;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-home__secondary-modes {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     width: 100%;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-home__mode-btn {
     width: 100%;
-    min-height: 40px;
+    min-width: 0;
+    min-height: 36px;
     margin-top: 0;
-    padding: 6px 12px;
-    gap: 8px;
-    font-size: 10.5px;
+    padding: 5px 8px;
+    gap: 6px;
+    font-size: 10px;
     /* Labels wrap instead of being cut, as in portrait; translations are longer. */
     white-space: normal;
     justify-content: flex-start;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-home__mode-icon {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
   }
 
   #sow-menu [data-screen-panel="home"] .sow-menu__battlefield {
@@ -1850,7 +1865,7 @@
   }
 
   #sow-menu [data-screen-panel="home"] .sow-menu__leader-copy {
-    margin: 0 0 calc(88px + clamp(10px, 1.6vh, 16px));
+    margin: 0 0 calc(64px + clamp(6px, 1.2vh, 12px));
     width: min(100%, 420px);
   }
 
@@ -1863,6 +1878,7 @@
     grid-row: 1;
     align-self: end;
     justify-self: end;
+    padding: 6px 6px 4px;
     z-index: 2;
   }
 

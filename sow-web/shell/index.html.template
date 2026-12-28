@@ -3,21 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-    <title>Play Shadows of War — MMORTS Strategy Game</title>
+    <title>Play Shadows of War: MMORTS Strategy Game</title>
     <meta name="description" content="Enter Shadows of War, a match-based MMORTS. Choose a historical leader, expand territory, build your economy, and fight for control of the map.">
     <meta name="keywords" content="MMORTS, RTS, multiplayer strategy, territory conquest, grand strategy, Shadows of War">
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="__SITE_ORIGIN__/play/">
-    <meta property="og:title" content="Play Shadows of War — MMORTS Strategy Game">
+    <meta property="og:title" content="Play Shadows of War: MMORTS Strategy Game">
     <meta property="og:description" content="Enter Shadows of War, a match-based MMORTS. Choose a historical leader, expand territory, build your economy, and fight for control of the map.">
     <meta property="og:image" content="__SITE_ORIGIN__/assets/shell/loader/sow-splash-desktop.webp">
 
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:url" content="__SITE_ORIGIN__/play/">
-    <meta property="twitter:title" content="Play Shadows of War — MMORTS Strategy Game">
+    <meta property="twitter:title" content="Play Shadows of War: MMORTS Strategy Game">
     <meta property="twitter:description" content="Enter Shadows of War, a match-based MMORTS. Choose a historical leader, expand territory, build your economy, and fight for control of the map.">
     <meta property="twitter:image" content="__SITE_ORIGIN__/assets/shell/loader/sow-splash-desktop.webp">
 

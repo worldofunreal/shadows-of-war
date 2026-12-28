@@ -158,8 +158,34 @@ function syncJestDisplayName() {
     if (name !== state.player_name) send("save_display_name", { name: name });
 }
 
+const jestRotation = { period: -1, loading: false, retryAt: 0 };
+// The server owns the weekly free heroes: fetched on start and again when the week turns.
+function syncFreeRotation() {
+    const store = window.SOW_jestStore;
+    const expected = Number(menuUi.state?.store?.rotation_period) || 0;
+    if (!store || !menuUi.state || jestRotation.loading || jestRotation.period >= expected ||
+        Date.now() < jestRotation.retryAt) return;
+    jestRotation.loading = true;
+    store
+        .loadRotation()
+        .then(function (rotation) {
+            if (rotation.rotation_period < expected || rotation.free_leaders.length !== 8)
+                throw new Error("stale or invalid hero rotation");
+            send("sync_free_rotation", rotation);
+            jestRotation.period = rotation.rotation_period;
+        })
+        .catch(function (error) {
+            jestRotation.retryAt = Date.now() + 5000;
+            console.warn("[jest shop] hero rotation unavailable", error);
+        })
+        .finally(function () {
+            jestRotation.loading = false;
+        });
+}
+
 export function loadStoreCatalog() {
     syncJestDisplayName();
+    syncFreeRotation();
     const store = window.SOW_jestStore;
     if (!store || !store.available()) return;
     if (!jestShop.recovered && menuUi.state && menuUi.state.account_id) {
@@ -414,7 +440,7 @@ window.addEventListener("sow:platform-identity-changed", function () {
     if (accountDeck) accountDeck.innerHTML = renderAccountControl();
 });
 
-export function surfaceSettingsRenderKey(_deleteBusy: boolean, _deleteError: string): string {
+export function surfaceSettingsRenderKey(deleteBusy: boolean, deleteError: string): string {
     const s = menuUi.state?.settings;
     return JSON.stringify([
         s?.music_volume == null ? 0.4 : s?.music_volume,
@@ -430,6 +456,9 @@ export function surfaceSettingsRenderKey(_deleteBusy: boolean, _deleteError: str
         Boolean(s?.show_dev_tools),
         Boolean(s?.show_dev_tools_available),
         Boolean(menuUi.state?.menu_tips_disabled),
+        Boolean(menuUi.deleteArmed),
+        deleteBusy,
+        deleteError,
         typeof window.SOW_getLocale === "function" ? window.SOW_getLocale() : "",
     ]);
 }

@@ -1,7 +1,6 @@
 // Era advance sheet (new era, 3 compact policy choices, non-blocking 30s timer),
-// the right-rail Council entry, and the Council automation panel:
-// Both panels share the same Era-framed aesthetic across Desktop, iPad, Portrait Mobile,
-// and Compact Landscape Mobile without blocking the battlefield.
+// the right-rail War Council entry, and the War Council standing-orders panel.
+// The War Council keeps a fixed obsidian + imperial gold aesthetic independent of Era.
 import { primeEraSounds } from "./audio/era_fx.ts";
 import { AudioCue, eraPerkIdFromKey, playUiCue } from "./audio/index.ts";
 import { avatarImageAttribute } from "./avatar-presentation.ts";
@@ -55,6 +54,7 @@ const CARD_ART_KEYS = new Set([
  */
 interface CouncilSelectorSpec {
   key: "economy" | "attack" | "rhythm" | "military" | "defense" | "sea" | "nukes";
+  kind: "mode" | "tempo" | "toggle";
   shift: number;
   fieldMask: number;
   invert?: boolean;
@@ -75,67 +75,74 @@ const MILITARY_SECONDS = [15, 5, 30] as const;
 const COUNCIL_SELECTORS: CouncilSelectorSpec[] = [
   {
     key: "economy",
+    kind: "mode",
     shift: 0,
     fieldMask: 3,
     unlockKey: "economy",
-    icon: "city",
+    icon: "council_economy",
     values: [0, 1, 2, 3],
     label: (v) => SOW_t("hud.council_" + ECONOMY_KEYS[v]),
     body: (v) => SOW_t("hud.council_economy_" + ECONOMY_KEYS[v] + "_body"),
   },
   {
     key: "attack",
+    kind: "mode",
     shift: 2,
     fieldMask: 3,
     unlockKey: "attack",
-    icon: "attack",
+    icon: "council_attack",
     values: [0, 1, 2, 3],
     label: (v) => SOW_t("hud.council_" + ATTACK_KEYS[v]),
     body: (v) => SOW_t("hud.council_attack_" + ATTACK_KEYS[v] + "_body"),
   },
   {
     key: "rhythm",
+    kind: "tempo",
     shift: 4,
     fieldMask: 3,
-    icon: "upgrade",
+    icon: "council_rhythm",
     values: [3, 1, 0],
     label: (v) => String(RHYTHM_SECONDS[v] ?? 30) + " s",
     body: () => SOW_t("hud.council_rhythm_body"),
   },
   {
     key: "military",
+    kind: "tempo",
     shift: 6,
     fieldMask: 3,
-    icon: "attack",
+    icon: "council_military",
     values: [1, 0, 2],
     label: (v) => String(MILITARY_SECONDS[v] ?? 15) + " s",
     body: (v) => SOW_t("hud.council_military_body", { seconds: MILITARY_SECONDS[v] ?? 15 }),
   },
   {
     key: "defense",
+    kind: "toggle",
     shift: 8,
     fieldMask: 1,
     invert: true,
-    icon: "defense",
+    icon: "council_defense",
     values: [0, 1],
     label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
     body: () => SOW_t("hud.council_defense_body"),
   },
   {
     key: "sea",
+    kind: "toggle",
     shift: 9,
     fieldMask: 1,
-    icon: "ring_fleet",
+    icon: "council_sea",
     values: [0, 1],
     label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
     body: () => SOW_t("hud.council_sea_body"),
   },
   {
     key: "nukes",
+    kind: "toggle",
     shift: 10,
     fieldMask: 1,
     invert: true,
-    icon: "ring_nuke",
+    icon: "council_nukes",
     values: [0, 1],
     label: (v) => SOW_t(v ? "hud.council_enabled" : "hud.council_disabled"),
     body: () => SOW_t("hud.council_nukes_body"),
@@ -691,6 +698,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
     herald = banner;
     heraldRegion.appendChild(banner);
+    // The tutorial's dim sits above the whole HUD: the browser's top layer keeps the herald over it.
+    if (document.querySelector("#sow-story:not([hidden])")) {
+      banner.popover = "manual";
+      banner.showPopover?.();
+    }
     playUiCue(AudioCue.UiEraAdvance, idx, 0.85);
 
     const reduced = isReducedMotion();
@@ -887,13 +899,10 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     image.src = source;
   }
 
-  /** Council automation: one row per setting; options above the
-   * player's era stay locked and name the era that opens them. */
+  /** War Council: standing orders; options above the player's era stay locked. */
   function renderCouncilPanel(era: HudEra): string {
     const mask = effectiveMask(era);
     const eraIndex = ERA_INDEX[era.era] ?? era.index;
-    const on = councilOn(mask, eraIndex);
-    const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
     const rows = COUNCIL_SELECTORS.map((sel) => {
       const value = councilField(mask, sel);
       const unlockEras = sel.unlockKey
@@ -927,7 +936,9 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
             (locked ? ' aria-disabled="true" data-locked="true"' : "") +
             ' data-sow-tooltip="' +
             esc(tip) +
-            '" data-sow-tooltip-placement="top"><b>' +
+            '" data-sow-tooltip-placement="top">' +
+            (locked ? renderHudIcon("mission_lock", "sow-council__lock-icon") : "") +
+            "<b>" +
             esc(sel.label(v)) +
             "</b></button>"
           );
@@ -935,9 +946,11 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         .join("");
       return (
         '<div class="sow-era__card sow-council__module sow-council__row' +
-        (!['rhythm', 'military'].includes(sel.key) && value !== 0 ? " is-on" : "") +
+        (sel.kind !== "tempo" && value !== 0 ? " is-on" : "") +
         '" data-council-row="' +
         sel.key +
+        '" data-council-kind="' +
+        sel.kind +
         '">' +
         '<span class="sow-era__card-art sow-council__module-icon" aria-hidden="true">' +
         renderHudIcon(sel.icon, "sow-era__card-glyph") +
@@ -956,15 +969,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
         "</div>"
       );
     }).join("");
-    return (
-      '<div class="sow-council">' +
-      '<div class="sow-council__status"><span data-council-status aria-live="polite">' +
-      esc(statusText) +
-      "</span></div>" +
-      '<div class="sow-council__grid">' +
-      rows +
-      "</div></div>"
-    );
+    return '<div class="sow-council"><div class="sow-council__grid">' + rows + "</div></div>";
   }
 
   function ensureTreeFrame(): { banner: HTMLElement; body: HTMLElement } {
@@ -974,7 +979,7 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     if (!stage || !banner || !body) {
       tree.innerHTML =
         '<div class="sow-era__stage">' +
-        '<header class="sow-era__banner sow-era-scene sow-policies__banner"></header>' +
+        '<header class="sow-era__banner sow-policies__banner"></header>' +
         '<div class="sow-policies__body"></div>' +
         "</div>";
       stage = tree.querySelector<HTMLElement>(".sow-era__stage")!;
@@ -986,14 +991,17 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
 
   function syncCouncilInPlace(body: HTMLElement, mask: number, eraIndex: number): void {
     const on = councilOn(mask, eraIndex);
-    const status = body.querySelector<HTMLElement>("[data-council-status]");
+    const status = tree.querySelector<HTMLElement>("[data-council-status]");
     const statusText = on ? SOW_t("hud.era_active") : SOW_t("hud.council_off");
-    if (status && status.textContent !== statusText) status.textContent = statusText;
+    if (status) {
+      status.classList.toggle("is-on", on);
+      if (status.textContent !== statusText) status.textContent = statusText;
+    }
     for (const sel of COUNCIL_SELECTORS) {
       const row = body.querySelector<HTMLElement>('[data-council-row="' + sel.key + '"]');
       if (!row) continue;
       const value = councilField(mask, sel);
-      if (sel.key !== "rhythm" && sel.key !== "military") {
+      if (sel.kind !== "tempo") {
         row.classList.toggle("is-on", value !== 0);
       }
       row.querySelectorAll<HTMLButtonElement>(".sow-council__preset").forEach((btn) => {
@@ -1017,25 +1025,29 @@ export function createEraView(hudRoot: HTMLElement, send: Send, onPanelOpen?: ()
     const eraIndex = ERA_INDEX[era.era] ?? era.index;
     const { banner, body } = ensureTreeFrame();
 
-    const headKey = [era.era, eraIndex, locale()].join("|");
+    const headKey = locale();
 
     if (headKey !== treeHeadKey) {
       treeHeadKey = headKey;
-      applyEraScene(tree, era.era);
+      delete tree.dataset.era;
       banner.innerHTML =
-        '<div class="sow-era__banner-top">' +
-        '<h2 id="sow-council-title" class="sow-era__name">' +
+        '<div class="sow-era__banner-top sow-council__header">' +
+        '<div class="sow-council__title-group">' +
+        '<span class="sow-council__header-badge" aria-hidden="true">' +
+        renderHudIcon("council", "sow-council__header-icon") +
+        "</span>" +
+        '<h2 id="sow-council-title" class="sow-era__name sow-council__title">' +
         esc(SOW_t("hud.era_automation")) +
         "</h2>" +
+        '<span class="sow-council__status-pill" data-council-status aria-live="polite"></span>' +
+        "</div>" +
         '<button type="button" class="sow-policies__close sow-hud__close-btn sow-hud__sheet-btn" aria-label="' +
         esc(SOW_t("hud.era_close")) +
         '">' +
         renderHudIcon("close", "sow-hud__close-icon") +
         "</button>" +
-        "</div>" +
-        '<p class="sow-council__description">' +
-        esc(SOW_t("hud.era_automation_description", { era: eraName(eraIndex, locale()) })) +
-        "</p>";
+        "</div>";
+      treeControlsKey = -1;
     }
 
     const bodyKey = [eraIndex, JSON.stringify(era.council_unlock_eras || null), locale()].join("|");

@@ -2981,119 +2981,249 @@ button.sow-heroes__rarity-tag:focus-visible {
   /* Widescreen landscape bounds are unified in main_menu.layout.css */
 }
 
-/* 2-Tab Hero Dossier & Biography Codex Modal */
+/* ==========================================================================
+   AAA Hero Dossier Modal (Overview, Biography Codex, Masteries & Achievements)
+   Split-pane Grid on Desktop & Low-Height Landscape; Portrait stack on Mobile.
+   ========================================================================== */
 .sow-hero-info.sow-hero-info--dossier {
-  width: min(680px, 95vw);
-  height: auto;
-  max-height: 88dvh;
-  display: flex;
-  flex-direction: column;
+  --sow-dossier-rarity: var(--sow-tactical-accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: min(520px, 96vw);
+  height: min(90dvh, 780px);
+  max-height: 90dvh;
   padding: 0;
-  background: var(--sow-tactical-surface-card-bg, #0e151e);
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+  background: var(--sow-tactical-surface-card-bg);
+  border: 1px solid color-mix(in srgb, var(--sow-dossier-rarity) 30%, var(--sow-tactical-surface-border));
+  border-top-color: color-mix(in srgb, var(--sow-dossier-rarity) 58%, rgba(255, 248, 220, 0.25));
   border-radius: var(--sow-tactical-surface-radius, 12px);
+  box-shadow:
+    0 28px 84px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 248, 220, 0.14);
   overflow: hidden;
 }
+
+.sow-hero-info.sow-hero-info--dossier::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 6%,
+    color-mix(in srgb, var(--sow-dossier-rarity) 78%, #fff) 50%,
+    transparent 94%
+  );
+  opacity: 0.78;
+}
+
+.sow-hero-info--dossier[data-rarity="common"] { --sow-dossier-rarity: #9fb2c9; }
+.sow-hero-info--dossier[data-rarity="rare"] { --sow-dossier-rarity: #38bdf8; }
+.sow-hero-info--dossier[data-rarity="epic"] { --sow-dossier-rarity: #c084fc; }
+.sow-hero-info--dossier[data-rarity="legendary"] { --sow-dossier-rarity: #fbbf24; }
+
+/* Mastery rank metallic accent tokens */
+.sow-hero-info--dossier [data-rank="unproven"] { --sow-rank-accent: #94a3b8; }
+.sow-hero-info--dossier [data-rank="initiate"] { --sow-rank-accent: #cd8c52; }
+.sow-hero-info--dossier [data-rank="veteran"] { --sow-rank-accent: #cbd5e1; }
+.sow-hero-info--dossier [data-rank="centurion"] { --sow-rank-accent: #f5c542; }
+.sow-hero-info--dossier [data-rank="conqueror"] { --sow-rank-accent: #c084fc; }
+.sow-hero-info--dossier [data-rank="immortal"] { --sow-rank-accent: #fde047; }
 
 .sow-hero-info__banner {
   position: relative;
-  min-height: 168px;
-  display: flex;
-  align-items: flex-end;
-  padding: 18px 22px;
-  flex-shrink: 0;
+  grid-column: 1;
+  grid-row: 1;
+  aspect-ratio: 16 / 9;
+  min-height: 156px;
+  max-height: 29dvh;
+  padding: 0;
   overflow: hidden;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--sow-tactical-surface-border);
 }
 
-.sow-hero-info--dossier .sow-hero-info__art {
-  background-position: center 22%;
+.sow-hero-info__art-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
+.sow-hero-info__art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 72% 18%;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Portrait 16:9 banner: left-only scenic vignette keeps the hero on the right crisp and unobstructed. */
 .sow-hero-info--dossier .sow-hero-info__art::after {
   background:
-    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--sow-tactical-accent) 12%, transparent), transparent 60%),
+    linear-gradient(
+      90deg,
+      rgba(7, 9, 13, 0.94) 0%,
+      rgba(7, 9, 13, 0.76) 34%,
+      rgba(7, 9, 13, 0.18) 56%,
+      transparent 72%
+    ),
     linear-gradient(
       180deg,
-      rgba(6, 9, 14, 0.25) 0%,
-      rgba(6, 9, 14, 0.58) 55%,
-      var(--sow-tactical-panel-base) 100%
+      color-mix(in srgb, var(--sow-dossier-rarity) 14%, transparent) 0%,
+      transparent 28%,
+      transparent 76%,
+      rgba(9, 10, 14, 0.94) 100%
     );
 }
 
-.sow-hero-info__close {
-  position: absolute;
-  top: 12px;
-  inset-inline-end: 12px;
-  z-index: 3;
-}
-
-.sow-hero-info__banner-copy {
+.sow-hero-info__identity {
   position: relative;
-  z-index: 2;
+  z-index: 3;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  justify-self: left;
+  max-width: 60%;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
+  pointer-events: auto;
 }
 
-.sow-hero-info__banner-copy .sow-heroes__tags {
+.sow-hero-info__identity .sow-heroes__tags {
   align-self: flex-start;
   margin: 0 0 4px;
 }
 
-.sow-hero-info__banner-copy h2 {
-  margin: 0;
-  font-size: 1.55rem;
-  font-weight: 800;
-  color: #fff;
-  text-transform: uppercase;
-  line-height: 1.1;
-}
-
-.sow-hero-info__banner-copy p {
-  margin: 0;
-  font-size: 0.85rem;
-  color: #c8d6e5;
-}
-
-.sow-hero-info__tabs {
+.sow-hero-info__identity-titles {
   display: flex;
-  gap: 8px;
-  padding: 0 20px;
-  background: var(--sow-tactical-panel-base);
-  border-bottom: 1px solid var(--sow-tactical-surface-border);
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sow-hero-info__identity h2 {
+  margin: 0;
+  font-family: var(--font-display, serif);
+  font-size: clamp(1.22rem, 4.4vw, 1.56rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #fff8ea;
+  text-transform: uppercase;
+  line-height: 1.06;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+
+.sow-hero-info__origin {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sow-dossier-rarity) 82%, #f5f1e8);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+.sow-hero-info__close {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 5;
   flex-shrink: 0;
+}
+
+/* Recessed non-scrolling 3-tab segmented track */
+.sow-hero-info__tabs {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: stretch;
+  width: auto;
+  justify-self: stretch;
+  margin: 10px 14px 0;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 10px;
+  background: var(--sow-tactical-track-bg);
+  border: 1px solid var(--sow-tactical-track-border);
+  box-shadow: var(--sow-tactical-track-shadow);
+  overflow: visible;
 }
 
 .sow-hero-info__tab {
   appearance: none;
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 12px 14px;
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   font-family: inherit;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: #8fa2b5;
+  font-size: clamp(0.72rem, 2.6vw, 0.82rem);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--sow-control-muted, rgba(235, 231, 220, 0.65));
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sow-hero-info__tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sow-hero-info__tab:hover {
-  color: #e3ebf3;
+  color: #fff8ea;
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .sow-hero-info__tab.is-active {
-  color: var(--sow-gold-bright);
-  border-bottom-color: var(--sow-gold-bright);
+  color: var(--sow-tactical-accent-bright, #fde047);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 65%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sow-tactical-accent) 26%, #171a22),
+    color-mix(in srgb, var(--sow-tactical-accent) 10%, #0e1016)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 3px 10px rgba(0, 0, 0, 0.4);
 }
 
 .sow-hero-info__body {
   position: relative;
-  flex: 1 1 auto;
+  grid-column: 1;
+  grid-row: 3;
+  min-height: 0;
   overflow-y: auto;
-  padding: 18px 22px 24px;
-  min-height: 180px;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  padding: 14px 16px 20px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sow-hero-info--dossier.is-random .sow-hero-info__body {
+  grid-row: 2 / 4;
+}
+
+.sow-hero-info--dossier > .sow-heroes__purchase-actions {
+  grid-column: 1;
+  grid-row: 4;
+  padding: 10px 16px;
 }
 
 #sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__art {
@@ -3101,7 +3231,7 @@ button.sow-heroes__rarity-tag:focus-visible {
   animation: sow-hero-dossier-zoom 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
-#sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__banner-copy {
+#sow-menu [data-menu-overlay="hero-info"].is-entering .sow-hero-info__identity {
   animation: sow-tab-rise-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) 45ms backwards;
 }
 
@@ -3123,138 +3253,644 @@ button.sow-heroes__rarity-tag:focus-visible {
   }
 }
 
-:root[data-sow-gpu-tier="low"] #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body) {
+@keyframes sow-bio-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+:root[data-sow-gpu-tier="low"] #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__identity, .sow-hero-info__body),
+:root[data-sow-gpu-tier="low"] .sow-hero-info__bio-skeleton span {
   animation: none !important;
 }
 
 @media (hover: none) and (pointer: coarse) {
-  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body) {
+  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__identity, .sow-hero-info__body) {
     animation: none !important;
   }
 }
 
-#sow-menu[data-reduced-motion="true"] .sow-hero-info__body.is-tab-entering {
+#sow-menu[data-reduced-motion="true"] .sow-hero-info__body.is-tab-entering,
+#sow-menu[data-reduced-motion="true"] .sow-hero-info__bio-skeleton span {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__banner-copy, .sow-hero-info__body),
-  .sow-hero-info__body.is-tab-entering {
+  #sow-menu [data-menu-overlay="hero-info"].is-entering :is(.sow-hero-info__art, .sow-hero-info__identity, .sow-hero-info__body),
+  .sow-hero-info__body.is-tab-entering,
+  .sow-hero-info__bio-skeleton span {
     animation: none !important;
   }
 }
 
+/* Desktop & Wide Tablet — Uncropped 9:16 Left Portrait Rail + Right-Pane Identity */
+@media (min-width: 720px) and (min-height: 681px) {
+  .sow-hero-info.sow-hero-info--dossier {
+    --sow-dossier-h: min(640px, 86dvh);
+    grid-template-columns: clamp(220px, calc(var(--sow-dossier-h) * 0.5625), 320px) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    width: min(900px, 94vw);
+    height: var(--sow-dossier-h);
+    max-height: 86dvh;
+  }
+
+  .sow-hero-info.sow-hero-info--dossier.has-purchase {
+    grid-template-columns: clamp(200px, calc((var(--sow-dossier-h) - 68px) * 0.5625), 305px) minmax(0, 1fr);
+  }
+
+  .sow-hero-info__banner {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    aspect-ratio: auto;
+    min-height: 0;
+    max-height: none;
+    height: 100%;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--sow-tactical-surface-border);
+  }
+
+  .sow-hero-info--dossier.has-purchase .sow-hero-info__banner {
+    grid-row: 1 / 4;
+  }
+
+  .sow-hero-info__art-img {
+    object-position: center 14%;
+  }
+
+  .sow-hero-info--dossier .sow-hero-info__art::after {
+    background:
+      radial-gradient(85% 42% at 50% 0%, color-mix(in srgb, var(--sow-dossier-rarity) 18%, transparent), transparent 68%),
+      linear-gradient(180deg, rgba(6, 9, 14, 0.16) 0%, transparent 18%, transparent 86%, rgba(9, 10, 14, 0.45) 100%);
+  }
+
+  .sow-hero-info__identity {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    justify-self: stretch;
+    max-width: none;
+    padding: 14px 56px 10px 18px;
+    border-bottom: 1px solid var(--sow-tactical-surface-border);
+    background: var(--sow-tactical-panel-wash);
+  }
+
+  .sow-hero-info__identity h2 {
+    font-size: clamp(1.3rem, 2.2vw, 1.62rem);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+
+  .sow-hero-info__close {
+    top: 12px;
+    inset-inline-end: 12px;
+  }
+
+  .sow-hero-info__tabs {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 10px 18px 0;
+  }
+
+  .sow-hero-info__body {
+    grid-column: 2;
+    grid-row: 3 / -1;
+    padding: 14px 18px 20px;
+  }
+
+  .sow-hero-info--dossier.is-random .sow-hero-info__body {
+    grid-row: 2 / -1;
+  }
+
+  .sow-hero-info--dossier > .sow-heroes__purchase-actions {
+    grid-column: 1;
+    grid-row: 4;
+    border-inline-end: 1px solid var(--sow-tactical-surface-border);
+    padding: 10px 12px;
+  }
+}
+
+/* ── Tab 1: Overview ──────────────────────────────────────────────────────── */
 .sow-hero-info__overview {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .sow-hero-info__overview .sow-hero-briefing__name,
-.sow-hero-info__overview .sow-hero-briefing__civilization {
+.sow-hero-info__overview .sow-hero-briefing__civilization,
+.sow-hero-info__overview .sow-hero-briefing__identity {
   display: none;
 }
 
-.sow-hero-info__career h3 {
-  margin: 0 0 10px;
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #a9bacd;
+.sow-hero-info__ability-card {
+  padding: 12px 14px;
+  border-radius: var(--sow-tactical-surface-radius-compact, 10px);
+  border: 1px solid color-mix(in srgb, var(--sow-dossier-rarity) 30%, var(--sow-tactical-surface-border));
+  border-inline-start: 3px solid var(--sow-dossier-rarity);
+  background:
+    radial-gradient(
+      65% 160% at 0% 50%,
+      color-mix(in srgb, var(--sow-dossier-rarity) 14%, transparent),
+      transparent 72%
+    ),
+    var(--sow-tactical-surface-subcard-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 14px rgba(0, 0, 0, 0.36);
 }
 
+.sow-hero-info__ability-card .sow-hero-briefing__icon-slot {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  border-color: color-mix(in srgb, var(--sow-dossier-rarity) 44%, transparent);
+}
+
+.sow-hero-info__ability-card .sow-hero-briefing__ability-name {
+  font-size: 0.94rem;
+  color: #fff8ea;
+}
+
+.sow-hero-info__ability-card .sow-hero-briefing__description {
+  font-size: 0.8rem;
+  color: rgba(235, 231, 220, 0.82);
+  line-height: 1.42;
+}
+
+.sow-hero-info__career {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sow-hero-info__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sow-hero-info__section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sow-hero-info__section-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__career h3 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #e6dfd0;
+}
+
+.sow-hero-info__rank-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sow-rank-accent, #94a3b8) 52%, transparent);
+  background: color-mix(in srgb, var(--sow-rank-accent, #94a3b8) 12%, var(--sow-tactical-track-bg));
+  color: var(--sow-rank-accent, #cbd5e1);
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, filter 140ms ease;
+}
+
+.sow-hero-info__rank-chip:hover {
+  filter: brightness(1.12);
+}
+
+.sow-hero-info__rank-chip b {
+  color: #fff8ea;
+  font-variant-numeric: tabular-nums;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sow-hero-info__rank-chip-icon {
+  display: block;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+/* 3×2 Tactical Stat Bento Grid */
 .sow-hero-info__stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@container (max-width: 280px) {
+  .sow-hero-info__stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .sow-hero-info__stat {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 10px 11px;
   background: var(--sow-tactical-surface-subcard-bg);
   border: 1px solid var(--sow-tactical-surface-border);
-  border-radius: 8px;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  min-width: 0;
 }
 
-.sow-hero-info__stat span {
-  font-size: 0.7rem;
-  color: #8fa2b5;
+.sow-hero-info__stat-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sow-hero-info__stat-icon {
+  display: block;
+  width: 13px;
+  height: 13px;
+  color: color-mix(in srgb, var(--sow-tactical-accent) 82%, #cbd5e1);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__stat-head span {
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: rgba(235, 231, 220, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sow-hero-info__stat strong {
-  font-size: 1.08rem;
-  font-weight: 800;
-  color: #f4f7fa;
+  font-size: 1.15rem;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #fff8ea;
   font-variant-numeric: tabular-nums;
 }
 
+.sow-hero-info__stat.is-rate strong {
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-hero-info__stat.is-xp strong {
+  color: #93c5fd;
+}
+
+.sow-hero-info__stat.is-xp .sow-hero-info__stat-icon {
+  color: #60a5fa;
+}
+
+.sow-hero-info__stat-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.sow-hero-info__stat-bar i {
+  display: block;
+  height: 100%;
+  background: var(--sow-fill-construction-gradient, linear-gradient(90deg, #d88310, #fde047));
+}
+
+/* ── Tab 2: Biography Imperial Chronicle Codex ────────────────────────────── */
 .sow-hero-info__bio {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   line-height: 1.62;
-  font-size: 0.9rem;
-  color: #d7e2ec;
+  font-size: 0.87rem;
+  color: #dfd9cc;
 }
 
-.sow-hero-info__bio-highlight {
-  padding: 12px 14px;
-  background: color-mix(in srgb, var(--sow-tactical-accent) 9%, transparent);
-  border-inline-start: 3px solid var(--sow-gold-bright);
-  border-radius: 6px;
+.sow-hero-info__bio-masthead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 28%, var(--sow-tactical-surface-border));
+  background:
+    radial-gradient(50% 160% at 0% 50%, color-mix(in srgb, var(--sow-tactical-accent) 14%, transparent), transparent 72%),
+    var(--sow-tactical-surface-subcard-bg);
 }
 
-.sow-hero-info__bio-highlight h4,
-.sow-hero-info__bio-chapter h4 {
-  margin: 0 0 6px;
-  font-size: 0.92rem;
+.sow-hero-info__bio-masthead-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 42%, transparent);
+  background: var(--sow-tactical-track-bg);
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__bio-masthead-glyph {
+  display: block;
+  width: 19px;
+  height: 19px;
+}
+
+.sow-hero-info__bio-masthead-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.sow-hero-info__bio-masthead-copy strong {
+  font-size: 0.88rem;
   font-weight: 800;
-  color: var(--sow-gold-bright);
+  color: #fff8ea;
+  line-height: 1.2;
+}
+
+.sow-hero-info__bio-masthead-copy span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(235, 231, 220, 0.58);
+}
+
+.sow-hero-info__bio-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 36%, transparent);
+  background: color-mix(in srgb, var(--sow-tactical-accent) 12%, transparent);
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__bio-highlight,
+.sow-hero-info__bio-intro {
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 26%, var(--sow-tactical-surface-border));
+  border-inline-start: 3px solid var(--sow-tactical-accent);
+  background:
+    linear-gradient(135deg, rgba(217, 167, 92, 0.09) 0%, rgba(16, 18, 24, 0.55) 72%),
+    var(--sow-tactical-surface-subcard-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 220, 0.08);
+}
+
+.sow-hero-info__bio-highlight h4 {
+  margin: 0 0 7px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sow-tactical-accent-bright);
 }
 
 .sow-hero-info__bio p {
-  margin: 0 0 10px;
+  margin: 0 0 9px;
+  max-width: 64ch;
 }
 
 .sow-hero-info__bio p:last-child {
   margin-bottom: 0;
 }
 
-.sow-hero-info__bio-evidence {
-  padding: 8px 10px;
+.sow-hero-info__bio p.is-lead::first-letter {
+  float: inline-start;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 2.35em;
+  line-height: 0.86;
+  font-weight: 900;
+  color: var(--sow-tactical-accent-bright);
+  margin-inline-end: 7px;
+  margin-top: 2px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.sow-hero-info__bio-chapter {
+  padding: 13px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--sow-tactical-surface-border);
+  background: var(--sow-tactical-surface-subcard-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.sow-hero-info__bio-chapter-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.sow-hero-info__bio-numeral {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 0.82rem;
-  color: #b8c9da;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 44%, transparent);
+  background:
+    radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--sow-tactical-accent) 24%, transparent), transparent 72%),
+    var(--sow-tactical-track-bg);
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
 }
 
-.sow-hero-info__bio-cite,
+.sow-hero-info__bio-chapter h4 {
+  margin: 0;
+  font-family: var(--font-display, serif);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #fff8ea;
+  line-height: 1.25;
+}
+
+.sow-hero-info__bio-evidence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-start: 2px solid color-mix(in srgb, var(--sow-tactical-accent) 55%, transparent);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.8rem;
+  color: #c8c1b2;
+}
+
+.sow-hero-info__bio-evidence-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--sow-tactical-accent);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__bio-evidence p {
+  margin: 0;
+}
+
+.sow-hero-info__bio-cite {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .sow-hero-info__bio-sources {
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--sow-tactical-surface-border);
+  background: rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
   font-size: 0.78rem;
-  color: #8ea3b8;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  padding-top: 10px;
+  color: rgba(235, 231, 220, 0.68);
 }
 
-.sow-hero-info__bio-sources a,
-.sow-hero-info__bio-cite a {
-  color: var(--sow-gold-bright);
-  text-decoration: underline;
+.sow-hero-info__bio-cite-label {
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(235, 231, 220, 0.56);
+}
+
+.sow-hero-info__bio-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sow-hero-info__bio-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 32%, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sow-tactical-accent-bright);
+  font-size: 0.73rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+a.sow-hero-info__bio-chip:hover {
+  background: color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent);
+  border-color: var(--sow-tactical-accent-bright);
+}
+
+.sow-hero-info__bio-chip.is-static {
+  color: rgba(235, 231, 220, 0.78);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 
 .sow-hero-info__bio-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   padding: 28px 16px;
   text-align: center;
-  color: #9bb0c5;
-  font-size: 0.88rem;
+  color: rgba(235, 231, 220, 0.72);
+  font-size: 0.86rem;
+}
+
+.sow-hero-info__bio-status p {
+  margin: 0;
+}
+
+.sow-hero-info__bio-status-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  opacity: 0.7;
 }
 
 .sow-hero-info__bio-status.is-error {
   color: #f08a8a;
+}
+
+.sow-hero-info__bio-skeleton {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sow-hero-info__bio-skeleton span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 25%,
+    rgba(255, 255, 255, 0.12) 50%,
+    rgba(255, 255, 255, 0.05) 75%
+  );
+  background-size: 200% 100%;
+  animation: sow-bio-shimmer 1.4s ease-in-out infinite;
+}
+
+.sow-hero-info__bio-skeleton span.is-title {
+  width: 44%;
+  height: 16px;
+}
+
+.sow-hero-info__bio-skeleton span.is-short {
+  width: 72%;
 }
 
 /* Hero Selection Card Achievement Micro-Progress + Featured Hero Strip + Dossier Achievements */
@@ -3417,105 +4053,329 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 .sow-hero-info__tab-count {
-  display: inline-block;
-  margin-inline-start: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--sow-tactical-accent) 15%, transparent);
-  color: var(--sow-gold-bright);
-  font-size: 0.72rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: inherit;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.sow-hero-info__tab.is-active .sow-hero-info__tab-count {
+  background: color-mix(in srgb, var(--sow-tactical-accent) 18%, transparent);
+  border-color: var(--sow-tactical-surface-accent-border-soft);
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-hero-info__tab-star {
+  display: block;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
+/* Next Milestone Spotlight Card (Overview tab) */
+.sow-hero-info__ach-preview {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 34%, var(--sow-tactical-surface-border));
+  background:
+    radial-gradient(55% 160% at 0% 50%, color-mix(in srgb, var(--sow-tactical-accent) 13%, transparent), transparent 72%),
+    var(--sow-tactical-surface-subcard-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.1),
+    0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+.sow-hero-info__ach-preview.is-complete {
+  border-color: rgba(74, 222, 128, 0.4);
+  box-shadow: inset 3px 0 0 rgba(74, 222, 128, 0.65);
+}
+
+.sow-hero-info__ach-preview-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 46%, transparent);
+  background:
+    radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--sow-tactical-accent) 30%, transparent), transparent 72%),
+    var(--sow-tactical-track-bg);
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
+}
+
+.sow-hero-info__ach-preview.is-complete .sow-hero-info__ach-preview-medallion {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #6ee7b7;
+}
+
+.sow-hero-info__ach-preview-glyph {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.sow-hero-info__ach-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sow-hero-info__ach-preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sow-hero-info__ach-preview-kicker {
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(235, 231, 220, 0.62);
+}
+
+.sow-hero-info__ach-preview-laurel {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 197, 66, 0.3);
+  background: rgba(245, 197, 66, 0.12);
+  color: var(--sow-tactical-accent-bright);
+  font-size: 0.66rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
 
-.sow-hero-info__ach-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 4px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  background: var(--sow-tactical-surface-subcard-bg);
+.sow-hero-info__ach-preview-title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #fff8ea;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.sow-hero-info__ach-preview-top {
+.sow-hero-info__milestone-progress {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  margin-top: 2px;
 }
 
-.sow-hero-info__ach-preview-kicker {
-  font-size: 0.72rem;
+.sow-hero-info__milestone-track {
+  flex: 1;
+}
+
+.sow-hero-info__milestone-count {
+  font-size: 0.68rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #9bb0c5;
+  color: rgba(235, 231, 220, 0.78);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .sow-hero-info__ach-jump {
   appearance: none;
-  padding: 5px 10px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: var(--sow-button-radius, 7px);
   border: 1px solid var(--sow-tactical-surface-accent-border-soft);
-  background: color-mix(in srgb, var(--sow-tactical-accent) 12%, transparent);
-  color: var(--sow-gold-bright);
+  background: var(--sow-button-dark-bg);
+  color: var(--sow-tactical-accent-bright);
   font-family: inherit;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, filter 140ms ease, transform 120ms ease;
 }
 
+.sow-hero-info__ach-jump:hover {
+  border-color: var(--sow-tactical-accent-bright);
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.sow-hero-info__jump-arrow {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+@container (max-width: 340px) {
+  .sow-hero-info__ach-preview {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .sow-hero-info__ach-preview-medallion {
+    width: 34px;
+    height: 34px;
+  }
+  .sow-hero-info__ach-jump {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}
+
+/* ── Tab 3: Masteries & Achievements Showcase ─────────────────────────────── */
 .sow-hero-info__ach {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .sow-hero-info__ach-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--sow-tactical-surface-border);
-  background: var(--sow-tactical-surface-subcard-bg);
-}
-
-.sow-hero-info__ach-status-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 0.78rem;
-  color: #b8c9da;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--sow-rank-accent, var(--sow-tactical-accent)) 42%, var(--sow-tactical-surface-border));
+  background:
+    radial-gradient(55% 180% at 0% 50%, color-mix(in srgb, var(--sow-rank-accent, var(--sow-tactical-accent)) 18%, transparent), transparent 72%),
+    var(--sow-tactical-surface-subcard-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.38);
 }
 
-.sow-hero-info__ach-laurels {
-  margin-inline-start: auto;
-  font-weight: 800;
-  color: var(--sow-gold-bright);
-  font-variant-numeric: tabular-nums;
+.sow-hero-info__rank-crest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--sow-rank-accent, var(--sow-tactical-accent)) 62%, transparent);
+  background:
+    radial-gradient(circle at 50% 24%, color-mix(in srgb, var(--sow-rank-accent, var(--sow-tactical-accent)) 32%, transparent), transparent 72%),
+    var(--sow-tactical-track-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.24),
+    0 0 14px color-mix(in srgb, var(--sow-rank-accent, var(--sow-tactical-accent)) 22%, transparent);
+  color: var(--sow-rank-accent, var(--sow-tactical-accent-bright));
+  flex-shrink: 0;
+}
+
+.sow-hero-info__rank-crest-svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6));
 }
 
 .sow-hero-info__ach-overall {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
+  min-width: 0;
 }
 
 .sow-hero-info__ach-overall-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.8rem;
-  color: #cbd5e1;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.sow-hero-info__ach-overall-head b {
-  color: var(--sow-gold-bright);
+.sow-hero-info__ach-overall-head .sow-ach-hero-card__rank {
+  font-size: 0.94rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sow-rank-accent, #fff8ea);
+}
+
+.sow-hero-info__ach-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sow-hero-info__ach-star-pill,
+.sow-hero-info__ach-laurels {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sow-hero-info__ach-star-pill {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff8ea;
+}
+
+.sow-hero-info__star-svg {
+  display: block;
+  width: 11px;
+  height: 11px;
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-hero-info__ach-laurels {
+  border: 1px solid rgba(245, 197, 66, 0.34);
+  background: rgba(245, 197, 66, 0.12);
+  color: var(--sow-tactical-accent-bright);
+}
+
+.sow-hero-info__rank-track {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sow-hero-info__rank-pips {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.sow-hero-info__rank-pip {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.sow-hero-info__rank-pip.is-reached {
+  background: color-mix(in srgb, var(--sow-rank-accent, #f5c542) 55%, transparent);
+}
+
+.sow-hero-info__rank-pip.is-active {
+  background: var(--sow-rank-accent, #fde047);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--sow-rank-accent, #fde047) 75%, transparent);
 }
 
 .sow-hero-info__ach-controls,
@@ -3859,6 +4719,7 @@ button.sow-heroes__rarity-tag:focus-visible {
 
 /* Mobile-app-first responsive rules for Achievements Codex now live canonically in sow-profile.css. */
 
+/* Low-height Horizontal Compact Landscape — Uncropped 9:16 Left Portrait Rail + Slim Header */
 @media (orientation: landscape) and (max-height: 680px) {
   #sow-menu [data-screen-panel="heroes"] .sow-heroes__ach-strip {
     margin-top: 4px;
@@ -3867,22 +4728,140 @@ button.sow-heroes__rarity-tag:focus-visible {
     padding: 4px 5px;
     gap: 7px;
   }
-  .sow-hero-info--dossier {
-    max-height: 92dvh;
+  .sow-hero-info.sow-hero-info--dossier {
+    --sow-dossier-h: min(94dvh, 520px);
+    grid-template-columns: clamp(148px, calc(var(--sow-dossier-h) * 0.5625), 268px) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    width: min(860px, 96vw);
+    height: var(--sow-dossier-h);
+    max-height: 94dvh;
+  }
+  .sow-hero-info.sow-hero-info--dossier.has-purchase {
+    grid-template-columns: clamp(142px, calc((var(--sow-dossier-h) - 52px) * 0.5625), 252px) minmax(0, 1fr);
   }
   .sow-hero-info__banner {
-    min-height: 88px;
-    padding: 10px 16px;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    aspect-ratio: auto;
+    min-height: 0;
+    max-height: none;
+    height: 100%;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--sow-tactical-surface-border);
   }
-  .sow-hero-info__banner-copy h2 {
-    font-size: 1.15rem;
+  .sow-hero-info--dossier.has-purchase .sow-hero-info__banner {
+    grid-row: 1 / 4;
+  }
+  .sow-hero-info__art-img {
+    object-position: center 14%;
+  }
+  .sow-hero-info--dossier .sow-hero-info__art::after {
+    background:
+      radial-gradient(85% 42% at 50% 0%, color-mix(in srgb, var(--sow-dossier-rarity) 18%, transparent), transparent 68%),
+      linear-gradient(180deg, rgba(6, 9, 14, 0.16) 0%, transparent 18%, transparent 86%, rgba(9, 10, 14, 0.45) 100%);
+  }
+  .sow-hero-info--dossier > .sow-heroes__purchase-actions {
+    grid-column: 1;
+    grid-row: 4;
+    padding: 7px 9px;
+    border-inline-end: 1px solid var(--sow-tactical-surface-border);
+    font-size: 13px;
+  }
+  .sow-hero-info--dossier > .sow-heroes__purchase-actions .sow-store__buy {
+    min-height: 36px;
+  }
+  .sow-hero-info__identity {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    justify-self: stretch;
+    max-width: none;
+    padding: 7px 46px 6px 14px;
+    border-bottom: 1px solid var(--sow-tactical-surface-border);
+    background: var(--sow-tactical-panel-wash);
+    gap: 3px;
+  }
+  .sow-hero-info__identity .sow-heroes__tags {
+    margin: 0;
+  }
+  .sow-hero-info__identity-titles {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .sow-hero-info__identity h2 {
+    font-size: clamp(1rem, 2.4vw, 1.24rem);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  }
+  .sow-hero-info__origin {
+    font-size: 0.68rem;
+  }
+  .sow-hero-info__close {
+    top: 7px;
+    inset-inline-end: 8px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+  .sow-hero-info__tabs {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 7px 14px 0;
+    padding: 3px;
+    gap: 3px;
   }
   .sow-hero-info__tab {
-    padding: 8px 10px;
-    font-size: 0.78rem;
+    padding: 5px 6px;
+    font-size: 0.72rem;
   }
   .sow-hero-info__body {
-    padding: 12px 16px 16px;
+    grid-column: 2;
+    grid-row: 3 / -1;
+    padding: 10px 14px 14px;
+  }
+  .sow-hero-info--dossier.is-random .sow-hero-info__body {
+    grid-row: 2 / -1;
+  }
+  .sow-hero-info__overview {
+    gap: 9px;
+  }
+  .sow-hero-info__ability-card {
+    padding: 8px 10px;
+  }
+  .sow-hero-info__ability-card .sow-hero-briefing__icon-slot {
+    flex: 0 0 42px;
+    width: 42px;
+    height: 42px;
+  }
+  .sow-hero-info__ability-card .sow-hero-briefing__ability-name {
+    font-size: 0.84rem;
+  }
+  .sow-hero-info__ability-card .sow-hero-briefing__description {
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+  .sow-hero-info__stat {
+    padding: 7px 9px;
+    gap: 3px;
+  }
+  .sow-hero-info__stat strong {
+    font-size: 0.98rem;
+  }
+  .sow-hero-info__ach-summary {
+    grid-template-columns: 38px minmax(0, 1fr);
+    padding: 8px 10px;
+    gap: 10px;
+  }
+  .sow-hero-info__rank-crest {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+  }
+  .sow-hero-info__rank-crest-svg {
+    width: 21px;
+    height: 21px;
   }
 }
 
@@ -3935,71 +4914,230 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 
-/* Hero Dossier Achievements - Progression Paths */
+/* Hero Dossier Achievements — Recruit Banner & Dual Connected Timeline Paths */
+#sow-menu .sow-hero-ach-recruit {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 32%, var(--sow-tactical-surface-border));
+  background: var(--sow-tactical-surface-subcard-bg);
+}
+
+#sow-menu .sow-hero-ach-recruit.is-done {
+  border-color: rgba(74, 222, 128, 0.34);
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.1), transparent 65%), var(--sow-tactical-surface-subcard-bg);
+}
+
+#sow-menu .sow-hero-ach-recruit__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--sow-tactical-track-bg);
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 42%, transparent);
+  color: var(--sow-tactical-accent-bright);
+}
+
+#sow-menu .sow-hero-ach-recruit.is-done .sow-hero-ach-recruit__icon {
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #6ee7b7;
+}
+
+#sow-menu .sow-hero-ach-recruit__svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+#sow-menu .sow-hero-ach-recruit__copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#sow-menu .sow-hero-ach-recruit__copy strong {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fff8ea;
+  line-height: 1.2;
+}
+
+#sow-menu .sow-hero-ach-recruit__copy span {
+  font-size: 0.7rem;
+  color: rgba(235, 231, 220, 0.6);
+}
+
+#sow-menu .sow-hero-ach-recruit__state {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: rgba(235, 231, 220, 0.78);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#sow-menu .sow-hero-ach-recruit.is-done .sow-hero-ach-recruit__state {
+  color: #6ee7b7;
+}
+
+#sow-menu .sow-hero-ach-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@container (min-width: 480px) {
+  #sow-menu .sow-hero-ach-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
 #sow-menu .sow-hero-ach-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 14px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--sow-tactical-surface-border);
+  background: rgba(0, 0, 0, 0.2);
+  min-width: 0;
 }
 
 #sow-menu .sow-hero-ach-section__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 2px;
-}
-
-#sow-menu .sow-hero-ach-section__head h3 {
-  margin: 0;
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: var(--sow-text, #f3efe6);
-}
-
-#sow-menu .sow-hero-ach-section__head p {
-  margin: 2px 0 0;
-  font-size: 0.76rem;
-  color: rgba(243, 239, 230, 0.62);
-}
-
-#sow-menu .sow-hero-ach-section__count {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #f3c86a;
-  white-space: nowrap;
-}
-
-#sow-menu .sow-hero-ach-path {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-#sow-menu .sow-hero-ach-step {
-  display: grid;
-  grid-template-columns: 22px 1fr auto;
+#sow-menu .sow-hero-ach-section__head-main {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 8px;
+  min-width: 0;
+}
+
+#sow-menu .sow-hero-ach-section__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--sow-tactical-accent) 36%, transparent);
+  background: var(--sow-tactical-track-bg);
+  color: var(--sow-tactical-accent-bright);
+  flex-shrink: 0;
+}
+
+#sow-menu .sow-hero-ach-section__glyph {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+#sow-menu .sow-hero-ach-section__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+#sow-menu .sow-hero-ach-section__head h3 {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #fff8ea;
+  line-height: 1.15;
+}
+
+#sow-menu .sow-hero-ach-section__head p {
+  margin: 1px 0 0;
+  font-size: 0.68rem;
+  color: rgba(235, 231, 220, 0.56);
+  line-height: 1.2;
+}
+
+#sow-menu .sow-hero-ach-section__count {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--sow-tactical-accent-bright);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#sow-menu .sow-hero-ach-section__segs {
+  display: flex;
+  gap: 3px;
+  height: 4px;
+}
+
+#sow-menu .sow-hero-ach-section__seg {
+  flex: 1 1 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+#sow-menu .sow-hero-ach-section__seg i {
+  display: block;
+  height: 100%;
+  background: var(--sow-fill-construction-gradient, linear-gradient(90deg, #d88310, #fde047));
+}
+
+#sow-menu .sow-hero-ach-section__seg.is-done i {
+  background: linear-gradient(90deg, #34d399, #fde047);
+}
+
+#sow-menu .sow-hero-ach-path {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#sow-menu .sow-hero-ach-path::before {
+  content: "";
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  inset-inline-start: 18px;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(245, 197, 66, 0.35), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+}
+
+#sow-menu .sow-hero-ach-step {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 #sow-menu .sow-hero-ach-step.is-done {
-  opacity: 0.68;
-  border-color: rgba(74, 222, 128, 0.22);
+  opacity: 0.72;
+  border-color: rgba(74, 222, 128, 0.2);
 }
 
 #sow-menu .sow-hero-ach-step.is-current {
-  background: rgba(243, 200, 106, 0.08);
-  border-color: rgba(243, 200, 106, 0.45);
+  padding: 9px 8px;
+  background:
+    radial-gradient(60% 160% at 0% 50%, color-mix(in srgb, var(--sow-tactical-accent) 16%, transparent), transparent 72%),
+    var(--sow-tactical-surface-subcard-bg);
+  border-color: color-mix(in srgb, var(--sow-tactical-accent) 55%, transparent);
+  box-shadow:
+    inset 3px 0 0 var(--sow-tactical-accent),
+    0 3px 10px rgba(0, 0, 0, 0.36);
 }
 
 #sow-menu .sow-hero-ach-step.is-upcoming {
-  opacity: 0.55;
+  opacity: 0.54;
 }
 
 #sow-menu .sow-hero-ach-step__marker {
@@ -4008,46 +5146,72 @@ button.sow-heroes__rarity-tag:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(243, 239, 230, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--sow-tactical-panel-base);
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 0.62rem;
+  font-weight: 900;
+  color: rgba(235, 231, 220, 0.65);
+  flex-shrink: 0;
 }
 
 #sow-menu .sow-hero-ach-step.is-done .sow-hero-ach-step__marker {
-  background: rgba(74, 222, 128, 0.16);
-  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+  background: #0d2219;
+  color: #6ee7b7;
 }
 
 #sow-menu .sow-hero-ach-step.is-current .sow-hero-ach-step__marker {
-  background: rgba(243, 200, 106, 0.2);
-  color: #f3c86a;
+  border-color: var(--sow-tactical-accent-bright);
+  background: #231b0b;
+  color: var(--sow-tactical-accent-bright);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--sow-tactical-accent) 45%, transparent);
+}
+
+#sow-menu .sow-hero-ach-step__svg {
+  display: block;
+  width: 11px;
+  height: 11px;
+}
+
+#sow-menu .sow-hero-ach-step__body {
+  min-width: 0;
 }
 
 #sow-menu .sow-hero-ach-step__top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 #sow-menu .sow-hero-ach-step__top strong {
-  font-size: 0.84rem;
-  color: var(--sow-text, #f3efe6);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fff8ea;
+  line-height: 1.2;
 }
 
 #sow-menu .sow-hero-ach-step__laurels {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #f3c86a;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--sow-tactical-accent-bright);
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(243, 200, 106, 0.12);
+  border: 1px solid rgba(245, 197, 66, 0.28);
+  background: rgba(245, 197, 66, 0.12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 #sow-menu .sow-hero-ach-step__desc {
-  margin: 2px 0 0;
-  font-size: 0.75rem;
-  color: rgba(243, 239, 230, 0.65);
+  margin: 3px 0 0;
+  font-size: 0.72rem;
+  color: rgba(235, 231, 220, 0.68);
+  line-height: 1.3;
 }
 
 #sow-menu .sow-hero-ach-step__bar {
@@ -4055,14 +5219,15 @@ button.sow-heroes__rarity-tag:focus-visible {
 }
 
 #sow-menu .sow-hero-ach-step__meta {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: rgba(243, 239, 230, 0.75);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: rgba(235, 231, 220, 0.76);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 #sow-menu .sow-hero-ach-step.is-done .sow-hero-ach-step__meta {
-  color: #4ade80;
+  color: #6ee7b7;
 }
 
 /* Short landscape (phones on their side): the leader card stays a 9:16 column

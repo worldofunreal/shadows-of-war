@@ -4302,7 +4302,6 @@ function maybePresentRewards() {
 }
 
 function menuGuideFacts() {
-    const lobby = menuUi.state?.waiting ? joinedLobby() : null;
     const profileStats = menuUi.state?.profile_stats;
     return {
         screen: currentScreen(),
@@ -4313,12 +4312,7 @@ function menuGuideFacts() {
         skinPickerOpen: Boolean(menuUi.skinPickerOpen),
         skinPreviewOpen: Boolean(menuUi.skinPreviewId),
         missionsTab: menuUi.activeMissionsTab || "onboarding",
-        canStartRoom: lobby?.kind === "Custom" && menuUi.state?.is_lobby_host && !lobby.is_counting_down,
-        createOffline: menuUi.createOffline,
-        createPrivate: menuUi.createPrivate,
         mapPickerOpen: menuUi.createMapPickerOpen,
-        rankedPickerOpen: menuUi.rankedQueuePickerOpen,
-        rankedQueue: menuUi.selectedRankedQueue,
         passwordOpen: menuUi.passwordLobbyId != null,
         profileOpen: Boolean(menuUi.profileOpen),
         storeOpen: Boolean(menuUi.storeOpen),
@@ -5234,7 +5228,11 @@ root.addEventListener("click", function (event) {
                         window.localStorage.removeItem(k);
                     });
                 } catch {}
-                window.location.reload();
+                void Promise.resolve(window.SOW_portalForgetProgress?.())
+                    .catch(function () {})
+                    .then(function () {
+                        window.location.reload();
+                    });
             })
             .catch(function () {
                 deleteBusy = false;

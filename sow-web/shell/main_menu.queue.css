@@ -956,32 +956,97 @@
   }
 }
 
-/* Lobby only, compact landscape: same single scroll zone as portrait — the
-   player list. The map art absorbs the squeeze so the info rows and buttons
-   always fit without scrolling the screen. */
+/* Lobby only, compact landscape: slim left summary column + overlay countdown
+   pill on the map hero so the players roster on the right has ample width and
+   never gets squeezed, while keeping the player list as the sole scroll zone. */
 @media (orientation: landscape) and (max-height: 680px) {
   #sow-menu [data-screen-panel="queue"].sow-menu__main--queue {
+    display: grid;
+    grid-template-columns: clamp(192px, 30vw, 248px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 10px;
     height: 100%;
     min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
     overscroll-behavior: none;
   }
 
   #sow-menu [data-screen-panel="queue"] .sow-menu__queue-summary-card {
+    --sow-queue-card-pad: 10px;
     min-height: 0;
+    gap: 6px;
     overflow: hidden;
   }
 
+  #sow-menu
+    [data-screen-panel="queue"] .sow-menu__queue-summary-card
+    > [data-live-countdown] {
+    position: absolute;
+    top: calc(var(--sow-queue-card-pad) + 6px);
+    inset-inline-end: calc(var(--sow-queue-card-pad) + 6px);
+    z-index: 4;
+    box-sizing: border-box;
+    min-height: 0;
+    max-width: calc(100% - var(--sow-queue-card-pad) * 2 - 12px);
+    padding: 3px 8px;
+    border: 1px solid var(--sow-tactical-surface-accent-border-soft);
+    border-radius: 999px;
+    background: rgba(9, 10, 13, 0.86);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    font-size: 10px;
+    letter-spacing: 0.07em;
+    line-height: 1.35;
+  }
+
+  #sow-menu
+    [data-screen-panel="queue"] .sow-menu__queue-summary-card
+    > [data-live-countdown]:empty {
+    display: none;
+  }
+
   #sow-menu [data-screen-panel="queue"] .sow-menu__queue-map-hero {
-    flex: 1 1 168px;
+    flex: 1 1 92px;
     height: auto;
-    min-height: 64px;
-    max-height: 168px;
+    min-height: 58px;
+    max-height: clamp(72px, 24dvh, 112px);
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-map-overlay {
+    padding: 7px 9px;
+    gap: 3px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-map-overlay h3 {
+    font-size: 13px;
+    line-height: 1.1;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table {
+    gap: 3px;
+    padding: 6px 8px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__info-row {
+    font-size: 10px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-action-bar {
+    gap: 5px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-action-bar button {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 11px;
   }
 
   #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-card {
     min-height: 0;
+    padding: 10px 12px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-players-head {
+    margin-bottom: 8px;
   }
 
   #sow-menu [data-screen-panel="queue"] .sow-menu__queue-roster-wrap {
@@ -992,6 +1057,24 @@
     overscroll-behavior: contain;
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__teams-roster {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 185px), 1fr));
+    gap: 8px;
+  }
+
+  #sow-menu [data-screen-panel="queue"] .sow-menu__team-col {
+    padding: 8px;
+    gap: 6px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 460px) {
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="bots"],
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="nations"],
+  #sow-menu [data-screen-panel="queue"] .sow-menu__queue-info-table [data-info="game-speed"] {
+    display: none;
   }
 }
 

@@ -373,6 +373,16 @@
         }
         savePlatformProgress(window.SOW_PORTAL_PROGRESS_JSON);
     };
+    // Account deletion: Jest keeps its own copy of the progress, so a fresh account needs it gone.
+    window.SOW_portalForgetProgress = async function () {
+        if (activePlayerId) safeLocalRemove(progressKeyFor(activePlayerId));
+        activePlayerId = null; // no autosave may write it back before the reload
+        window.SOW_PORTAL_PROGRESS_JSON = null;
+        const data = jestSdk()?.data;
+        if (!sdkReady || !data?.delete) return;
+        data.delete(progressKey);
+        await data.flush?.();
+    };
     window.SOW_portalClearAuthChanged = function () {
         window.SOW_AUTH_CHANGED = false;
     };
@@ -541,19 +551,27 @@
         return recoveringPurchases;
     }
 
+    async function fetchCatalog() {
+        const response = await fetch(storeApi("/store/catalog?portal=jest"), {
+            headers: { Accept: "application/json" },
+        });
+        if (!response.ok) throw new Error("catalog unavailable");
+        return response.json();
+    }
+
     window.SOW_jestStore = {
         available: paymentsReady,
+        // This week's free heroes; they do not depend on Jest payments.
+        loadRotation: async function () {
+            const catalog = await fetchCatalog();
+            return { rotation_period: Number(catalog.rotation_period), free_leaders: catalog.free_leaders || [] };
+        },
         // Server ladder filtered to the SKUs live in the Jest console.
         loadCatalog: async function () {
             if (!paymentsReady()) return [];
             const sdk = jestSdk();
             const [catalog, products] = await Promise.all([
-                fetch(storeApi("/store/catalog?portal=jest"), { headers: { Accept: "application/json" } }).then(
-                    function (response) {
-                        if (!response.ok) throw new Error("catalog unavailable");
-                        return response.json();
-                    },
-                ),
+                fetchCatalog(),
                 sdk.payments.getProducts(),
             ]);
             const live = new Map(

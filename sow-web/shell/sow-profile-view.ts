@@ -213,7 +213,7 @@ export function profileStat(value: unknown): number {
 
 export function profileMatchDate(timestamp: number): string {
     const seconds = Number(timestamp);
-    if (!Number.isFinite(seconds) || seconds <= 0) return "—";
+    if (!Number.isFinite(seconds) || seconds <= 0) return "-";
     try {
         return new Intl.DateTimeFormat(
             (typeof document !== "undefined" && document.documentElement?.lang) || undefined,
@@ -226,7 +226,7 @@ export function profileMatchDate(timestamp: number): string {
 
 export function profileMatchDuration(seconds: number): string {
     const duration = Math.max(0, Math.floor(Number(seconds) || 0));
-    if (!duration) return "—";
+    if (!duration) return "-";
     return Math.floor(duration / 60) + "m " + (duration % 60) + "s";
 }
 
@@ -1161,7 +1161,7 @@ export function renderProfileHeader(opts: {
             : opts.loading
               ? tSafe("profile.fetching_player_data", "Fetching player dossier...")
               : "";
-    const level = data && data.level != null ? data.level : "—";
+    const level = data && data.level != null ? data.level : "-";
     const status =
         data && opts.snapshotError
             ? "<div class='sow-profile__status' data-profile-status aria-live='polite'>" +
@@ -1180,6 +1180,22 @@ export function renderProfileHeader(opts: {
 
     const heroDesktop = profileHeroBackdropUrl(showcaseLeaderId);
     const heroPortrait = profileHeroPortraitUrl(showcaseLeaderId);
+    const topActionsHtml = opts.extraTopActions || "";
+    const showHeadingTop = !opts.own || Boolean(topActionsHtml);
+    const headingTopHtml = showHeadingTop
+        ? "<div class='sow-profile__heading-top'>" +
+          (!opts.own
+              ? "<div class='sow-profile__breadcrumbs'><span class='sow-profile__kicker'>" +
+                esc(title) +
+                "</span><span class='sow-profile__viewing-tag'>· " +
+                esc(displayName) +
+                "</span></div>"
+              : "<div></div>") +
+          "<div class='sow-profile__heading-actions'>" +
+          topActionsHtml +
+          "</div></div>"
+        : "";
+
     return (
         "<section class='sow-profile__heading' data-profile-heading data-profile-cover aria-labelledby='sow-profile-title' style=\"--sow-hero:url('" +
         esc(heroDesktop) +
@@ -1188,16 +1204,7 @@ export function renderProfileHeader(opts: {
         "')\">" +
         "<div class='sow-profile__hero-stage'>" +
         "<div class='sow-profile__cover-overlay' aria-hidden='true'></div>" +
-        "<div class='sow-profile__heading-top'>" +
-        "<div class='sow-profile__breadcrumbs'><span class='sow-profile__kicker'>" +
-        esc(title) +
-        "</span>" +
-        (!opts.own
-            ? "<span class='sow-profile__viewing-tag'>· " + esc(displayName) + "</span>"
-            : "") +
-        "</div><div class='sow-profile__heading-actions'>" +
-        (opts.extraTopActions || "") +
-        "</div></div>" +
+        headingTopHtml +
         "<div class='sow-profile__identity-card'>" +
         "<div class='sow-profile__avatar-container'><div class='sow-profile__avatar-medallion'>" +
         "<img class='sow-profile__avatar' data-profile-avatar " +
@@ -1377,7 +1384,7 @@ export function renderProfileMatchRow(match: ProfileMatch): string {
         "</span></div>" +
         "<div class='sow-profile__match-mid'>" +
         "<strong class='sow-profile__match-leader'>" +
-        esc(leader ? leaderDisplayName(leader) : "—") +
+        esc(leader ? leaderDisplayName(leader) : "-") +
         "</strong><span class='sow-profile__match-map'>" +
         esc(map) +
         "</span></div>" +
@@ -1590,7 +1597,7 @@ export function renderProfileMatchDetailModal(opts: {
                     name +
                     botTag +
                     "</div><span>" +
-                    esc(pLeader ? leaderDisplayName(pLeader) : "—") +
+                    esc(pLeader ? leaderDisplayName(pLeader) : "-") +
                     (stats ? " · " + esc(stats) : "") +
                     deltaPart +
                     "</span></div><b>" +
@@ -2266,7 +2273,7 @@ export function renderPlayerLookup(
                                     esc(
                                         item.ranked_1v1_score
                                             ? tSafe("lobbies.rank_score", "{score} pts", { score: item.ranked_1v1_score })
-                                            : "—",
+                                            : "-",
                                     ) +
                                     "</strong></div></a>"
                                 );

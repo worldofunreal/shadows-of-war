@@ -2240,6 +2240,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 
 .sow-menu__home-public {
+  flex: 0 0 auto;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -2256,11 +2257,13 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 }
 
 .sow-home__directive {
+  flex: 0 0 auto;
   width: 100%;
   min-width: 0;
 }
 
 .sow-menu__home-actions {
+  flex: 0 0 auto;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4805,6 +4808,7 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 #sow-menu .sow-guide-name-done {
   position: fixed;
   z-index: 5;
+  width: max-content;
   min-width: 108px;
   min-height: 44px;
   box-shadow: var(--sow-tactical-card-shadow);
@@ -4833,47 +4837,8 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 #sow-menu .sow-menu-guide.at-bottom .sow-story__hand {
   scale: 1 -1;
 }
-.sow-menu-whisper {
-  position: fixed;
-  z-index: 72;
-  top: max(10px, var(--sow-sat, env(safe-area-inset-top, 0px)));
-  right: max(12px, var(--sow-sar, env(safe-area-inset-right, 0px)));
-  display: flex;
-  align-items: center;
-  color: #fff6df;
-  background: var(--sow-tactical-surface-card-bg);
-  border: 1px solid var(--sow-tactical-surface-accent-border);
-  border-radius: var(--sow-tactical-surface-radius);
-  box-shadow: var(--sow-tactical-card-shadow);
-}
-.sow-menu-whisper.is-left {
-  right: auto;
-  left: max(12px, var(--sow-sal, env(safe-area-inset-left, 0px)));
-}
-.sow-menu-whisper[hidden] {
-  display: none;
-}
-#sow-menu .sow-menu-whisper button {
-  display: grid;
-  place-items: center;
-  background: transparent;
-  color: inherit;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: none;
-  font-size: 13px;
-  cursor: pointer;
-}
-#sow-menu .sow-menu-whisper button:hover {
-  color: var(--sow-tactical-accent);
-}
-#sow-menu .sow-menu-whisper .sow-menu-whisper__close {
-  border-inline-start: 1px solid var(--sow-tactical-surface-border);
-}
-.sow-menu-whisper .sow-close-icon {
-  width: 18px;
-  height: 18px;
+#sow-menu .sow-menu-guide.at-bottom .sow-story__gesture-label {
+  bottom: 72px !important;
 }
 
 /* Mobile tile-GPU optimization (e.g. Galaxy S9 / Adreno / Mali coarse-pointer devices):
@@ -4893,7 +4858,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-hero-info__drawer,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-skin-picker__drawer,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-menu__modal,
-:root[data-sow-gpu-tier="low"] #sow-menu .sow-menu-whisper,
 :root[data-sow-gpu-tier="low"] #sow-menu .sow-match-goals-toast {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -4944,7 +4908,6 @@ html[dir="rtl"] .sow-match-goals-toast__timer i {
   #sow-menu .sow-hero-info__drawer,
   #sow-menu .sow-skin-picker__drawer,
   #sow-menu .sow-menu__modal,
-  #sow-menu .sow-menu-whisper,
   #sow-menu .sow-match-goals-toast {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;

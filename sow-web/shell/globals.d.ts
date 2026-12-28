@@ -61,6 +61,7 @@ declare global {
         /** Jest gem shop bridge (sdk/jest_portals.ts); absent outside the Jest build. */
         SOW_jestStore?: {
             available: () => boolean;
+            loadRotation: () => Promise<{ rotation_period: number; free_leaders: string[] }>;
             loadCatalog: () => Promise<
                 { product_id: string; gems: number; bonus_percent: number; asset_path: string; price_label: string }[]
             >;
@@ -181,6 +182,7 @@ declare global {
         };
         SOW_BOOT_UI_BASE: string;
         SOW_PORTAL: string;
+        SOW_portalForgetProgress?: () => Promise<void>;
         SOW_SOURCE_URL: string;
         SOW_MENU_STATE: unknown;
         SOW_I18N_READY: Promise<unknown>;

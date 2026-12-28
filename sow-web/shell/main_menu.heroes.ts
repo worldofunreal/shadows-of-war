@@ -1,6 +1,7 @@
 import { renderHudIcon } from "./sow-icons.ts";
 import {
     asset,
+    currencyAsset,
     currentScreen,
     esc,
     filterIcon,
@@ -22,6 +23,7 @@ import { syncDropdownScope } from "./sow-dropdown.ts";
 import { avatarAtlasCell, avatarImageAttribute, deferAvatarImage, loadAvatarImage } from "./avatar-presentation.ts";
 import {
     computeHeroAchievementSummary,
+    getHeroMasteryRankLabel,
     renderHeroDossierAchievementsTab,
     renderHeroSelectionAchievementStrip,
     tText,
@@ -437,7 +439,8 @@ function renderHeroStatusTags(leader: MenuLeader | null, live: boolean) {
 //
 // This function is the ONLY owner of the mapping.
 function heroesFeaturedArt(slug: string) {
-    const artSlug = leaderArtSlug(leaderById(slug));
+    // By slug, not leaderById(): "random" is no leader and would fall back to the first one.
+    const artSlug = leaderArtSlug(slug);
     return {
         band: leaderArtUrl(artSlug, "desktop"),
         column: leaderArtUrl(artSlug, "mobile"),
@@ -1111,6 +1114,36 @@ function renderFeaturedTopControls() {
     return renderSkinsButton();
 }
 
+const ROMAN_NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"] as const;
+
+function toRoman(n: number): string {
+    return ROMAN_NUMERALS[n - 1] || String(n);
+}
+
+function masteryRankIcon(rankKey: string): string {
+    switch (rankKey) {
+        case "initiate":
+            return "mission_sword";
+        case "veteran":
+            return "council_attack";
+        case "centurion":
+            return "mission_banner";
+        case "conqueror":
+            return "mission_crown";
+        case "immortal":
+            return "council";
+        default:
+            return "council_defense";
+    }
+}
+
+function localizedHeroRegion(region: string | undefined): string {
+    if (!region) return "";
+    const key = "heroes." + region.toLowerCase();
+    const val = SOW_t(key);
+    return val && val !== "[" + key + "]" ? val : region;
+}
+
 function renderBioSourceList(
     sources: { title: string; url: string }[] | undefined,
     isPoki: boolean,
@@ -1120,81 +1153,136 @@ function renderBioSourceList(
         .map(function (source) {
             const title = esc(source.title || source.url || "");
             if (isPoki || !source.url) {
-                return "<span class='sow-hero-info__bio-source-text'>" + title + "</span>";
+                return "<span class='sow-hero-info__bio-chip is-static'>" + title + "</span>";
             }
             return (
-                "<a href='" +
+                "<a class='sow-hero-info__bio-chip' href='" +
                 esc(source.url) +
                 "' target='_blank' rel='noopener noreferrer'>" +
                 title +
                 "</a>"
             );
         })
-        .join(" · ");
+        .join("");
 }
 
 function renderHeroCareerRecord(leader: MenuLeader): string {
     const summary = computeHeroAchievementSummary(leader);
+    const rankLabel = getHeroMasteryRankLabel(summary.masteryRankKey);
     const matches = summary.matchesPlayed;
     const wins = summary.wins;
-    const winRate = matches > 0 ? Math.round((wins / matches) * 100) + "%" : "0%";
-    const items = [
-        [SOW_t("heroes.stat_matches"), matches],
-        [SOW_t("heroes.stat_wins"), wins],
-        [tText("heroes.stat_win_rate", "Win Rate"), winRate],
-        [SOW_t("heroes.stat_kills"), summary.kills],
-        [SOW_t("heroes.stat_deaths"), summary.deaths],
-        [SOW_t("heroes.stat_xp"), summary.xp],
+    const winRatePct = matches > 0 ? Math.round((wins / matches) * 100) : 0;
+    const winRateDisplay = matches > 0 ? winRatePct + "%" : "—";
+    const items: { icon: string; label: string; value: string | number; cls?: string; bar?: number }[] = [
+        { icon: "council_attack", label: SOW_t("heroes.stat_matches"), value: matches },
+        { icon: "mission_crown", label: SOW_t("heroes.stat_wins"), value: wins },
+        {
+            icon: "mission_crosshair",
+            label: tText("heroes.stat_win_rate", "Win Rate"),
+            value: winRateDisplay,
+            cls: "is-rate",
+            bar: matches > 0 ? winRatePct : undefined,
+        },
+        { icon: "mission_sword", label: SOW_t("heroes.stat_kills"), value: summary.kills },
+        { icon: "council_defense", label: SOW_t("heroes.stat_deaths"), value: summary.deaths },
+        { icon: "hero_xp", label: SOW_t("heroes.stat_xp"), value: summary.xp, cls: "is-xp" },
     ];
     const next = summary.nextAchievement;
-    const nextLabel = next
-        ? next.localizedTitle + " (" + next.progress + "/" + next.target + " · +" + next.points + ")"
-        : tText("heroes.all_hero_achievements_done", "All {total} hero achievements completed!", {
+    const nextTitle = next
+        ? next.localizedTitle
+        : tText("heroes.all_hero_achievements_done", "All {total} milestones completed!", {
               total: summary.totalCount,
           });
     const nextPct = next ? next.percent : 100;
+    const nextCount = next
+        ? next.progress + " / " + next.target
+        : summary.unlockedCount + " / " + summary.totalCount;
 
     return (
         "<section class='sow-hero-info__career' aria-label='" +
         esc(SOW_t("heroes.career_record")) +
-        "'><h3>" +
+        "'>" +
+        "<header class='sow-hero-info__section-head'>" +
+        "<div class='sow-hero-info__section-title'>" +
+        renderHudIcon("council_attack", "sow-hero-info__section-icon") +
+        "<h3>" +
         esc(SOW_t("heroes.career_record")) +
-        "</h3><div class='sow-hero-info__stats-grid'>" +
+        "</h3></div>" +
+        "<button type='button' class='sow-hero-info__rank-chip' data-rank='" +
+        esc(summary.masteryRankKey) +
+        "' data-command='switch_hero_info_tab' data-hero-info-tab='achievements'>" +
+        renderHudIcon(masteryRankIcon(summary.masteryRankKey), "sow-hero-info__rank-chip-icon") +
+        "<span>" +
+        esc(rankLabel) +
+        "</span><b>" +
+        esc(summary.unlockedCount + "/" + summary.totalCount) +
+        "</b></button>" +
+        "</header>" +
+        "<div class='sow-hero-info__stats-grid'>" +
         items
             .map(function (entry) {
                 return (
-                    "<div class='sow-hero-info__stat'><span>" +
-                    esc(entry[0]) +
-                    "</span><strong>" +
-                    esc(entry[1]) +
-                    "</strong></div>"
+                    "<div class='sow-hero-info__stat" +
+                    (entry.cls ? " " + entry.cls : "") +
+                    "'>" +
+                    "<div class='sow-hero-info__stat-head'>" +
+                    renderHudIcon(entry.icon, "sow-hero-info__stat-icon") +
+                    "<span>" +
+                    esc(entry.label) +
+                    "</span></div>" +
+                    "<strong>" +
+                    esc(entry.value) +
+                    "</strong>" +
+                    (entry.bar !== undefined
+                        ? "<span class='sow-hero-info__stat-bar'><i style='width:" +
+                          esc(entry.bar) +
+                          "%'></i></span>"
+                        : "") +
+                    "</div>"
                 );
             })
             .join("") +
         "</div>" +
-        "<div class='sow-hero-info__ach-preview'>" +
-        "<div class='sow-hero-info__ach-preview-top'>" +
-        "<div>" +
-        "<span class='sow-hero-info__ach-preview-kicker'>" +
-        esc(tText("heroes.hero_achievements", "Hero Achievements")) +
-        " · ★ " +
-        esc(summary.unlockedCount) +
+        "<div class='sow-hero-info__ach-preview" +
+        (next ? "" : " is-complete") +
+        "'>" +
+        "<span class='sow-hero-info__ach-preview-medallion' aria-hidden='true'>" +
+        renderHudIcon(next ? "hero_star" : "mission_crown", "sow-hero-info__ach-preview-glyph") +
         "</span>" +
-        "<strong>" +
-        esc(nextLabel) +
+        "<div class='sow-hero-info__ach-preview-copy'>" +
+        "<div class='sow-hero-info__ach-preview-meta'>" +
+        "<span class='sow-hero-info__ach-preview-kicker'>" +
+        esc(next ? tText("heroes.next_milestone", "Next") : tText("heroes.tab_achievements", "Achievements")) +
+        "</span>" +
+        (next
+            ? "<span class='sow-hero-info__ach-preview-laurel'><img src='" +
+              esc(currencyAsset("laurel")) +
+              "' alt='' width='13' height='13' />+" +
+              esc(next.points) +
+              "</span>"
+            : "") +
+        "</div>" +
+        "<strong class='sow-hero-info__ach-preview-title'>" +
+        esc(nextTitle) +
         "</strong>" +
+        "<div class='sow-hero-info__milestone-progress'>" +
+        "<div class='sow-profile__achievement-track sow-hero-info__milestone-track'><i style='width:" +
+        esc(nextPct) +
+        "%'></i></div>" +
+        "<span class='sow-hero-info__milestone-count'>" +
+        esc(nextCount) +
+        "</span></div>" +
         "</div>" +
         "<button type='button' class='sow-hero-info__ach-jump' data-command='switch_hero_info_tab' data-hero-info-tab='achievements'>" +
+        "<span>" +
         esc(
-            tText("heroes.view_hero_achievements", "View all {total} achievements", {
+            tText("heroes.view_hero_achievements", "All {total}", {
                 total: summary.totalCount,
             }),
         ) +
+        "</span>" +
+        renderHudIcon("mission_arrow", "sow-hero-info__jump-arrow") +
         "</button>" +
-        "</div>" +
-        "<div class='sow-profile__achievement-track'><i style='width:" +
-        esc(nextPct) +
-        "%'></i></div>" +
         "</div>" +
         "</section>"
     );
@@ -1212,67 +1300,111 @@ function renderHeroBiographyTab(leader: MenuLeader): string {
     if (!bio) {
         if (menuUi.heroBioLocaleLoading === lang || bioFetches.has(lang)) {
             return (
-                "<div class='sow-hero-info__bio-status'>" + esc(SOW_t("heroes.bio_loading")) + "</div>"
+                "<div class='sow-hero-info__bio-status'>" +
+                "<div class='sow-hero-info__bio-skeleton' aria-hidden='true'>" +
+                "<span class='is-title'></span><span></span><span class='is-short'></span>" +
+                "</div>" +
+                "<p>" +
+                esc(SOW_t("heroes.bio_loading")) +
+                "</p></div>"
             );
         }
         // A bundle that already loaded has no entry to wait for.
         if (menuUi.heroBioError || menuUi.heroBioCache[lang]) {
             return (
                 "<div class='sow-hero-info__bio-status is-error'>" +
+                renderHudIcon("hero_chronicle", "sow-hero-info__bio-status-icon") +
+                "<p>" +
                 esc(SOW_t("heroes.bio_unavailable")) +
-                "</div>"
+                "</p></div>"
             );
         }
         void ensureHeroBiosLoaded(lang);
-        return "<div class='sow-hero-info__bio-status'>" + esc(SOW_t("heroes.bio_loading")) + "</div>";
+        return (
+            "<div class='sow-hero-info__bio-status'>" +
+            "<div class='sow-hero-info__bio-skeleton' aria-hidden='true'>" +
+            "<span class='is-title'></span><span></span><span class='is-short'></span>" +
+            "</div>" +
+            "<p>" +
+            esc(SOW_t("heroes.bio_loading")) +
+            "</p></div>"
+        );
     }
     const isPoki = window.SOW_PORTAL === "poki";
     const bioLang = bio.lang || lang;
+    const civ = leaderCivilization(leader);
+    const region = localizedHeroRegion(leader.region);
+    const chapterCount = Array.isArray(bio.sections) ? bio.sections.length : 0;
     let html = "<div class='sow-hero-info__bio' lang='" + esc(bioLang) + "' dir='auto'>";
+    html +=
+        "<header class='sow-hero-info__bio-masthead'>" +
+        "<span class='sow-hero-info__bio-masthead-icon' aria-hidden='true'>" +
+        renderHudIcon("hero_chronicle", "sow-hero-info__bio-masthead-glyph") +
+        "</span>" +
+        "<div class='sow-hero-info__bio-masthead-copy'>" +
+        "<strong>" +
+        esc(civ || leaderDisplayName(leader)) +
+        "</strong>" +
+        (region ? "<span>" + esc(region) + "</span>" : "") +
+        "</div>" +
+        (chapterCount > 0
+            ? "<span class='sow-hero-info__bio-count'>" + esc(toRoman(chapterCount)) + "</span>"
+            : "") +
+        "</header>";
+
     if (bio.isSaga && bio.highlight) {
         html +=
             "<section class='sow-hero-info__bio-highlight'><h4>" +
             esc(bio.highlightLabel || SOW_t("heroes.bio_highlights")) +
-            "</h4><p>" +
+            "</h4><p class='is-lead'>" +
             esc(bio.highlight) +
             "</p></section>";
     } else if (Array.isArray(bio.intro) && bio.intro.length) {
         html +=
             "<section class='sow-hero-info__bio-intro'>" +
             bio.intro
-                .map(function (p) {
-                    return "<p>" + esc(p) + "</p>";
+                .map(function (p, i) {
+                    return "<p" + (i === 0 ? " class='is-lead'" : "") + ">" + esc(p) + "</p>";
                 })
                 .join("") +
             "</section>";
     }
     if (Array.isArray(bio.sections)) {
         html += bio.sections
-            .map(function (sec) {
+            .map(function (sec, idx) {
                 const body = (sec.paragraphs || [])
                     .map(function (p) {
                         return "<p>" + esc(p) + "</p>";
                     })
                     .join("");
                 const evidence = sec.evidence
-                    ? "<p class='sow-hero-info__bio-evidence'><strong>" +
+                    ? "<div class='sow-hero-info__bio-evidence'>" +
+                      renderHudIcon("hero_chronicle", "sow-hero-info__bio-evidence-icon") +
+                      "<p><strong>" +
                       esc(bio.evidenceLabel || "") +
                       "</strong> " +
                       esc(sec.evidence) +
-                      "</p>"
+                      "</p></div>"
                     : "";
                 const chSources =
                     sec.sources && sec.sources.length
-                        ? "<p class='sow-hero-info__bio-cite'>" +
+                        ? "<div class='sow-hero-info__bio-cite'>" +
+                          "<span class='sow-hero-info__bio-cite-label'>" +
                           esc(bio.chapterSourcesLabel || SOW_t("heroes.bio_sources")) +
-                          ": " +
+                          "</span>" +
+                          "<div class='sow-hero-info__bio-chips'>" +
                           renderBioSourceList(sec.sources, isPoki) +
-                          "</p>"
+                          "</div></div>"
                         : "";
                 return (
-                    "<section class='sow-hero-info__bio-chapter'><h4>" +
+                    "<section class='sow-hero-info__bio-chapter'>" +
+                    "<header class='sow-hero-info__bio-chapter-head'>" +
+                    "<span class='sow-hero-info__bio-numeral' aria-hidden='true'>" +
+                    esc(toRoman(idx + 1)) +
+                    "</span>" +
+                    "<h4>" +
                     esc(sec.title) +
-                    "</h4>" +
+                    "</h4></header>" +
                     body +
                     evidence +
                     chSources +
@@ -1282,29 +1414,36 @@ function renderHeroBiographyTab(leader: MenuLeader): string {
             .join("");
     }
     if (bio.isSaga && bio.sourceNote) {
-        html += "<p class='sow-hero-info__bio-sources'>" + esc(bio.sourceNote) + "</p>";
+        html += "<footer class='sow-hero-info__bio-sources'><p>" + esc(bio.sourceNote) + "</p></footer>";
     } else if (bio.sources && bio.sources.length) {
         html +=
-            "<p class='sow-hero-info__bio-sources'><strong>" +
+            "<footer class='sow-hero-info__bio-sources'>" +
+            "<span class='sow-hero-info__bio-cite-label'>" +
             esc(SOW_t("heroes.bio_sources")) +
-            ":</strong> " +
+            "</span>" +
+            "<div class='sow-hero-info__bio-chips'>" +
             renderBioSourceList(bio.sources, isPoki) +
-            "</p>";
+            "</div></footer>";
     } else if (bio.url || bio.title) {
-        html +=
-            "<p class='sow-hero-info__bio-sources'><strong>" +
-            esc(SOW_t("heroes.bio_sources")) +
-            ":</strong> " +
-            (isPoki || !bio.url
-                ? "<span class='sow-hero-info__bio-source-text'>" +
+        const chipHtml =
+            isPoki || !bio.url
+                ? "<span class='sow-hero-info__bio-chip is-static'>" +
                   esc(bio.title || bio.url || "") +
                   " (CC BY-SA 4.0)</span>"
-                : "<a href='" +
+                : "<a class='sow-hero-info__bio-chip' href='" +
                   esc(bio.url) +
                   "' target='_blank' rel='noopener noreferrer'>" +
                   esc(bio.title || bio.url) +
-                  "</a> · <a href='https://creativecommons.org/licenses/by-sa/4.0/' target='_blank' rel='noopener noreferrer'>CC BY-SA 4.0</a>") +
-            "</p>";
+                  "</a>" +
+                  "<a class='sow-hero-info__bio-chip' href='https://creativecommons.org/licenses/by-sa/4.0/' target='_blank' rel='noopener noreferrer'>CC BY-SA 4.0</a>";
+        html +=
+            "<footer class='sow-hero-info__bio-sources'>" +
+            "<span class='sow-hero-info__bio-cite-label'>" +
+            esc(SOW_t("heroes.bio_sources")) +
+            "</span>" +
+            "<div class='sow-hero-info__bio-chips'>" +
+            chipHtml +
+            "</div></footer>";
     }
     html += "</div>";
     return html;
@@ -1323,14 +1462,15 @@ export function renderHeroInfoModal() {
     const activeRandom = String(activeId).toLowerCase() === "random";
     const activeLeader = activeRandom ? randomLeaderOption() : leaderById(activeId);
     if (!activeLeader) return "";
-    const tab = activeRandom ? "achievements" :
-        menuUi.heroInfoTab === "biography" || menuUi.heroInfoTab === "achievements"
-            ? menuUi.heroInfoTab
-            : "overview";
+    const tab = activeRandom
+        ? "achievements"
+        : menuUi.heroInfoTab === "biography" || menuUi.heroInfoTab === "achievements"
+          ? menuUi.heroInfoTab
+          : "overview";
     const achSummary = computeHeroAchievementSummary(activeLeader);
-    // The info dialog is one tall portrait card on every device, so it
-    // always uses the portrait art. Not part of the panel-shape swap.
-    const artUrl = leaderArtUrl(leaderArtSlug(activeLeader), "mobile");
+    const art = heroesFeaturedArt(leaderArtSlug(activeLeader));
+    const purchaseMarkup = activeRandom ? "" : renderLeaderPurchase(activeLeader);
+    const civ = leaderCivilization(activeLeader);
     const tabsMarkup = activeRandom
         ? ""
         : "<div class='sow-hero-info__tabs' role='tablist'>" +
@@ -1339,22 +1479,26 @@ export function renderHeroInfoModal() {
           "' class='sow-hero-info__tab" +
           (tab === "overview" ? " is-active" : "") +
           "' data-command='switch_hero_info_tab' data-hero-info-tab='overview'>" +
+          "<span class='sow-hero-info__tab-label'>" +
           esc(SOW_t("heroes.tab_overview")) +
-          "</button>" +
+          "</span></button>" +
           "<button type='button' role='tab' aria-selected='" +
           (tab === "biography") +
           "' class='sow-hero-info__tab" +
           (tab === "biography" ? " is-active" : "") +
           "' data-command='switch_hero_info_tab' data-hero-info-tab='biography'>" +
+          "<span class='sow-hero-info__tab-label'>" +
           esc(SOW_t("heroes.tab_biography")) +
-          "</button>" +
+          "</span></button>" +
           "<button type='button' role='tab' aria-selected='" +
           (tab === "achievements") +
           "' class='sow-hero-info__tab" +
           (tab === "achievements" ? " is-active" : "") +
           "' data-command='switch_hero_info_tab' data-hero-info-tab='achievements'>" +
+          "<span class='sow-hero-info__tab-label'>" +
           esc(tText("heroes.tab_achievements", "Achievements")) +
-          "<b class='sow-hero-info__tab-count'>★ " +
+          "</span><b class='sow-hero-info__tab-count'>" +
+          renderHudIcon("hero_star", "sow-hero-info__tab-star") +
           esc(achSummary.unlockedCount) +
           "</b></button></div>";
     const bodyMarkup = activeRandom
@@ -1372,32 +1516,49 @@ export function renderHeroInfoModal() {
                   sort: menuUi.heroInfoAchSort,
               })
             : "<div class='sow-hero-info__overview'>" +
+              "<div class='sow-hero-info__ability-card'>" +
               renderHeroBriefing(activeLeader, "modal", "sow-hero-info-selected") +
+              "</div>" +
               renderHeroCareerRecord(activeLeader) +
               "</div>";
     return (
-        "<div class='sow-menu__overlay' data-menu-overlay='hero-info'><section class='sow-menu__modal sow-hero-info sow-hero-info--dossier' role='dialog' aria-modal='true' aria-label='" +
+        "<div class='sow-menu__overlay' data-menu-overlay='hero-info'><section class='sow-menu__modal sow-hero-info sow-hero-info--dossier" +
+        (purchaseMarkup ? " has-purchase" : "") +
+        (activeRandom ? " is-random" : "") +
+        "' data-rarity='" +
+        esc(activeLeader.rarity || "common") +
+        "' role='dialog' aria-modal='true' aria-label='" +
         esc(leaderDisplayName(activeLeader)) +
         "'>" +
         "<div class='sow-hero-info__banner'>" +
-        "<div class='sow-hero-info__art' style=\"background-image:url('" +
-        esc(artUrl) +
-        "')\"></div>" +
-        "<button class='sow-menu__icon-button sow-hero-info__close' type='button' data-command='close_hero_info' aria-label='" +
-        esc(SOW_t("menu.close")) +
-        "'>" + renderHudIcon("close", "sow-close-icon") + "</button>" +
-        "<div class='sow-hero-info__banner-copy'>" +
+        "<div class='sow-hero-info__art'>" +
+        "<picture class='sow-hero-info__art-picture'>" +
+        "<source media='(min-width: 720px) and (min-height: 681px), (orientation: landscape) and (max-height: 680px)' srcset='" +
+        esc(art.column) +
+        "'>" +
+        "<img class='sow-hero-info__art-img' src='" +
+        esc(art.band) +
+        "' alt='' decoding='async' draggable='false'>" +
+        "</picture>" +
+        "</div></div>" +
+        "<div class='sow-hero-info__identity'>" +
         renderHeroStatusTags(activeLeader, false) +
+        "<div class='sow-hero-info__identity-titles'>" +
         "<h2>" +
         esc(leaderDisplayName(activeLeader)) +
-        "</h2><p>" +
-        esc(leaderCivilization(activeLeader)) +
-        "</p></div></div>" +
+        "</h2>" +
+        (civ ? "<p class='sow-hero-info__origin'>" + esc(civ) + "</p>" : "") +
+        "</div></div>" +
+        "<button class='sow-menu__icon-button sow-hero-info__close' type='button' data-command='close_hero_info' aria-label='" +
+        esc(SOW_t("menu.close")) +
+        "'>" +
+        renderHudIcon("close", "sow-close-icon") +
+        "</button>" +
         tabsMarkup +
         "<div class='sow-hero-info__body'>" +
         bodyMarkup +
         "</div>" +
-        (activeRandom ? "" : renderLeaderPurchase(activeLeader)) +
+        purchaseMarkup +
         "</section></div>"
     );
 }

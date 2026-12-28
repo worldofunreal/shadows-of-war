@@ -3653,7 +3653,7 @@ function renderQueueRoster(lobby: MenuLobby | null, previewTeamCount = 0) {
                                       return renderQueuePlayerRow(player, lobby);
                                   })
                                   .join("")
-                            : "<div class='sow-menu__team-empty-slot' aria-hidden='true'>—</div>") +
+                            : "<div class='sow-menu__team-empty-slot' aria-hidden='true'>-</div>") +
                         "</div>" +
                         "</div>"
                     );
@@ -3924,7 +3924,7 @@ export function updateQueueRoster(panel: HTMLElement, lobby: MenuLobby | null) {
                   players: lobby.num_players || 0,
                   max: lobby.max_players || 8,
               })
-            : "—";
+            : "-";
         syncOdometerValue(count, nextCount, { reduced });
     }
 }
@@ -4227,7 +4227,7 @@ export function renderQueue() {
                 players: 1,
                 max: preview.max_players || 8,
             })
-          : "—";
+          : "-";
 
     return (
         "<main class='sow-menu__main sow-menu__main--queue" +

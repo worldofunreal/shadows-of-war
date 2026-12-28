@@ -954,7 +954,7 @@ function profileContentMarkup(data: ProfileData | null) {
             "</h2><span class='sow-profile__section-note'>" +
             esc(
                 SOW_t("profile.leader_count", {
-                    count: complete ? (data.leaders || []).length : "—",
+                    count: complete ? (data.leaders || []).length : "-",
                 }),
             ) +
             "</span></div><div class='sow-profile__leaders'>" +
@@ -1049,21 +1049,18 @@ function profileContentMarkup(data: ProfileData | null) {
 
 function buildHeaderActions(own: boolean): string {
     const hasNavBack =
-        !own || (menuUi.profileNavStack && menuUi.profileNavStack.length > 0);
-    const backLabel = hasNavBack
-        ? "← " + SOW_t("lobbies.back")
-        : SOW_t("lobbies.back");
+        !own || Boolean(menuUi.profileNavStack && menuUi.profileNavStack.length > 0);
     const myProfileButton = !own
         ? "<button type='button' class='sow-profile__my-profile-btn' data-command='back_to_my_profile'>" +
           esc(SOW_t("profile.your_profile")) +
           "</button>"
         : "";
-    return (
-        myProfileButton +
-        "<button type='button' class='sow-profile__back' data-command='close_profile'>" +
-        esc(backLabel) +
-        "</button>"
-    );
+    const backButton = hasNavBack
+        ? "<button type='button' class='sow-profile__back' data-command='close_profile'>" +
+          esc("← " + SOW_t("lobbies.back")) +
+          "</button>"
+        : "";
+    return myProfileButton + backButton;
 }
 
 export function renderProfile() {
@@ -1149,7 +1146,7 @@ export function syncProfileDom() {
                   ? SOW_t("profile.fetching_player_data")
                   : "";
     if (level)
-        level.textContent = data && data.level != null ? String(data.level) : "—";
+        level.textContent = data && data.level != null ? String(data.level) : "-";
     const showcaseLeaderId = profileShowcaseLeaderId(data);
     const preferredLeader = showcaseLeaderId ? leaderById(showcaseLeaderId) : null;
     const preferredChip = panel.querySelector<HTMLElement>("[data-profile-preferred]");

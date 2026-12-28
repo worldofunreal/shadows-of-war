@@ -1,4 +1,5 @@
 import { avatarImageAttribute } from "./avatar-presentation.ts";
+import { renderHudIcon } from "./sow-icons.ts";
 import {
     assetUrl as asset,
     currencyAssetUrl as currencyAsset,
@@ -1909,7 +1910,39 @@ export function renderHeroSelectionAchievementStrip(leader: MenuLeader): string 
     );
 }
 
-/** 3rd Tab inside the Hero Dossier Modal: Full Hero Status + Progression Paths. */
+const MASTERY_RANK_TIERS = [
+    "unproven",
+    "initiate",
+    "veteran",
+    "centurion",
+    "conqueror",
+    "immortal",
+] as const;
+
+const HERO_STEP_ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"] as const;
+
+function toRomanStep(n: number): string {
+    return HERO_STEP_ROMAN[n - 1] || String(n);
+}
+
+function heroMasteryRankIcon(rankKey: string): string {
+    switch (rankKey) {
+        case "initiate":
+            return "mission_sword";
+        case "veteran":
+            return "council_attack";
+        case "centurion":
+            return "mission_banner";
+        case "conqueror":
+            return "mission_crown";
+        case "immortal":
+            return "council";
+        default:
+            return "council_defense";
+    }
+}
+
+/** 3rd Tab inside the Hero Dossier Modal: Rank Showcase + Recruit Banner + Dual Progression Timelines. */
 export function renderHeroDossierAchievementsTab(
     leader: MenuLeader,
     _controls?: {
@@ -1920,33 +1953,90 @@ export function renderHeroDossierAchievementsTab(
 ): string {
     const summary = computeHeroAchievementSummary(leader);
     const rankLabel = getHeroMasteryRankLabel(summary.masteryRankKey);
+    const rankIdx = Math.max(
+        0,
+        MASTERY_RANK_TIERS.indexOf(summary.masteryRankKey as (typeof MASTERY_RANK_TIERS)[number]),
+    );
+
+    const pipsHtml = MASTERY_RANK_TIERS.map((tier, idx) => {
+        const cls = idx < rankIdx ? "is-reached" : idx === rankIdx ? "is-active" : "";
+        return "<span class='sow-hero-info__rank-pip " + cls + "' data-rank='" + tier + "'></span>";
+    }).join("");
 
     const headerCard =
-        "<div class='sow-hero-info__ach-summary'>" +
+        "<div class='sow-hero-info__ach-summary' data-rank='" +
+        esc(summary.masteryRankKey) +
+        "'>" +
+        "<div class='sow-hero-info__rank-crest' aria-hidden='true'>" +
+        renderHudIcon(heroMasteryRankIcon(summary.masteryRankKey), "sow-hero-info__rank-crest-svg") +
+        "</div>" +
         "<div class='sow-hero-info__ach-overall'>" +
         "<div class='sow-hero-info__ach-overall-head'>" +
-        "<strong>★ " +
-        esc(summary.unlockedCount) +
-        " · <span class='sow-ach-hero-card__rank'>" +
+        "<span class='sow-ach-hero-card__rank'>" +
         esc(rankLabel) +
-        "</span></strong>" +
+        "</span>" +
+        "<div class='sow-hero-info__ach-pills'>" +
+        "<span class='sow-hero-info__ach-star-pill'>" +
+        renderHudIcon("hero_star", "sow-hero-info__star-svg") +
+        esc(summary.unlockedCount + "/" + summary.totalCount) +
+        "</span>" +
         "<span class='sow-hero-info__ach-laurels'>" +
         "<img src='" +
         esc(currencyAsset("laurel")) +
-        "' alt='' width='14' height='14' /> " +
-        esc(tText("heroes.achievements_earned_laurels", "{earned}/{total} Laurels", {
-            earned: summary.earnedLaurels,
-            total: summary.totalLaurels,
-        })) +
+        "' alt='' width='14' height='14' />" +
+        esc(
+            tText("heroes.achievements_earned_laurels", "{earned}/{total} Laurels", {
+                earned: summary.earnedLaurels,
+                total: summary.totalLaurels,
+            }),
+        ) +
         "</span>" +
         "</div>" +
+        "</div>" +
+        "<div class='sow-hero-info__rank-track'>" +
         "<div class='sow-profile__achievement-track'><i style='width:" +
         esc(summary.percent) +
         "%'></i></div>" +
+        "<div class='sow-hero-info__rank-pips' aria-hidden='true'>" +
+        pipsHtml +
+        "</div>" +
+        "</div>" +
         "</div>" +
         "</div>";
 
+    const recruit = summary.recruitAchievement;
+    const recruitBannerHtml = recruit
+        ? "<div class='sow-hero-ach-recruit " +
+          (recruit.unlocked ? "is-done" : "is-current") +
+          "'>" +
+          "<span class='sow-hero-ach-recruit__icon' aria-hidden='true'>" +
+          renderHudIcon(recruit.unlocked ? "hero_check" : "mission_banner", "sow-hero-ach-recruit__svg") +
+          "</span>" +
+          "<div class='sow-hero-ach-recruit__copy'>" +
+          "<strong>" +
+          esc(recruit.localizedTitle || recruit.title) +
+          "</strong>" +
+          "<span>" +
+          esc(tText("heroes.ach_recruit_sub", "Unlock hero")) +
+          "</span>" +
+          "</div>" +
+          "<span class='sow-hero-ach-step__laurels'><img src='" +
+          esc(currencyAsset("laurel")) +
+          "' alt='' width='12' height='12' />+" +
+          esc(recruit.points) +
+          "</span>" +
+          "<span class='sow-hero-ach-recruit__state'>" +
+          esc(
+              recruit.unlocked
+                  ? tText("heroes.ach_status_done", "Completed")
+                  : `${recruit.progress}/${recruit.target}`,
+          ) +
+          "</span>" +
+          "</div>"
+        : "";
+
     function renderPathSection(
+        iconName: string,
         title: string,
         subtitle: string,
         items: typeof summary.achievements,
@@ -1956,6 +2046,14 @@ export function renderHeroDossierAchievementsTab(
         const doneCount = ordered.filter((a) => a.unlocked).length;
         const currentIdx = ordered.findIndex((a) => !a.unlocked);
 
+        const segsHtml = ordered
+            .map((a, idx) => {
+                const cls = a.unlocked ? "is-done" : idx === currentIdx ? "is-current" : "";
+                const fillPct = a.unlocked ? 100 : idx === currentIdx ? a.percent : 0;
+                return "<span class='sow-hero-ach-section__seg " + cls + "'><i style='width:" + esc(fillPct) + "%'></i></span>";
+            })
+            .join("");
+
         const stepsHtml = ordered
             .map((a, idx) => {
                 const stateClass = a.unlocked
@@ -1963,6 +2061,11 @@ export function renderHeroDossierAchievementsTab(
                     : idx === currentIdx
                       ? "is-current"
                       : "is-upcoming";
+                const markerHtml = a.unlocked
+                    ? renderHudIcon("hero_check", "sow-hero-ach-step__svg")
+                    : idx === currentIdx
+                      ? renderHudIcon("hero_star", "sow-hero-ach-step__svg")
+                      : "<span>" + esc(toRomanStep(idx + 1)) + "</span>";
                 const progressText = a.unlocked
                     ? tText("heroes.ach_status_done", "Completed")
                     : `${a.progress}/${a.target}`;
@@ -1970,23 +2073,25 @@ export function renderHeroDossierAchievementsTab(
                     "<div class='sow-hero-ach-step " +
                     stateClass +
                     "'>" +
-                    "<div class='sow-hero-ach-step__marker'>" +
-                    (a.unlocked ? "✓" : idx === currentIdx ? "●" : "○") +
+                    "<div class='sow-hero-ach-step__marker' aria-hidden='true'>" +
+                    markerHtml +
                     "</div>" +
                     "<div class='sow-hero-ach-step__body'>" +
                     "<div class='sow-hero-ach-step__top'>" +
                     "<strong>" +
                     esc(a.localizedTitle || a.title) +
                     "</strong>" +
-                    "<span class='sow-hero-ach-step__laurels'>+" +
+                    "<span class='sow-hero-ach-step__laurels'><img src='" +
+                    esc(currencyAsset("laurel")) +
+                    "' alt='' width='11' height='11' />+" +
                     esc(a.points) +
                     "</span>" +
                     "</div>" +
-                    "<p class='sow-hero-ach-step__desc'>" +
-                    esc(a.localizedDescription || a.description) +
-                    "</p>" +
                     (idx === currentIdx
-                        ? "<div class='sow-profile__achievement-track sow-hero-ach-step__bar'><i style='width:" +
+                        ? "<p class='sow-hero-ach-step__desc'>" +
+                          esc(a.localizedDescription || a.description) +
+                          "</p>" +
+                          "<div class='sow-profile__achievement-track sow-hero-ach-step__bar'><i style='width:" +
                           esc(a.percent) +
                           "%'></i></div>"
                         : "") +
@@ -2002,7 +2107,11 @@ export function renderHeroDossierAchievementsTab(
         return (
             "<section class='sow-hero-ach-section'>" +
             "<header class='sow-hero-ach-section__head'>" +
-            "<div>" +
+            "<div class='sow-hero-ach-section__head-main'>" +
+            "<span class='sow-hero-ach-section__icon' aria-hidden='true'>" +
+            renderHudIcon(iconName, "sow-hero-ach-section__glyph") +
+            "</span>" +
+            "<div class='sow-hero-ach-section__copy'>" +
             "<h3>" +
             esc(title) +
             "</h3>" +
@@ -2010,9 +2119,13 @@ export function renderHeroDossierAchievementsTab(
             esc(subtitle) +
             "</p>" +
             "</div>" +
-            "<span class='sow-hero-ach-section__count'>★ " +
-            esc(doneCount) +
+            "<span class='sow-hero-ach-section__count'>" +
+            esc(doneCount + "/" + ordered.length) +
             "</span>" +
+            "</div>" +
+            "<div class='sow-hero-ach-section__segs' aria-hidden='true'>" +
+            segsHtml +
+            "</div>" +
             "</header>" +
             "<div class='sow-hero-ach-path'>" +
             stepsHtml +
@@ -2021,32 +2134,30 @@ export function renderHeroDossierAchievementsTab(
         );
     }
 
-    const recruitItems = summary.recruitAchievement ? [summary.recruitAchievement] : [];
     const random = summary.slug === "random";
-    const sectionsHtml =
+    const columnsHtml =
+        "<div class='sow-hero-ach-columns'>" +
         renderPathSection(
-            tText("heroes.ach_cat_recruit", "Recruit"),
-            tText("heroes.ach_recruit_sub", "Unlock this commander into your vanguard"),
-            recruitItems,
-        ) +
-        renderPathSection(
+            "council_attack",
             random
                 ? tText("heroes.random_mastery_path", "Random Mastery")
-                : tText("heroes.ach_cat_mastery", "Mastery Path"),
+                : tText("heroes.ach_cat_mastery", "Mastery"),
             random
-                ? tText("heroes.random_mastery_sub", "Verified online matches played with Random.")
-                : tText("heroes.ach_mastery_sub", "Matches played with this commander"),
+                ? tText("heroes.random_mastery_sub", "Verified online matches.")
+                : tText("heroes.ach_mastery_sub", "Matches played"),
             summary.masteryAchievements,
         ) +
         renderPathSection(
+            "mission_crown",
             random
                 ? tText("heroes.random_wins_path", "Random Victories")
-                : tText("heroes.ach_cat_victories", "Victories Path"),
+                : tText("heroes.ach_cat_victories", "Victories"),
             random
-                ? tText("heroes.random_wins_sub", "Verified online victories using Random.")
-                : tText("heroes.ach_victories_sub", "Battles won with this commander"),
+                ? tText("heroes.random_wins_sub", "Verified online victories.")
+                : tText("heroes.ach_victories_sub", "Battles won"),
             summary.winsAchievements,
-        );
+        ) +
+        "</div>";
 
-    return "<div class='sow-hero-info__ach'>" + headerCard + sectionsHtml + "</div>";
+    return "<div class='sow-hero-info__ach'>" + headerCard + recruitBannerHtml + columnsHtml + "</div>";
 }
