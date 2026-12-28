@@ -23,7 +23,7 @@ COMMANDS:
    a, android           Build the Android AAB and publish it to Google Play alpha
    poki                 Build the self-contained Poki upload folder (no upload/deploy)
    crazygames           Build the self-contained CrazyGames upload folder (no upload/deploy)
-   jest                 Build the self-contained Jest bundle + dist/jest.zip (no deploy)
+   jest                 Build dist/jest.zip from what ./sow p last published (no deploy)
    art-preview [profile] Generate art quality/size previews without credentials or publishing
    help, -h, --help     Show this help message
 
@@ -158,6 +158,20 @@ run_dist_process() {
   exec "${bin}" "$@"
 }
 
+# What production last published, for ./sow jest: dist/.source is overwritten by any later
+# ./sow p or ptr, even a failed one. A failed copy leaves no snapshot record behind.
+keep_published_source() {
+  local kept="${ROOT}/dist/.released"
+  rm -f "${kept}/.sow-snapshot" &&
+    mkdir -p "${kept}" &&
+    rsync -a --delete --exclude=/.git --exclude=/dist --exclude=/.version --exclude=/.sow-snapshot \
+      "${ROOT}/dist/.source/" "${kept}/" &&
+    cp "${ROOT}/.version" "${kept}/.version" &&
+    ln -sfn "${ROOT}/dist" "${kept}/dist" &&
+    ln -sfn "${ROOT}/.git" "${kept}/.git" &&
+    cp "${ROOT}/dist/.source/.sow-snapshot" "${kept}/.sow-snapshot"
+}
+
 production_summary() {
   local log_file="$1"
   local status="$2"
@@ -252,6 +266,9 @@ run_dist() {
     status=${PIPESTATUS[0]}
   fi
   set -e
+  if [[ "${log_prefix}" == production && ${status} -eq 0 && " $* " != *-only* ]]; then
+    keep_published_source || echo "⚠ could not keep the published source; ./sow jest will build the current checkout" >&2
+  fi
   if [[ "${deploy}" == true ]]; then
     production_summary "${log_file}" "${status}" "${log_prefix}"
   else
@@ -320,6 +337,14 @@ case "${CMD}" in
     ;;
   jest)
     load_dist_env
+    # Build the version production published, not the checkout, so both clients match.
+    if [[ -f "${ROOT}/dist/.released/.sow-snapshot" ]]; then
+      cd "${ROOT}/dist/.released"
+      echo "Building Jest from the published source: $(cat .version)"
+      # The copy keeps old file times: touch it so cargo cannot reuse a build of newer code.
+      find . -type f -exec touch {} +
+      export CARGO_TARGET_DIR="${ROOT}/target/deploy-source"
+    fi
     run_dist jest "$@"
     ;;
   poki)
