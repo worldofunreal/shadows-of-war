@@ -508,7 +508,17 @@ impl SowApp {
                 }
                 if start.is_touch {
                     let elapsed_ms = start.started_at.elapsed().as_millis();
-                    if is_quick_tap(elapsed_ms, distance_sq) {
+                    let quick = is_quick_tap(elapsed_ms, distance_sq);
+                    let observation = &self.sim.tutorial_observation;
+                    if quick
+                        && aiming
+                        && self.ui.tutorial_active
+                        && observation.guide_focus == "strike_neighbor"
+                        && !observation.nuke_aimed
+                        && crate::web_canvas::has_mobile_pointer()
+                    {
+                        // The bomb lesson: first aim with the finger, then this tap launches.
+                    } else if quick {
                         self.handle_map_click(start.x, start.y);
                     } else if aiming {
                         // Holding with a bomb in hand aims it; the map menu stays closed.

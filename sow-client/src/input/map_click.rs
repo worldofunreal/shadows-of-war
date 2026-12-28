@@ -1160,10 +1160,6 @@ impl SowApp {
                 action,
                 MapMenuAction::UpgradeStructure | MapMenuAction::UpgradeStructureMax
             );
-        let keep_city_panel_open = is_upgrade_from_panel
-            && self
-                .owned_building_on_tile(tile_idx)
-                .is_some_and(|building| building.kind == sow_core::game::BuildingKind::City);
         if is_upgrade_from_panel {
             let Some(offer) = self.building_panel().and_then(|panel| panel.upgrade) else {
                 return;
@@ -1180,9 +1176,7 @@ impl SowApp {
         }
         if action == MapMenuAction::UpgradeStructureMax {
             self.upgrade_structure_max(tile_idx);
-            if !keep_city_panel_open {
-                self.close_map_context_menu();
-            }
+            self.close_map_context_menu();
             return;
         }
         if !self.map_menu_actions(tile_idx).contains(&action) {
@@ -1313,9 +1307,7 @@ impl SowApp {
                 self.launch_nuke_at(sow_core::game::NukeKind::AtomBomb, tile_idx);
             }
         }
-        if !keep_city_panel_open {
-            self.close_map_context_menu();
-        }
+        self.close_map_context_menu();
     }
 
     fn start_building_from_map_menu(&mut self, kind: sow_core::game::BuildingKind, tile_idx: u32) {

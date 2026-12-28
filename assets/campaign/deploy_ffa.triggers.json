@@ -3800,7 +3800,8 @@
       "pause_game": false,
       "grant_gold_on_enter": 60000,
       "next": "deploy_ffa_automator_basics_intro",
-      "objective": "development"
+      "objective": "development",
+      "hold_after_complete_ms": 1500
     },
     {
       "id": "deploy_ffa_automator_basics_intro",
@@ -4819,8 +4820,7 @@
         "kind": "world",
         "target": "assault",
         "gesture": "tap",
-        "policy": "manual",
-        "show_label": false
+        "policy": "manual"
       },
       "next": "deploy_ffa_end",
       "objective": "dominate"

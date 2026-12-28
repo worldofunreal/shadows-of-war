@@ -634,19 +634,6 @@ export function create(
         }
         return { current: Math.min(target, Math.max(0, current)), target };
     }
-    /** Every player action breathes before the next line; longer when there is something to watch.
-     * A step's own `hold_after_complete_ms` wins. Automatic steps and nuke launches (the watch
-     * step is their beat) move straight on. */
-    function holdAfter(step: CampaignStep): number {
-        const own = step.hold_after_complete_ms;
-        if (typeof own === "number") return Number.isSafeInteger(own) && own > 0 ? own : 0;
-        const type = String(step.trigger?.type || "");
-        if (!["objective", "guide"].includes(step.type) || !type ||
-            ["camera_home", "deployment_over", "nuke"].includes(type)) return 0;
-        const watch = /^(attack|territory|tribes_eaten|eliminated|defeated|alliance_broken|warship_|city_upgrade|structure_)/
-            .test(type) || step.trigger?.action === "hud_upgrade_all";
-        return watch ? 1500 : 350;
-    }
     function targetUnavailable(step: CampaignStep, result: { current: number; target: number }) {
         const trigger = step.trigger;
         if (!trigger || !["objective", "guide"].includes(step.type)) return false;
@@ -1554,7 +1541,8 @@ export function create(
                 curStep && ["objective", "guide"].includes(curStep.type) ? progress() : null;
             const holdPending = Boolean(
                 curStep &&
-                    holdAfter(curStep) > 0 &&
+                    typeof curStep.hold_after_complete_ms === "number" &&
+                    curStep.hold_after_complete_ms > 0 &&
                     curProg &&
                     curProg.target > 0 &&
                     curProg.current >= curProg.target &&
@@ -1659,8 +1647,8 @@ export function create(
             if (planner || !objectiveStep) break;
             if (unavailable && step.trigger?.required) break;
             if (result!.current < result!.target && !unavailable) break;
-            const holdMs = holdAfter(step);
-            if (!unavailable && holdMs > 0) {
+            const holdMs = step.hold_after_complete_ms;
+            if (!unavailable && typeof holdMs === "number" && Number.isSafeInteger(holdMs) && holdMs > 0) {
                 if (waitUntilMs === null) {
                     waitUntilMs = currentTimeMs + holdMs;
                     waitKind = "hold";

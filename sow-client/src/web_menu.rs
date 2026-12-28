@@ -2287,17 +2287,26 @@ impl SowApp {
                         self.select_district_kind(kind, city_id);
                     }
                 }
+                // Every upgrade order closes the panel, so the map shows it happen.
                 WebMenuCommand::UpgradeBuilding { building_id } => {
-                    self.upgrade_building_by_id(building_id);
+                    if self.upgrade_building_by_id(building_id) {
+                        self.close_map_context_menu();
+                    }
                 }
                 WebMenuCommand::UpgradeBuildingMax { building_id } => {
-                    self.upgrade_building_max_by_id(building_id);
+                    if self.upgrade_building_max_by_id(building_id) {
+                        self.close_map_context_menu();
+                    }
                 }
                 WebMenuCommand::UpgradeCityAllMax { city_id } => {
-                    self.upgrade_all(Some(city_id));
+                    if self.upgrade_all(Some(city_id)) {
+                        self.close_map_context_menu();
+                    }
                 }
                 WebMenuCommand::UpgradeAllMaxGlobal => {
-                    self.upgrade_all(None);
+                    if self.upgrade_all(None) {
+                        self.close_map_context_menu();
+                    }
                 }
                 WebMenuCommand::SelectNextCity { reverse } => {
                     if !self.ui.tutorial_camera_only {
@@ -3678,7 +3687,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         obs.seen_contacts.len().hash(&mut h);
         obs.seen_defeated.len().hash(&mut h);
         obs.guide_focus.hash(&mut h);
-        obs.nuke_aimed.hash(&mut h);
+        (obs.nuke_aimed && app.input.active_touches.is_empty()).hash(&mut h);
         app.sim.paused.hash(&mut h);
         snapshot
             .map(|s| {
@@ -6894,6 +6903,7 @@ fn tutorial_snapshot_payload(
         "gold_loan_amount": app.ui.campaign_gold_loan_amount,
         "player": player_screen,
         "camera": {
+            "world_center": camera_center,
             "x": app.input.camera_x,
             "y": app.input.camera_y,
             "zoom": app.input.camera_zoom,
@@ -7041,7 +7051,10 @@ fn tutorial_snapshot_payload(
                 .as_ref()
                 .map_or(0, |engine| engine.pending_era_offers(my_pid))
         );
-        facts["nuke_aimed"] = serde_json::json!(app.sim.tutorial_observation.nuke_aimed);
+        // Aimed once the finger lifts: the hand keeps asking for the aim while it moves.
+        facts["nuke_aimed"] = serde_json::json!(
+            app.sim.tutorial_observation.nuke_aimed && app.input.active_touches.is_empty()
+        );
         facts["building_panel_open"] = serde_json::json!(
             app.input
                 .map_context_menu

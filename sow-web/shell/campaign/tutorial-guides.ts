@@ -33,8 +33,6 @@ export type TutorialRenderContext = CampaignRecord & {
     hintOverride?: string;
     hostCalloutOverride?: string;
     hintValues?: Record<string, string>;
-    gestureHint?: string;
-    gestureHintAlways?: boolean;
     gestureLabel?: string;
     gestureOverride?: string;
     forceGestureText?: boolean;
@@ -809,7 +807,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 const zoomLabelKey = stepTextKey(step, "_" + context.zoomMode + "_label");
                 if (hasText(zoomHintKey)) {
                     context.hintOverride = tr(zoomHintKey);
-                    context.gestureHint = context.hintOverride;
                 }
                 if (hasText(zoomLabelKey)) context.gestureLabel = tr(zoomLabelKey);
                 const zoomTarget =
@@ -979,8 +976,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             if (hintKey && hasText(hintKey)) {
                 context.hintOverride = tr(hintKey);
-                if (["drag", "hover"].includes(step.guide.gesture))
-                    context.gestureHint = context.hintOverride;
             }
             // Desktop only: a step may name its keyboard shortcut.
             const keysHintKey = stepTextKey(step, "_desktop_hint");
@@ -999,7 +994,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                                 : "";
                     if (phaseKey && hasText(phaseKey)) {
                         context.hintOverride = tr(phaseKey);
-                        context.gestureHint = context.hintOverride;
                     }
                 }
             }
@@ -1009,21 +1003,18 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                     context.gestureOverride = "drag";
                     context.gestureLabel = tr("tutorial.campaign_deploy_ffa_city_drag_label");
                     context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_drag_hint");
-                    context.gestureHint = context.hintOverride;
                     context.hostSpriteOverride = "six_sky_pointing";
                     context.hostIdleOverride = "point_bob";
                 } else if (cityStage === "nudge") {
                     context.gestureOverride = "tap";
                     context.gestureLabel = tr("tutorial.campaign_deploy_ffa_city_nudge_label");
                     context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_nudge_hint");
-                    context.gestureHint = context.hintOverride;
                     context.hostSpriteOverride = "six_sky_pointing";
                     context.hostIdleOverride = "point_bob";
                 } else {
                     context.gestureOverride = "tap";
                     context.gestureLabel = tr("hud.build_confirm");
                     context.hintOverride = tr("tutorial.campaign_deploy_ffa_city_confirm_hint");
-                    context.gestureHint = "";
                     context.hostSpriteOverride = "six_sky_celebrate";
                     context.hostIdleOverride = "cheer";
                 }
@@ -1045,7 +1036,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.statusLabel = anchor.instruction;
             if (anchor.hintOverride) {
                 context.hintOverride = anchor.hintOverride;
-                context.gestureHint = anchor.hintOverride;
             }
         } else if (anchor?.closePanel || anchor?.instruction) {
             context.statusOnly = false;
@@ -1053,11 +1043,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.gestureOverride =
                 anchor.offscreen && !anchor.closePanel && !anchor.keepLabel ? "hover" : anchor.gesture || "tap";
             context.forceGestureText = true;
-            if (anchor.closePanel) {
-                context.hintOverride = context.gestureLabel;
-            } else if (anchor.hintOverride) {
+            if (anchor.hintOverride) {
                 context.hintOverride = anchor.hintOverride;
-                context.gestureHint = anchor.hintOverride;
             }
         }
         // Until the border touches the target there is nothing to Conquer yet: `<hint>_reach_hint` says how to get there.
@@ -1071,7 +1058,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             !(context.facts?.eliminated_faction_ids || []).includes(reachRole)
         ) {
             context.hintOverride = tr(reachKey);
-            context.gestureHint = context.hintOverride;
         }
         if (context.anchor?.conquestWhileWaiting === true) {
             // Each wait takes the next variant; the phase follows the real construction progress.
@@ -1084,8 +1070,10 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const variant = waitLines.count % WAIT_VARIANTS;
             context.hintOverride = tr(`tutorial.campaign_conquer_wait_${phase}_${variant}`);
             context.hostSpriteOverride = "six_sky_" + WAIT_POSES[phase][variant];
-            // The hand flips between on-screen and off-screen as the camera follows the target; keep the line steady.
-            context.gestureHintAlways = true;
+        }
+        // Upgrade waits and the finale share one conquest hand: the same words and the same progress.
+        if (context.anchor?.conquestWhileWaiting === true ||
+            (context.anchor?.landTarget && step?.guide?.target === "assault" && step.trigger?.type === "territory")) {
             const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
             const tap = context.zoomMode === "pinch" ? "tap" : "click";
             context.gestureLabel = tr(`tutorial.hand_${tap}_${verb}`);
@@ -1448,14 +1436,17 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             const ownerId = tutorial.nuke_target_city?.owner_id;
             // Touch has no resting pointer: teach the aim first, then the tap.
-            const aiming = zoomMode() === "pinch" && tutorial.facts?.nuke_aimed !== true;
+            const touch = zoomMode() === "pinch" ||
+                window.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches === true;
+            const aiming = touch && tutorial.facts?.nuke_aimed !== true;
             return {
                 ...anchor,
+                touchAim: touch,
                 // Key by rival owner rather than tile_idx so centroid shifts in live play never invalidate guideFrame.
                 ...(ownerId != null ? { subjectId: "nuke:" + ownerId } : {}),
                 gesture: aiming ? "drag" : "tap",
                 instruction: tr(aiming ? "tutorial.hand_aim_nuke"
-                    : zoomMode() === "pinch" ? "tutorial.hand_tap_nuke" : "tutorial.hand_click_nuke"),
+                    : touch ? "tutorial.hand_tap_nuke" : "tutorial.hand_click_nuke"),
             };
         }
         const placingStructure = guide.target === "build_site" ||
@@ -1887,11 +1878,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             const isTransferSpotlight =
                 guide.target === "transfer_send" || guide.target === "transfer_request";
+            const councilRow = source.closest
+                ? (source.closest(".sow-council__row") as HTMLElement | null)
+                : null;
             const spotlightPanel = isTransferSpotlight && source.closest
                 ? (source.closest("#sow-hud-transfer") as HTMLElement | null)
                 : isRequestAction && source.closest
                   ? (source.closest(".sow-hud__request-card") as HTMLElement | null)
-                  : null;
+                  : councilRow;
             if (
                 isTransferSpotlight &&
                 (!spotlightPanel || spotlightPanel.getClientRects().length === 0)
@@ -1921,6 +1915,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             }
             result.control = source;
             if (handTarget !== source) result.scrollTarget = handTarget;
+            else if (councilRow) result.scrollTarget = councilRow;
         }
         if (guide.gesture === "drag" && guide.to) {
             if (guide.kind === "world") {

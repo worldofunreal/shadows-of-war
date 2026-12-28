@@ -18,6 +18,10 @@ export interface GuideFrame {
 // The camera takes the player there once, never back.
 const shownOnce = new Set<string>();
 
+// Ancient through Future, indexed by the live council Era. Territory is an area:
+// use its square root for the extra viewing distance, capped at 25% wider.
+const conquestScale = [1, .93, .85, .75, .65, .45, .35, .25];
+
 export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: CampaignRecord) {
     const { camera = {}, facts } = hud.tutorial;
     const policy = guidePolicy(step, anchor);
@@ -69,7 +73,15 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     const pull = Number(step.camera?.pull_out) || 0;
     const strikeMin = Math.max(floor, strike * 0.88);
     const strikeMax = Math.max(strike * 1.3, strike + 0.4);
-    const [min, max] = pull ? [0, (Number(facts?.camera_zoom_target) || 10) * pull]
+    const attack = Boolean(anchor.conquestWhileWaiting || anchor.landTarget ||
+        ["assault", "expand", "target_action"].includes(String(target)));
+    const conquest = attack && !anchor.mover && anchor.guideState !== "story" &&
+        guideFocus(step) !== "navigation" && (expand || zoomMode === "territory") && !pull;
+    const eraScale = conquestScale[hud.era?.index] ?? 1;
+    const territory = Math.max(0, Number(facts?.territory_percent) || 0);
+    const conquestMax = opening * eraScale / (1 + Math.min(.25, Math.sqrt(territory) * .1));
+    const [min, max] = conquest ? [floor, conquestMax]
+        : pull ? [0, (Number(facts?.camera_zoom_target) || 10) * pull]
         : building ? [camera.build_zoom || 0, ceiling]
         : ship || expand ? [10, Math.max(10, opening)]
         : zoomMode === "strike" ? [strikeMin, strikeMax]
@@ -81,18 +93,20 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     const identity = anchor.subjectId ?? (building && !hud.building_placement
         ? anchor.worldX + "," + anchor.worldY
         : step.trigger?.target || step.marker?.target || target);
-    const attack = Boolean(anchor.conquestWhileWaiting || anchor.landTarget ||
-        ["assault", "expand", "target_action"].includes(String(target)));
     // Who is attacked, not which tile: the frontier tile changes with every conquest.
     const enemy = anchor.landTarget === "expand" || target === "expand" ? "free"
         : (!anchor.landTarget && (step.trigger?.target || step.marker?.target)) || hud.tutorial.assault_owner;
-    const key = attack
+    // Manual conquest keeps the player's center, even as the hand switches enemies.
+    const zoomOnly = conquest && (policy === "manual" || visible);
+    const key = conquest && policy === "manual"
+        ? [hud.tutorial.campaign_session_id, step.id, "manual"].join(":")
+        : attack
         ? [hud.tutorial.campaign_session_id, step.id, "attack", enemy].join(":")
         : [hud.tutorial.campaign_session_id, step.id, policy, anchor.mover || target, identity, anchor.guideState,
             hud.building_placement?.kind].join(":");
     const once = attack || (["upgrade_building", "upgrade_structure"].includes(String(target)) &&
         ["Tower", "MilitaryCamp"].includes(String(step.trigger?.kind)) && guideFocus(step) === "nuclear");
-    return { key, attack, once, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
+    return { key, attack, zoomOnly, once, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
         onScreen: !anchor.offscreen && x >= 0 && y >= 0 && x <= width && y <= height };
 }
 
@@ -108,8 +122,8 @@ export function advanceFrame(
     busy: boolean, moving: boolean,
 ): boolean {
     if (frame.phase === "invalidated") return false;
-    // The player took over after the move was sent: it counts as shown.
-    if (subject.once && busy && frame.attempts) shownOnce.add(frame.key);
+    // The player took over after the move was sent or with the target in view: it counts as shown.
+    if (subject.once && busy && (frame.attempts || frame.visited)) shownOnce.add(frame.key);
     if (busy) {
         frame.phase = "interrupted";
         frame.releaseAt = frame.lostAt = 0;
@@ -124,8 +138,10 @@ export function advanceFrame(
     }
     if (frame.phase === "moving" && frame.attempts) frame.completedMoves++;
     if (subject.once && (shownOnce.has(frame.key) || frame.completedMoves > 0 ||
-        (subject.visible && (subject.attack || subject.readable)))) {
-        shownOnce.add(frame.key);
+        (subject.zoomOnly ? subject.readable || frame.visited :
+            subject.visible && (subject.attack || subject.readable)))) {
+        // In view from the start, the camera keeps its one trip for when the target moves off by itself.
+        if (frame.completedMoves > 0) shownOnce.add(frame.key);
         frame.lostAt = frame.sentAt = frame.settleAt = 0;
         frame.phase = "settled";
         frame.visited = true;

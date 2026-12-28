@@ -513,7 +513,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         objectiveTitle = objective.querySelector<HTMLHeadingElement>("h3")!,
         hint = objective.querySelector<HTMLParagraphElement>("p")!;
     const meterWrap = objective.querySelector<HTMLElement>(".sow-story__meter")!,
-        objectiveBody = meterWrap.parentElement!,
         meter = objective.querySelector<HTMLProgressElement>("progress")!,
         amount = objective.querySelector<HTMLOutputElement>("output")!;
     const mastery = find(".sow-story__mastery"),
@@ -645,6 +644,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         if (hostBackdrop) {
             hostBackdrop.hidden = true;
             delete hostBackdrop.dataset.hostEra;
+            delete hostBackdrop.dataset.hostLift;
             delete hostBackdrop.dataset.hostModal;
             delete hostBackdrop.dataset.hostFront;
             const homeParent = root.parentElement || doc.body;
@@ -658,6 +658,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         delete hostBox.dataset.hostBehindHud;
         delete hostBox.dataset.hostUnder;
         delete hostBox.dataset.hostEra;
+        delete hostBox.dataset.hostLift;
         hostNudgeStepId = null;
         hostNudgeFired = false;
         lastHostStepId = null;
@@ -994,6 +995,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             hostBackdrop.dataset.hostIdle = hostBox.dataset.hostIdle || "none";
             hostBackdrop.dataset.hostModal = hostBox.dataset.hostModal || "false";
             hostBackdrop.dataset.hostEra = hostBox.dataset.hostEra || "false";
+            hostBackdrop.dataset.hostLift = hostBox.dataset.hostLift || "false";
             mirrorHostPanelState(hostBox, hostBackdrop);
             if (hostFigure.parentElement !== hostBackdrop) hostBackdrop.appendChild(hostFigure);
             hostBackdrop.hidden = false;
@@ -1361,6 +1363,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                 Boolean(doc.querySelector(".sow-era:not(.hidden):not(.is-closing)")));
         hostBox.dataset.hostBehindHud = String(behindHud);
         hostBox.dataset.hostEra = String(eraOfferOpen);
+        // The final conquest keeps the attack list open above the dock, so portrait stands her higher.
+        hostBox.dataset.hostLift = String(!modal && step.guide?.target === "assault" && step.trigger?.type === "territory");
         syncHostLayer(behindHud);
         ensurePortraitPanelObservers();
 
@@ -2585,7 +2589,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             t(
                 (hasNextEpisode && step.next_episode_key) ||
                     step.continue_key ||
-                    (step.type === "end" ? "tutorial.complete" : "tutorial.continue"),
+                    "tutorial.continue",
             ),
         );
         const dismissContinues = modal && step.type !== "choice" && model.choices.length === 0;
@@ -2612,9 +2616,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         meter.setAttribute("aria-label", t(step.title_key));
         const isTerritoryPercent =
             step.trigger?.type === "territory" && step.trigger.scope === "total" && !step.trigger.comparison;
-        // The objective card hides behind Six Sky, so the final goal fills up under her line.
-        const meterHome = isTerritoryPercent && hasHost ? hostCallout : objectiveBody;
-        if (meterWrap.parentElement !== meterHome) meterHome.appendChild(meterWrap);
         setText(
             amount,
             barOnlyProgress
@@ -2737,17 +2738,8 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
                   ? statusLabel
                   : context.gestureLabel || t(gestureTitleKey)
             : "";
-        const showGestureHint = cameraCue
-            ? Boolean(cameraCueHint)
-            : !compactStatusVisible &&
-              showGestureText &&
-              (["drag", "hover"].includes(gestureType) || zoomGuide || context.gestureHintAlways) &&
-              Boolean(context.gestureHint || context.hintOverride);
-        const gestureHintText = showGestureHint
-            ? cameraCue
-                ? cameraCueHint
-                : context.gestureHint || context.hintOverride
-            : "";
+        const showGestureHint = Boolean(cameraCue && cameraCueHint);
+        const gestureHintText = showGestureHint ? cameraCueHint : "";
         const showGesture = Boolean(guideVisible || statusDrawable);
         updateBubble({
             bubble: gestureLabel,

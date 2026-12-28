@@ -678,9 +678,6 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   display: flex;
   margin-top: 8px;
 }
-.sow-story__host-callout .sow-story__meter {
-  min-width: 148px;
-}
 .sow-story__meter progress {
   width: 100%;
   height: var(--sow-tutorial-progress-height);
@@ -2784,6 +2781,11 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
     margin-bottom: 0;
     max-width: min(220px, calc(100vw - var(--host-live-height) * 0.44 - 24px));
     padding: 9px 12px;
+  }
+  /* Before the open-panel rules: an open panel still decides where she stands. */
+  .sow-story__host[data-host-modal="false"][data-host-lift="true"],
+  .sow-story-host-backdrop[data-host-modal="false"][data-host-lift="true"] {
+    --host-live-bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
   }
   .sow-story__host[data-host-modal="false"][data-host-panel-open="true"],
   .sow-story-host-backdrop[data-host-modal="false"][data-host-panel-open="true"] {

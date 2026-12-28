@@ -1616,7 +1616,8 @@ interface TutorialRuntime {
             (targetStep.trigger?.action === "map_menu_open" ||
                 (targetStep.guide?.kind === "world" && (targetStep.pause_game || stepEntered) &&
                     !precomputedAnchor?.control && !precomputedAnchor?.waiting &&
-                    targetStep.guide.target !== "build_site" && targetStep.guide.target !== "upgrade_structure" &&
+                    // The building steps ask for a card; the wrong-card check below owns those.
+                    !["build_site", "upgrade_structure", "upgrade_building"].includes(targetStep.guide.target) &&
                     !targetStep.camera_only && !hud.betrayal) ||
                 ["map_alliance", "map_request", "map_transfer"].includes(targetStep.guide?.target) ||
                 precomputedAnchor?.guideState === "open_target_city" ||
@@ -1686,7 +1687,7 @@ interface TutorialRuntime {
         const nativeTracking = Boolean(anchor?.mover || machineView.focus === "incoming_nuke");
         const passive = !targetStep.guide && !["warship_arrived", "warship_built", "port_site"].includes(targetStep.trigger?.type);
         const contact = currentCues.find(cue => cue.kind === "contact" && cue.target === role);
-        if (!narrative && (policy === "manual" || policy === "ui" ||
+        if (!narrative && (policy === "ui" ||
             (passive && !contact && !anchor?.mover) || machineView.holding)) {
             invalidateFrame();
             return;
@@ -1712,6 +1713,10 @@ interface TutorialRuntime {
             return;
         }
         const subject = guideSubject(targetStep, point, hud);
+        if (!narrative && policy === "manual" && !subject.zoomOnly) {
+            invalidateFrame();
+            return;
+        }
         if (guideFrame?.key !== subject.key) {
             invalidateFrame();
             guideFrame = newFrame(subject.key);
@@ -1777,8 +1782,15 @@ interface TutorialRuntime {
             if (!next) return false;
             const current = guideSubject(targetStep, next, latest);
             if (current.key !== frame.key) return false;
-            fields.x = Number(next.worldX);
-            fields.y = Number(next.worldY);
+            if (current.zoomOnly) {
+                // A visible frontier needs distance, not a pan. Keep the live center under board tilt.
+                const center = latest.tutorial.camera?.world_center;
+                if (current.readable || !center) return false;
+                [fields.x, fields.y] = center;
+            } else {
+                fields.x = Number(next.worldX);
+                fields.y = Number(next.worldY);
+            }
             if (!current.readable) fields.tutorial_zoom = current.zoom;
             frame.sentAt = Date.now();
             frame.attempts++;
@@ -2184,7 +2196,8 @@ interface TutorialRuntime {
             facts.busy?.[waitKind] &&
             waitCard?.open &&
             waitCard.view === "building_details" &&
-            Number(waitCard.building?.building_id) === Number(facts.busy[waitKind].id) &&
+            waitCard.building?.kind === waitKind &&
+            waitCard.building.under_construction &&
             runtime.panelClosedStepId !== machineView.step.id
         ) {
             runtime.panelClosedStepId = machineView.step.id;
@@ -2811,17 +2824,20 @@ interface TutorialRuntime {
                 guidePolicy(model.step, anchor) !== "manual") {
                 const native = Boolean(anchor.mover);
                 const unsettled = !guideFrame || guideFrame.phase !== "settled";
-                // A building shown once is not chased: off screen, the hand points the way.
+                // A target shown once is not chased: off screen, the hand points the way.
                 const recovering = !camera?.user_interacting && guideFrame?.visited && (unsettled
                     ? guideFrame.lostAt > 0 && Date.now() - guideFrame.lostAt >= 250
-                    : anchor.offscreen && anchor.buildingId != null);
-                if (unsettled || anchor.offscreen || (context.deferFocus && !native)) {
+                    : anchor.offscreen);
+                // Aiming a bomb on touch moves no camera: the hand and its words stay under the finger.
+                const aiming = anchor.touchAim && guideFrame?.visited && !anchor.offscreen && !motionActive;
+                if (!aiming && (unsettled || anchor.offscreen || (context.deferFocus && !native))) {
                     context.deferFocus = true;
                     context.deferAction = model.holding || !recovering;
                     if (recovering) {
                         pointTheWay(anchor);
                         context.recovering = true;
-                        context.hintOverride = "";
+                        // While something builds she keeps her line; only the hand changes.
+                        if (!anchor.conquestWhileWaiting) context.hintOverride = "";
                     }
                 }
             }
