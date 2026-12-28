@@ -126,7 +126,7 @@ export function* prewarmNukeSteps(ctx: AudioContext, isMobile: boolean): Generat
             const key = `${level}:${slot}`;
             if (map.has(key)) continue;
             const rng = createRng((0x4e554b45 + Math.imul(level * 16 + slot + 1, 0x9e3779b1)) >>> 0);
-            const { left, right } = renderNukeImpactPcm(level, rng, layers, 1.0);
+            const { left, right } = yield* renderNukeImpactPcmSteps(level, rng, layers, 1.0);
             const buffer = ctx.createBuffer(2, left.length, RESYNTH_SR);
             buffer.getChannelData(0).set(left);
             buffer.getChannelData(1).set(right);
@@ -208,12 +208,12 @@ function normalizeGentle(left: Float32Array, right: Float32Array, targetRmsDb: n
     }
 }
 
-export function renderNukeImpactPcm(
+function* renderNukeImpactPcmSteps(
     level: number,
     rng: () => number,
     layers: FourLayers,
     proximity = 1.0,
-): { left: Float32Array; right: Float32Array; durSec: number; zoomLpHz: number } {
+): Generator<void, { left: Float32Array; right: Float32Array; durSec: number; zoomLpHz: number }, void> {
     const hydrogen = level === NukeAudioLevel.Hydrogen;
     const mirv = level === NukeAudioLevel.MirvWarhead;
     const gSub = oscillateRange(rng, NUKE_LAYER_RANGES[0]);
@@ -237,6 +237,7 @@ export function renderNukeImpactPcm(
             layers[2].right[i] * gRumble * rumbleTrim +
             layers[3].right[i] * gTop * topTrim;
     }
+    yield;
 
     const durSec = hydrogen ? 3.85 : mirv ? 1.05 : 2.75;
     const N = Math.round(durSec * RESYNTH_SR);
@@ -248,8 +249,10 @@ export function renderNukeImpactPcm(
 
     if (hydrogen) {
         resampleAdd(left, right, comb, 0.95, 0.58, 0.0);
+        yield;
         resampleAdd(left, right, layers[0], 0.72 * gSub, 0.46, 0.34);
         resampleAdd(left, right, layers[1], 0.32 * gShock, 0.52, 0.42);
+        yield;
         // Slow descending sub-floor under the tail
         let ph = 0;
         for (let i = 0; i < N; i++) {
@@ -259,12 +262,14 @@ export function renderNukeImpactPcm(
             const env = Math.sin(Math.min(1, t / 0.14) * (Math.PI / 2)) * Math.exp(-t * 0.95) * 0.16 * gSub;
             left[i] += Math.sin(ph) * env;
             right[i] += Math.sin(ph) * env;
+            if ((i & 32767) === 32767) yield;
         }
     } else if (mirv) {
         resampleAdd(left, right, comb, 0.9, 1.05, 0.0);
     } else {
         resampleAdd(left, right, comb, 1.0, 0.82, 0.0);
     }
+    yield;
 
     const att = Math.round((attMs * RESYNTH_SR) / 1000);
     const fo = Math.min(Math.round(tailFadeSec * RESYNTH_SR), Math.floor(N * 0.42));
@@ -275,9 +280,16 @@ export function renderNukeImpactPcm(
         left[i] *= env;
         right[i] *= env;
     }
+    yield;
 
-    lowpassInPlace(left, bakedLpHz, 2);
-    lowpassInPlace(right, bakedLpHz, 2);
+    lowpassInPlace(left, bakedLpHz, 1);
+    yield;
+    lowpassInPlace(left, bakedLpHz, 1);
+    yield;
+    lowpassInPlace(right, bakedLpHz, 1);
+    yield;
+    lowpassInPlace(right, bakedLpHz, 1);
+    yield;
     normalizeGentle(left, right, hydrogen ? -24.5 : -25.0, 0.28);
 
     // Dynamic camera zoom/distance filter: far = muffled/relaxed, close = full body.
@@ -289,6 +301,18 @@ export function renderNukeImpactPcm(
           : 480 + prox * 700; // 480 Hz far -> 1180 Hz close
 
     return { left, right, durSec, zoomLpHz };
+}
+
+export function renderNukeImpactPcm(
+    level: number,
+    rng: () => number,
+    layers: FourLayers,
+    proximity = 1.0,
+): { left: Float32Array; right: Float32Array; durSec: number; zoomLpHz: number } {
+    const gen = renderNukeImpactPcmSteps(level, rng, layers, proximity);
+    let r = gen.next();
+    while (!r.done) r = gen.next();
+    return r.value;
 }
 
 /**

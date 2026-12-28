@@ -1,5 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { computePerspective, createRng, DORIAN_D, PENTATONIC_D, vary } from "./dsp.ts";
+import {
+    AudioResourceBank,
+    computePerspective,
+    createRng,
+    DORIAN_D,
+    PENTATONIC_D,
+    vary,
+} from "./dsp.ts";
 import { VoiceBudgetGate } from "./engine.ts";
 import { CATEGORY_VOICE_BUDGET, CUE_REGISTRY, MAX_TOTAL_VOICES, MAX_VOICE_LOAD } from "./registry.ts";
 import {
@@ -163,6 +170,54 @@ describe("Optimized Resynthesis Primitives", () => {
                 energy += pair.left[i] * pair.left[i] + pair.right[i] * pair.right[i];
             }
             expect(energy).toBeGreaterThan(0);
+        }
+    });
+});
+
+describe("AudioResourceBank Seamless Loops & Transient Starts", () => {
+    it("keeps filtered looping textures seamless and timpani/anvil starting cleanly at zero", () => {
+        const mockCtx = {
+            sampleRate: 48000,
+            createBuffer(ch: number, len: number, sr: number) {
+                const data = Array.from({ length: ch }, () => new Float32Array(len));
+                return {
+                    numberOfChannels: ch,
+                    length: len,
+                    sampleRate: sr,
+                    duration: len / sr,
+                    getChannelData(c: number) {
+                        return data[c];
+                    },
+                };
+            },
+            createPeriodicWave() {
+                return {};
+            },
+        } as unknown as AudioContext;
+
+        const bank = new AudioResourceBank(mockCtx, { reverbs: false });
+        for (const buf of [
+            bank.pinkNoise,
+            bank.brownNoise,
+            bank.explosionCrackle,
+            bank.waterSplash,
+            bank.parchmentWhoosh,
+        ]) {
+            for (let c = 0; c < buf.numberOfChannels; c++) {
+                const ch = buf.getChannelData(c);
+                const wrap = Math.abs(ch[0] - ch[ch.length - 1]);
+                let sumAdj = 0;
+                for (let i = 1; i < ch.length; i++) {
+                    sumAdj += Math.abs(ch[i] - ch[i - 1]);
+                }
+                const meanAdj = sumAdj / (ch.length - 1);
+                // Seamless fold connects consecutive original samples: wrap delta stays near normal sample-to-sample delta.
+                expect(wrap).toBeLessThan(meanAdj * 2.0);
+                expect(wrap).toBeLessThan(0.2);
+            }
+        }
+        for (const buf of [...bank.timpaniHit, bank.anvilStrike]) {
+            expect(Math.abs(buf.getChannelData(0)[0])).toBeLessThan(0.01);
         }
     });
 });

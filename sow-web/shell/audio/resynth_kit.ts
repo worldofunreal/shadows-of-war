@@ -229,10 +229,10 @@ export function softKnee(v: number, knee = 0.88, headroom = 0.08): number {
 }
 
 /**
- * Mix 4 pre-rendered stereo layers into a fresh `AudioBuffer` with per-play min/max
- * gains, optional slice window (`startSec`, `durSec`), and clean edge fades.
+ * Incremental generator version of `buildMixedBuffer` that yields every 16,384 samples
+ * so idle prewarming stays well within <= 4 ms frame slices.
  */
-export function buildMixedBuffer(
+export function* buildMixedBufferSteps(
     ctx: AudioContext,
     layers: readonly [StereoLayerPair, StereoLayerPair, StereoLayerPair, StereoLayerPair],
     gains: readonly [number, number, number, number],
@@ -243,7 +243,7 @@ export function buildMixedBuffer(
         fadeOutMs?: number;
         masterScale?: number;
     } = {},
-): AudioBuffer {
+): Generator<void, AudioBuffer, void> {
     const fullLen = layers[0].left.length;
     const start = Math.max(0, Math.min(fullLen - 1, Math.round((options.startSec ?? 0) * RESYNTH_SR)));
     const len = options.durSec
@@ -268,8 +268,31 @@ export function buildMixedBuffer(
         const vR = (l0.right[s] * g0 + l1.right[s] * g1 + l2.right[s] * g2 + l3.right[s] * g3) * env;
         outL[i] = softKnee(vL);
         outR[i] = softKnee(vR);
+        if ((i & 16383) === 16383) yield;
     }
     return buffer;
+}
+
+/**
+ * Mix 4 pre-rendered stereo layers into a fresh `AudioBuffer` with per-play min/max
+ * gains, optional slice window (`startSec`, `durSec`), and clean edge fades.
+ */
+export function buildMixedBuffer(
+    ctx: AudioContext,
+    layers: readonly [StereoLayerPair, StereoLayerPair, StereoLayerPair, StereoLayerPair],
+    gains: readonly [number, number, number, number],
+    options: {
+        startSec?: number;
+        durSec?: number;
+        fadeInMs?: number;
+        fadeOutMs?: number;
+        masterScale?: number;
+    } = {},
+): AudioBuffer {
+    const gen = buildMixedBufferSteps(ctx, layers, gains, options);
+    let r = gen.next();
+    while (!r.done) r = gen.next();
+    return r.value;
 }
 
 /** Play a mixed stereo `AudioBuffer` into `v.out` with optional micro `playbackRate` jitter, low-pass cutoff, and automatic node disconnect. */

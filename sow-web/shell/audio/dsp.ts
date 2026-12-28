@@ -211,6 +211,7 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
 
     const src = v.ctx.createBufferSource();
     src.buffer = opt.buffer;
+    const nodes: AudioNode[] = [src];
     src.loop = Boolean(opt.loop);
     src.playbackRate.setValueAtTime(rate, start);
     if (opt.rateEnd != null && opt.rateEnd !== rate) {
@@ -234,9 +235,11 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
         if (opt.filterQ != null) filter.Q.setValueAtTime(opt.filterQ, start);
         chain.connect(filter);
         chain = filter;
+        nodes.push(filter);
     }
 
     const env = v.ctx.createGain();
+    nodes.push(env);
     const rampedAttack = Boolean(opt.randomOffset || (opt.attack != null && opt.attack > 0.002));
     if (rampedAttack) {
         env.gain.value = 0.0001;
@@ -266,13 +269,25 @@ export function playBuffer(v: VoiceRenderCtx, opt: BufferPlayOptions): void {
         send.gain.setValueAtTime(clamp(opt.wetSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.wet);
+        nodes.push(send);
     }
     if (opt.shimmerSend && opt.shimmerSend > 0.005 && v.shimmer) {
         const send = v.ctx.createGain();
         send.gain.setValueAtTime(clamp(opt.shimmerSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.shimmer);
+        nodes.push(send);
     }
+
+    src.onended = () => {
+        for (let i = 0; i < nodes.length; i++) {
+            try {
+                nodes[i].disconnect();
+            } catch {
+                /* already disconnected */
+            }
+        }
+    };
 
     if (opt.randomOffset) {
         const offset = v.rng() * Math.max(0.05, opt.buffer.duration - 0.06);
@@ -328,6 +343,7 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
     const peak = Math.max(0.0002, opt.gain);
 
     const osc = v.ctx.createOscillator();
+    const nodes: AudioNode[] = [osc];
     if (opt.wave) {
         osc.setPeriodicWave(opt.wave);
     } else {
@@ -351,6 +367,7 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
     }
 
     const env = v.ctx.createGain();
+    nodes.push(env);
     env.gain.value = 0.0001;
     env.gain.setValueAtTime(0.0001, start);
     env.gain.linearRampToValueAtTime(peak, start + attack);
@@ -382,6 +399,7 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
         if (opt.filterQ != null) filter.Q.setValueAtTime(opt.filterQ, start);
         chain.connect(filter);
         chain = filter;
+        nodes.push(filter);
     }
 
     if (opt.vibratoHz && opt.vibratoCents && opt.vibratoCents > 0 && totalEnv > 0.18) {
@@ -398,6 +416,7 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
         lfoGain.connect(osc.detune);
         lfo.start(start);
         lfo.stop(end);
+        nodes.push(lfo, lfoGain);
     }
 
     chain.connect(env);
@@ -412,13 +431,25 @@ export function playTone(v: VoiceRenderCtx, opt: ToneOptions): void {
         send.gain.setValueAtTime(clamp(opt.wetSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.wet);
+        nodes.push(send);
     }
     if (opt.shimmerSend && opt.shimmerSend > 0.005 && v.shimmer) {
         const send = v.ctx.createGain();
         send.gain.setValueAtTime(clamp(opt.shimmerSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.shimmer);
+        nodes.push(send);
     }
+
+    osc.onended = () => {
+        for (let i = 0; i < nodes.length; i++) {
+            try {
+                nodes[i].disconnect();
+            } catch {
+                /* already disconnected */
+            }
+        }
+    };
 
     osc.start(start);
     osc.stop(end);
@@ -477,6 +508,8 @@ export function playFmTone(v: VoiceRenderCtx, opt: FmToneOptions): void {
     env.gain.linearRampToValueAtTime(peak, start + attack);
     env.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
 
+    const nodes: AudioNode[] = [carrier, mod, modGain, env];
+
     mod.connect(modGain);
     modGain.connect(carrier.frequency);
     carrier.connect(env);
@@ -492,13 +525,25 @@ export function playFmTone(v: VoiceRenderCtx, opt: FmToneOptions): void {
         send.gain.setValueAtTime(clamp(opt.wetSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.wet);
+        nodes.push(send);
     }
     if (opt.shimmerSend && opt.shimmerSend > 0.005 && v.shimmer) {
         const send = v.ctx.createGain();
         send.gain.setValueAtTime(clamp(opt.shimmerSend, 0.001, 1.0), start);
         env.connect(send);
         send.connect(v.shimmer);
+        nodes.push(send);
     }
+
+    carrier.onended = () => {
+        for (let i = 0; i < nodes.length; i++) {
+            try {
+                nodes[i].disconnect();
+            } catch {
+                /* already disconnected */
+            }
+        }
+    };
 
     mod.start(start);
     carrier.start(start);

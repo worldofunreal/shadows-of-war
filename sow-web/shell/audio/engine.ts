@@ -202,6 +202,7 @@ export class AudioEngine implements SowAudioPublicApi {
     private readonly monitorNodes = new WeakSet<AudioNode>();
     private readonly pendingCleanups: { atMs: number; nodes: AudioNode[] }[] = [];
     private cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+    private battlePrewarmRequested = false;
     private listenersInstalled = false;
 
     constructor() {
@@ -433,7 +434,17 @@ export class AudioEngine implements SowAudioPublicApi {
             void ctx.resume().catch(() => {});
         }
         this.applyBusGains();
-        startAudioPrewarm(ctx, this.isMobile);
+        if (this.battlePrewarmRequested) {
+            startAudioPrewarm(ctx, this.isMobile);
+        }
+    }
+
+    /** Defers heavy battlefield DSP prewarming until entering gameplay (keeps Main Menu clean). */
+    primeBattleAudio(): void {
+        this.battlePrewarmRequested = true;
+        if (this.ctx) {
+            startAudioPrewarm(this.ctx, this.isMobile);
+        }
     }
 
     /** True when the master bus is muted (user setting, hidden tab, or portal mute). */
@@ -576,6 +587,7 @@ export class AudioEngine implements SowAudioPublicApi {
 
         const ctx = this.ensureContext();
         if (!ctx || ctx.state !== "running") return;
+        if (!this.battlePrewarmRequested) this.primeBattleAudio();
 
         const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
         for (const priority of PLAYBACK_ORDER) {
@@ -680,10 +692,10 @@ export class AudioEngine implements SowAudioPublicApi {
 
         const ctx = this.ctx;
         const bank = this.bank;
-        // On iOS/Android, never pile up voices while interrupted or suspended (they burst simultaneously on resume).
+        // Never pile up voices while interrupted or suspended (they burst simultaneously on resume).
         const ctxState = ctx.state as string;
-        if (this.isMobile && ctxState !== "running") return 0;
-        const lookahead = this.isAndroid ? 0.036 : this.isIOS ? 0.022 : this.isMobile ? 0.02 : 0.004;
+        if (ctxState !== "running") return 0;
+        const lookahead = this.isAndroid ? 0.036 : this.isIOS ? 0.022 : this.isMobile ? 0.02 : 0.012;
         const now = ctx.currentTime + lookahead;
         const perspective = computePerspective(trigger.pan, trigger.gain, def.spatial);
         const arenaConvolver = this.arenaConvolver;

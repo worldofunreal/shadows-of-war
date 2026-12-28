@@ -2,6 +2,7 @@ import { createRng, type VoiceRenderCtx } from "./dsp.ts";
 import { DEPLOY_WARP3_DATA } from "./deploy_data.ts";
 import {
     buildMixedBuffer,
+    buildMixedBufferSteps,
     createStereoPair,
     oscillateRange,
     playResynthBuffer,
@@ -62,6 +63,7 @@ function* buildWarp3LayersSteps(): Generator<void, FourLayers, void> {
     }
 
     // Smoothly route pre-impact mid/high build-up into `warp` so the 4 sliders stay independent.
+    yield;
     const cut = Math.round(DEPLOY_WARP3_DATA.impactSec * 0.78 * RESYNTH_SR);
     const fade = Math.round(0.055 * RESYNTH_SR);
     const limit = Math.min(N, cut + fade);
@@ -74,6 +76,7 @@ function* buildWarp3LayersSteps(): Generator<void, FourLayers, void> {
             src.right[i] *= 1 - w;
         }
     }
+    yield;
 
     return [warp, sub, rocks, debris];
 }
@@ -127,7 +130,7 @@ export function* prewarmDeploySteps(ctx: AudioContext, isMobile: boolean): Gener
             oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[2]),
             oscillateRange(rng, DEPLOY_WARP3_LAYER_RANGES[3]),
         ];
-        buffers[slot] = buildMixedBuffer(ctx, layers, gains, {
+        buffers[slot] = yield* buildMixedBufferSteps(ctx, layers, gains, {
             fadeInMs: 6,
             fadeOutMs: 14,
             masterScale: 0.34,

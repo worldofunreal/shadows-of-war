@@ -144,6 +144,33 @@ function cleanAndNormalize(buf: Float32Array, targetPeak = 0.92, fadeOutSamples 
     return buf;
 }
 
+/** Smooth 16-sample raised-cosine fade-in so transient starts always cross zero cleanly. */
+function applyMicroFadeIn(buf: Float32Array, samples = 16): Float32Array {
+    const n = Math.min(samples, buf.length);
+    if (n < 2) return buf;
+    for (let i = 0; i < n; i++) {
+        buf[i] *= 0.5 * (1 - Math.cos((Math.PI * i) / (n - 1)));
+    }
+    return buf;
+}
+
+/**
+ * Folds the trailing `fadeSamples` into the opening with equal-power cosine weights
+ * so `buf[L - 1]` connects seamlessly to original sample `L` at wraparound (zero click).
+ */
+function makeSeamlessLoop(buf: Float32Array, fadeSamples = 512): Float32Array {
+    const fade = Math.min(fadeSamples, Math.floor(buf.length / 4));
+    if (fade < 2) return buf;
+    const L = buf.length - fade;
+    for (let i = 0; i < fade; i++) {
+        const t = i / (fade - 1);
+        const wIn = Math.sin(t * Math.PI * 0.5);
+        const wOut = Math.cos(t * Math.PI * 0.5);
+        buf[i] = buf[i] * wIn + buf[L + i] * wOut;
+    }
+    return buf.slice(0, L);
+}
+
 function normalizeStereo(
     left: Float32Array,
     right: Float32Array,
@@ -611,7 +638,7 @@ export function genTimpaniHit(sr: number, variant: 0 | 1): Float32Array {
 
         out[i] = Math.tanh((s * atk + felt) * 0.92);
     }
-    return cleanAndNormalize(out, 0.92, Math.floor(sr * 0.04));
+    return applyMicroFadeIn(cleanAndNormalize(out, 0.92, Math.floor(sr * 0.04)));
 }
 
 /**
@@ -655,7 +682,7 @@ export function genAnvilStrike(sr: number): Float32Array {
     for (let m = 0; m < ironRatios.length; m++) {
         addDampedPartial(out, sr, ironBase * ironRatios[m], ironAmps[m], ironTaus[m], 0, rng() * Math.PI, atk);
     }
-    return cleanAndNormalize(out, 0.9, Math.floor(sr * 0.025));
+    return applyMicroFadeIn(cleanAndNormalize(out, 0.9, Math.floor(sr * 0.025)));
 }
 
 /**
@@ -848,9 +875,15 @@ export function genNoiseSet(sr: number): {
     };
 
     return {
-        white,
-        pink: [buildPinkChannel(0x1111aaaa), buildPinkChannel(0x2222bbbb)],
-        brown: [buildBrownChannel(0x3333cccc), buildBrownChannel(0x4444dddd)],
+        white: makeSeamlessLoop(white, 512),
+        pink: [
+            makeSeamlessLoop(buildPinkChannel(0x1111aaaa), 512),
+            makeSeamlessLoop(buildPinkChannel(0x2222bbbb), 512),
+        ],
+        brown: [
+            makeSeamlessLoop(buildBrownChannel(0x3333cccc), 512),
+            makeSeamlessLoop(buildBrownChannel(0x4444dddd), 512),
+        ],
     };
 }
 
@@ -898,7 +931,11 @@ export function genExplosionCrackle(sr: number): [Float32Array, Float32Array] {
         }
         return ch;
     };
-    return normalizeStereo(makeChannel(0x45585031), makeChannel(0x45585032), 0.92);
+    return normalizeStereo(
+        makeSeamlessLoop(makeChannel(0x45585031), 512),
+        makeSeamlessLoop(makeChannel(0x45585032), 512),
+        0.92,
+    );
 }
 
 /**
@@ -957,7 +994,7 @@ export function genWaterSplash(sr: number): [Float32Array, Float32Array] {
             right[idx] += sig * gR;
         }
     }
-    return normalizeStereo(left, right, 0.9);
+    return normalizeStereo(makeSeamlessLoop(left, 512), makeSeamlessLoop(right, 512), 0.9);
 }
 
 /** True Stereo Silky Cloth / Banner / Luxury UI Card Whoosh Texture (1.3 s). */
@@ -985,7 +1022,11 @@ export function genParchmentWhoosh(sr: number): [Float32Array, Float32Array] {
         }
         return ch;
     };
-    return normalizeStereo(makeChannel(0x50415231, 21.5), makeChannel(0x50415232, 26.3), 0.88);
+    return normalizeStereo(
+        makeSeamlessLoop(makeChannel(0x50415231, 21.5), 512),
+        makeSeamlessLoop(makeChannel(0x50415232, 26.3), 512),
+        0.88,
+    );
 }
 
 /**
