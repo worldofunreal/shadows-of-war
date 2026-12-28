@@ -527,13 +527,14 @@ export function validateSteps(context: CampaignValidationContext) {
             if (object(camera) && own(camera, "follow") && typeof camera.follow !== "boolean")
                 issue(step, "camera.follow", "Follow must be true or false.");
             ["from", "to"].forEach((field) => {
-                // The pan lesson films the picked neighbour, which is not a campaign faction.
+                // The pan and bomb lessons film the picked neighbour, which is not a campaign faction.
                 const pickedNeighbour =
                     object(camera) &&
                     field === "to" &&
-                    camera[field] === "pan_target" &&
-                    step.trigger?.type === "camera_target" &&
-                    step.trigger.target === "pan_target";
+                    ((camera[field] === "pan_target" &&
+                        step.trigger?.type === "camera_target" &&
+                        step.trigger.target === "pan_target") ||
+                        (camera[field] === "nuke_target" && step.focus === "strike_neighbor"));
                 if (
                     object(camera) &&
                     (field === "to" || own(camera, field)) &&

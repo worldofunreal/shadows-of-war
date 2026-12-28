@@ -242,12 +242,17 @@ export function create(
             has_warship: Number(f.warships_owned || 0) > 0,
             camp_building_cap: Number(busy.MilitaryCamp?.cap || 0),
             coastal_site: Boolean(f.has_shore || f.port_site_ready || f.coast_city_needed),
+            // Allies or water close every way to the sea.
+            sea_blocked: f.guide_focus === "sea" && !f.has_shore && f.sea_route === false,
             boxed_in:
                 (f.guide_focus === "expansion" || f.guide_focus === "expansion_follow") &&
                 !f.can_expand,
             boat_target_alive:
                 typeof f.boat_target_faction_id === "string" && !dead(f.boat_target_faction_id) &&
                 !liveAllies.includes(f.boat_target_faction_id),
+            boat_target_bordering: bordering.includes(f.boat_target_faction_id),
+            // Lessons already finished in this match, so a detour can run once.
+            completed_steps: state.completed,
             no_landing_site: f.guide_focus === "navigation" && f.landing === false &&
                 Number(f.boats_in_flight) === 0 && (!f.has_shore || !f.boat_capacity_full),
             tribe_bordering: Boolean(f.tribe_on_border),
@@ -628,6 +633,19 @@ export function create(
             return { current: current <= target ? target : 0, target };
         }
         return { current: Math.min(target, Math.max(0, current)), target };
+    }
+    /** Every player action breathes before the next line; longer when there is something to watch.
+     * A step's own `hold_after_complete_ms` wins. Automatic steps and nuke launches (the watch
+     * step is their beat) move straight on. */
+    function holdAfter(step: CampaignStep): number {
+        const own = step.hold_after_complete_ms;
+        if (typeof own === "number") return Number.isSafeInteger(own) && own > 0 ? own : 0;
+        const type = String(step.trigger?.type || "");
+        if (!["objective", "guide"].includes(step.type) || !type ||
+            ["camera_home", "deployment_over", "nuke"].includes(type)) return 0;
+        const watch = /^(attack|territory|tribes_eaten|eliminated|defeated|alliance_broken|warship_|city_upgrade|structure_)/
+            .test(type) || step.trigger?.action === "hud_upgrade_all";
+        return watch ? 1500 : 350;
     }
     function targetUnavailable(step: CampaignStep, result: { current: number; target: number }) {
         const trigger = step.trigger;
@@ -1495,15 +1513,9 @@ export function create(
             }
         }
         if (state.done || externallyPaused) return view();
-        const victoryPct = Number(definition.settings?.victory_territory_percent);
-        const territoryVictory =
-            Number.isFinite(victoryPct) &&
-            victoryPct > 0 &&
-            state.id !== definition.entry &&
-            Number(facts.territory_percent || 0) >= victoryPct;
         if (
             definition.settings?.deployment_practice &&
-            (facts.match_end === true || Number(facts.match_end || 0) > 0 || territoryVictory)
+            (facts.match_end === true || Number(facts.match_end || 0) > 0)
         ) {
             const finishStep =
                 definition.steps.find(
@@ -1542,8 +1554,7 @@ export function create(
                 curStep && ["objective", "guide"].includes(curStep.type) ? progress() : null;
             const holdPending = Boolean(
                 curStep &&
-                    typeof curStep.hold_after_complete_ms === "number" &&
-                    curStep.hold_after_complete_ms > 0 &&
+                    holdAfter(curStep) > 0 &&
                     curProg &&
                     curProg.target > 0 &&
                     curProg.current >= curProg.target &&
@@ -1648,8 +1659,8 @@ export function create(
             if (planner || !objectiveStep) break;
             if (unavailable && step.trigger?.required) break;
             if (result!.current < result!.target && !unavailable) break;
-            const holdMs = step.hold_after_complete_ms;
-            if (!unavailable && typeof holdMs === "number" && Number.isSafeInteger(holdMs) && holdMs > 0) {
+            const holdMs = holdAfter(step);
+            if (!unavailable && holdMs > 0) {
                 if (waitUntilMs === null) {
                     waitUntilMs = currentTimeMs + holdMs;
                     waitKind = "hold";

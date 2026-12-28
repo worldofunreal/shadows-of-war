@@ -337,9 +337,9 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 .sow-story__guide-skip {
   position: absolute;
   top: var(--story-safe-top);
-  right: max(16px, var(--story-inset-right));
+  inset-inline-end: 16px;
   z-index: 4;
-  min-width: 64px;
+  min-width: 100px;
   min-height: 44px;
   padding: 8px 16px;
   border: 1px solid var(--story-line);
@@ -354,11 +354,17 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 .sow-story__guide-skip:focus-visible {
   border-color: var(--story-accent);
 }
-.sow-story.has-guide-skip .sow-story__gesture-copy {
-  white-space: normal;
-  text-transform: none;
-  letter-spacing: 0.01em;
-  line-height: 1.35;
+.sow-story__guide-skip.is-start {
+  inset-inline: 16px auto;
+}
+/* Landscape leaves the middle of the top bar free: nothing to cover there. */
+@media (orientation: landscape) {
+  .sow-story__guide-skip,
+  .sow-story__guide-skip.is-start {
+    inset-inline: 0;
+    margin-inline: auto;
+    width: max-content;
+  }
 }
 .sow-story__title {
   margin: 0 0 10px;
@@ -671,6 +677,9 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
   position: relative;
   display: flex;
   margin-top: 8px;
+}
+.sow-story__host-callout .sow-story__meter {
+  min-width: 148px;
 }
 .sow-story__meter progress {
   width: 100%;
@@ -2187,6 +2196,13 @@ html:not([data-sow-skin]) .sow-story__dialog.is-closing::before {
 .sow-story__host[data-host-side="right"] {
   right: max(10px, var(--story-inset-right));
   flex-direction: row-reverse;
+}
+/* Her sides are physical: right-to-left text must not put the bubble on her face. */
+.sow-story__host[data-host-side="left"]:dir(rtl) {
+  flex-direction: row-reverse;
+}
+.sow-story__host[data-host-side="right"]:dir(rtl) {
+  flex-direction: row;
 }
 .sow-story__host-figure {
   position: relative;

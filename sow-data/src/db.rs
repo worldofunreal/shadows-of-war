@@ -2374,8 +2374,21 @@ impl PlayerDb {
                 || account.profile.daily_mission_ids.len() < 3
                 || account.profile.weekly_missions_period != rotation_period
                 || account.profile.weekly_mission_ids.len() < 3);
+        let legacy_tutorial_mission = crate::missions::mission_by_id("onboarding_1_tutorial");
+        let legacy_tutorial_claim_due = legacy_tutorial_mission.is_some()
+            && account.kind == AccountKind::Human
+            && account.profile.matches_played > 0
+            && !account
+                .profile
+                .missions_progress
+                .get("onboarding_1_tutorial")
+                .is_some_and(|record| record.claimed);
 
-        if !welcome_needs_norm && !needs_guide_enroll && !needs_hand_sync {
+        if !welcome_needs_norm
+            && !needs_guide_enroll
+            && !needs_hand_sync
+            && !legacy_tutorial_claim_due
+        {
             return Ok(account);
         }
 
@@ -2388,6 +2401,36 @@ impl PlayerDb {
                 |account| {
                     ops.clear();
                     let mut mutated = false;
+                    if account.kind == AccountKind::Human
+                        && account.profile.matches_played > 0
+                        && let Some(mission) = legacy_tutorial_mission
+                    {
+                        let claimed_now = {
+                            let record = account
+                                .profile
+                                .missions_progress
+                                .entry(mission.id.to_string())
+                                .or_default();
+                            if record.claimed {
+                                false
+                            } else {
+                                record.id = mission.id.to_string();
+                                record.progress = mission.target;
+                                record.completed = true;
+                                record.claimed = true;
+                                record.claimed_at = Some(now);
+                                true
+                            }
+                        };
+                        if claimed_now {
+                            account.profile.crowns =
+                                account.profile.crowns.saturating_add(mission.crowns_reward);
+                            account.profile.gems =
+                                account.profile.gems.saturating_add(mission.gems_reward);
+                            ops.push(format!("claimed|{}|legacy", mission.id));
+                            mutated = true;
+                        }
+                    }
                     if let Some(guide) = account.profile.menu_guides.get_mut("welcome") {
                         let normalized = crate::profile::normalize_welcome_guide_progress(
                             guide,

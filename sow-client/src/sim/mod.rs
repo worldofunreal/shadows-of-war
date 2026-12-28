@@ -5,7 +5,7 @@ mod events;
 pub(crate) mod init;
 mod shutdown;
 mod snapshot_fx;
-mod turn;
+pub(crate) mod turn;
 mod update;
 pub(crate) mod visibility;
 

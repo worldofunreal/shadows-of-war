@@ -89,6 +89,7 @@ export const METRICS: Record<string, string> = {
     council_closed: "council_open",
     deployment_over: "deployment_active",
     port_site: "port_site_ready",
+    shore: "has_shore",
     elapsed: "elapsed_seconds",
     zoom_in: "zoom_in_events",
     zoom_out: "zoom_out_events",
@@ -433,13 +434,6 @@ export const UI_TARGETS: Record<string, string> = {
     menu_display_name: '#sow-menu .sow-menu__topbar [data-role="display-name"]',
     menu_public_queue: '#sow-menu .sow-menu__home-public [data-command="join_matchmaking"]',
     menu_browser: '#sow-menu [data-command="open_browser"]',
-    menu_online: '#sow-menu [data-command="set_session_mode"][data-mode="online"]',
-    menu_public_room: '#sow-menu [data-command="set_create_private"][data-private="false"]',
-    menu_create_room: '#sow-menu [data-form="create"] .sow-menu__custom-launch-btn',
-    menu_start_room: '#sow-menu [data-command="start_private"]',
-    menu_ranked_picker: '#sow-menu [data-command="toggle_ranked_queue_picker"]',
-    menu_ranked_ffa: '#sow-menu [data-command="select_ranked_queue"][data-queue="RankedFFA"]',
-    menu_ranked_play: '#sow-menu [data-command="quick_match"][data-use-selected-queue="1"]',
     menu_create: '#sow-menu .sow-custom-hub__tab[data-command="open_create"]',
     attack_ratio: "#sow-hud-slider",
     hud_center_camera: '#sow-hud [data-command="center_camera"]',
@@ -946,10 +940,16 @@ export function guideZoom(step: CampaignStep, anchor?: CampaignRecord | null) {
     if (["build_site", "upgrade_building", "upgrade_structure"].includes(target) ||
         BUILDING_PANEL_TARGETS[target] || ["port_site", "warship_built"].includes(step.trigger?.type)) return "building";
     if (anchor?.guideState === "select_ship" || ["warship", "warship_destination"].includes(target) || step.trigger?.type === "warship_arrived") return "fleet";
-    if (target === "nuke_target_city" ||
+    if (target === "nuke_target_city" || step.camera?.to === "nuke_target" ||
         step.trigger?.type === "incoming_nuke_landed") return "strike";
     if (target === "landing" || anchor?.mover === "boat") return "crossing";
     if (target === "expand") return "frontier";
     if (["assault", "target_action", "nameplate"].includes(target) || step.camera?.to) return "territory";
     return "current";
+}
+
+/** Share of the goal, so reaching it reads 100%. Rounds down: 100.00% only shows when it is done. */
+export function goalPercent(current: number, target: number): string {
+    const share = target > 0 ? Math.max(0, Math.min(1, current / target)) : 0;
+    return (Math.floor(share * 10000) / 100).toFixed(2) + "%";
 }

@@ -1,5 +1,5 @@
 import { renderHudIcon } from "./sow-icons.ts";
-import { campaignBaseExpressions, stepDimsOutside } from "./campaign/rules.ts";
+import { campaignBaseExpressions, goalPercent, stepDimsOutside } from "./campaign/rules.ts";
 import { closeLayer, openLayer } from "./layer-motion.ts";
 import { createFocusPanel } from "./sow-focus-panel.ts";
 import {
@@ -78,10 +78,7 @@ export function compactGuideMetric(
         return { text: percent(current) + " / " + percent(target) };
     }
     if (trigger.type === "territory" && trigger.scope === "total" && !trigger.comparison) {
-        const pct = Math.max(0, Math.min(100, current)).toFixed(2);
-        return {
-            text: pct + "% / " + Math.ceil(target) + "%",
-        };
+        return { text: goalPercent(current, target) };
     }
     if (trigger.type === "structure_level" && target > 1) {
         return {
@@ -453,7 +450,6 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         state.visible = true;
     }
     root.classList.add("sow-story");
-    root.classList.toggle("has-guide-skip", Boolean(options.guideSkipLabel));
     root.innerHTML =
         '<div class="sow-story__shade sow-layer" hidden></div>' +
         '<article class="sow-story__dialog" tabindex="-1" hidden>' +
@@ -470,7 +466,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         '<aside class="sow-story__objective" hidden>' +
         '<div class="sow-story__objective-copy"><h3></h3><p id="' +
         uid +
-        '-hint"></p><div class="sow-story__meter"><progress></progress><output></output></div></div>' +
+        '-hint"></p><div class="sow-story__meter"><progress></progress><output aria-hidden="true"></output></div></div>' +
         '<button class="sow-story__locate" type="button" data-story-focus>⌖</button></aside>' +
         '<div class="sow-story__stage" hidden>' +
         '<div class="sow-story__confetti" aria-hidden="true"></div>' +
@@ -517,6 +513,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         objectiveTitle = objective.querySelector<HTMLHeadingElement>("h3")!,
         hint = objective.querySelector<HTMLParagraphElement>("p")!;
     const meterWrap = objective.querySelector<HTMLElement>(".sow-story__meter")!,
+        objectiveBody = meterWrap.parentElement!,
         meter = objective.querySelector<HTMLProgressElement>("progress")!,
         amount = objective.querySelector<HTMLOutputElement>("output")!;
     const mastery = find(".sow-story__mastery"),
@@ -814,6 +811,14 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             if (isFloating) {
                 if (rect.bottom < viewH * 0.55 || rect.top <= 96) continue;
                 let top = Math.max(0, rect.top);
+                // The build card sits under its building: clear the building and its arrows too.
+                if (panel.matches(".sow-hud__placement-panel")) {
+                    const up = doc.querySelector<HTMLElement>("#sow-hud-placement-overlay [data-placement-nudge='up']");
+                    const upRect = up?.getBoundingClientRect();
+                    if (upRect && upRect.height > 0) top = Math.min(top, upRect.top);
+                    // No room above it: she stays at her default spot.
+                    if (top <= 96) continue;
+                }
                 if (panel.matches(".sow-hud__map-menu:not(.is-building-card)")) {
                     const readout = panel.querySelector<HTMLElement>(".sow-hud__ring-readout");
                     if (readout && !readout.hidden) {
@@ -2598,32 +2603,24 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         setText(objectiveTitle, t(step.title_key));
         setText(hint, context.hintOverride || t(step.hint_key || step.body_key, context.hintValues));
         hint.hidden = !hint.textContent;
-        const territoryProgress = context.territoryProgress;
-        const progress = territoryProgress || model.progress;
-        const barOnlyProgress = !territoryProgress && context.guideMetric?.mode === "progress";
+        const progress = model.progress;
+        const barOnlyProgress = context.guideMetric?.mode === "progress";
         meterWrap.hidden = progress.target <= 1;
         meterWrap.classList.toggle("is-bar-only", barOnlyProgress);
         meter.max = Math.max(1, progress.target);
         meter.value = progress.current;
-        meter.setAttribute(
-            "aria-label",
-            territoryProgress ? t("tutorial.campaign_deploy_ffa_dominate_title") : t(step.title_key),
-        );
-        const isTerritoryPercent = Boolean(
-            territoryProgress ||
-                (step.trigger?.type === "territory" &&
-                    step.trigger?.scope === "total" &&
-                    !step.trigger?.comparison),
-        );
+        meter.setAttribute("aria-label", t(step.title_key));
+        const isTerritoryPercent =
+            step.trigger?.type === "territory" && step.trigger.scope === "total" && !step.trigger.comparison;
+        // The objective card hides behind Six Sky, so the final goal fills up under her line.
+        const meterHome = isTerritoryPercent && hasHost ? hostCallout : objectiveBody;
+        if (meterWrap.parentElement !== meterHome) meterHome.appendChild(meterWrap);
         setText(
             amount,
             barOnlyProgress
                 ? ""
                 : isTerritoryPercent
-                  ? Math.max(0, Math.min(100, progress.current)).toFixed(2) +
-                        "% / " +
-                        Math.ceil(progress.target) +
-                        "%"
+                  ? goalPercent(progress.current, progress.target)
                   : Math.floor(progress.current).toLocaleString() +
                         " / " +
                         Math.ceil(progress.target).toLocaleString(),
@@ -2778,7 +2775,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         });
         const guideMetric =
             context.guideMetric ||
-            (showGesture && !territoryProgress && !(step.trigger?.type === "territory" && step.guide?.target === "assault")
+            (showGesture && !anchor?.conquestWhileWaiting && !(step.trigger?.type === "territory" && step.guide?.target === "assault")
                 ? compactGuideMetric(step, model.progress)
                 : null);
         renderGuideMetric(
@@ -2877,7 +2874,10 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
         );
         if (!guideSkip.hidden) {
             setText(guideSkip, options.guideSkipLabel);
-            guideSkip.setAttribute("aria-label", options.guideSkipLabel);
+            // The corner of the control being taught stays free.
+            const toEnd = root.dir === "rtl" ? anchor.x : root.clientWidth - anchor.x;
+            guideSkip.classList.toggle("is-start",
+                anchor.y - (anchor.height || 0) / 2 < 72 && toEnd - (anchor.width || 0) / 2 < 132);
         }
         if (!guideVisible || !homeGuide) clearHomeGuideAnimation();
         if (guideVisible) {
@@ -3102,8 +3102,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
     ["pointerdown", "pointerup", "touchstart", "touchend", "wheel"].forEach((type) =>
         root.addEventListener(type, stop, { passive: true }),
     );
-    const keyboardTarget = options.guideSkipLabel ? doc : root;
-    keyboardTarget.addEventListener("keydown", keys as EventListener, Boolean(options.guideSkipLabel));
+    root.addEventListener("keydown", keys as EventListener);
     function repositionGuide(x: number, y: number): boolean {
         if (!guideWasVisible || gesture.hidden || gesture.classList.contains("is-exiting") || !model || root.hidden) return false;
         if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -3177,11 +3176,7 @@ export function mount(root: HTMLElement, options: CampaignViewOptions): Campaign
             reportedPortraitFailures.clear();
             if (portraitObserver) portraitObserver.disconnect();
             root.removeEventListener("click", click);
-            keyboardTarget.removeEventListener(
-                "keydown",
-                keys as EventListener,
-                Boolean(options.guideSkipLabel),
-            );
+            root.removeEventListener("keydown", keys as EventListener);
             doc.removeEventListener("click", outsideClick, true);
             view?.removeEventListener("resize", handleViewportResize);
             ["pointerdown", "pointerup", "touchstart", "touchend", "wheel"].forEach((type) =>

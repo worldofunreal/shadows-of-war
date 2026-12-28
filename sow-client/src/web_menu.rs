@@ -1579,13 +1579,21 @@ impl SowApp {
                                 .unwrap_or(self.ui.app.hud_state.building_costs[kind as usize]),
                         )
                     } else if let Some(kind) = upgrade_kind {
+                        let guided = self.sim.tutorial_observation.guide_buildings;
                         self.sim.engine.as_ref().and_then(|engine| {
                             let target = engine
                                 .buildings
                                 .iter()
                                 .filter(|b| b.owner_id == human && b.kind == kind)
                                 .filter(|b| target_level.is_none_or(|lvl| b.level < lvl))
-                                .max_by_key(|b| (!b.under_construction, b.level, b.id))?;
+                                .max_by_key(|b| {
+                                    (
+                                        guided.iter().flatten().any(|kept| kept.id == b.id),
+                                        !b.under_construction,
+                                        b.level,
+                                        b.id,
+                                    )
+                                })?;
                             if let Some(lvl) = target_level {
                                 engine
                                     .structure_upgrade_to_quote(target.id, lvl)
@@ -1816,6 +1824,7 @@ impl SowApp {
                     if self.ui.tutorial_active && self.net.is_offline {
                         if self.sim.tutorial_observation.guide_focus != focus {
                             self.sim.tutorial_observation.guide_focus = focus.clone();
+                            self.sim.tutorial_observation.guide_buildings = [None; 2];
                             self.sim.tutorial_observation.guide_build_site_kind = None;
                             self.sim.last_synced_hud_key = None;
                             if focus == "strike_neighbor" {
@@ -3654,6 +3663,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         obs.alliances_formed.hash(&mut h);
         obs.alliance_requests_submitted.hash(&mut h);
         obs.transport_landings.hash(&mut h);
+        obs.boat_sunk.hash(&mut h);
         obs.warship_move_orders.hash(&mut h);
         obs.warship_moves_settled.hash(&mut h);
         obs.warship_patrol_orders.hash(&mut h);
@@ -3668,6 +3678,7 @@ fn hud_changed_and_update(app: &SowApp) -> Option<bool> {
         obs.seen_contacts.len().hash(&mut h);
         obs.seen_defeated.len().hash(&mut h);
         obs.guide_focus.hash(&mut h);
+        obs.nuke_aimed.hash(&mut h);
         app.sim.paused.hash(&mut h);
         snapshot
             .map(|s| {
@@ -4504,6 +4515,16 @@ fn tutorial_project_tile(
     ))
 }
 
+/// Center of the lesson's strike, in world tiles: where an armed bomb starts aiming on touch.
+pub(crate) fn tutorial_strike_world(app: &SowApp) -> Option<[f32; 2]> {
+    let target = app.sim.tutorial_observation.nuke_target_player_id?;
+    tutorial_tile_world(
+        tutorial_strike_tile(app, target),
+        app.sim.map_w,
+        app.sim.map_h,
+    )
+}
+
 fn tutorial_strike_tile(app: &SowApp, player_id: u16) -> Option<u32> {
     let engine = app.sim.engine.as_ref()?;
     let map = &engine.state.map;
@@ -4693,7 +4714,21 @@ fn tutorial_warship_guide_tiles(app: &SowApp, my_pid: u16) -> (Option<u32>, Opti
     (Some(fleet.current_tile), destination)
 }
 
-/// Up to four on-screen water points the selected warship can sail to in a straight line.
+/// Where the warship must go to escort the player's next boat: the water where an enemy ship sank
+/// the last one, while the move lesson asks for a destination and this ship can sail there.
+fn tutorial_escort_tile(app: &SowApp, ship_tile: u32) -> Option<u32> {
+    let observation = &app.sim.tutorial_observation;
+    let (_, sunk_tile) = observation.boat_sunk?;
+    if observation.guide_focus != "fleet_move" || !app.ui.app.hud_state.warship_move_targeting {
+        return None;
+    }
+    let water = &app.sim.engine.as_ref()?.water;
+    let sea = water.component_of(ship_tile);
+    (sea != 0 && sea == water.component_of(sunk_tile)).then_some(sunk_tile)
+}
+
+/// Up to four on-screen water points the selected warship can sail to in a straight line,
+/// or only the point where the player's boat was sunk (see `tutorial_escort_tile`).
 fn tutorial_warship_spots(
     app: &SowApp,
     ship_tile: u32,
@@ -4706,6 +4741,11 @@ fn tutorial_warship_spots(
     };
     if map.width == 0 || ship_tile >= map.width.saturating_mul(map.height) {
         return Vec::new();
+    }
+    if let Some([x, y]) =
+        tutorial_tile_world(tutorial_escort_tile(app, ship_tile), map.width, map.height)
+    {
+        return vec![serde_json::json!({ "world_x": x, "world_y": y })];
     }
     let ship = [
         (ship_tile % map.width) as f32 + 0.5,
@@ -4750,12 +4790,101 @@ fn tutorial_warship_spots(
     spots
 }
 
+/// The bomb and SAM lessons take any Camp or Tower whose City lets it reach the level they
+/// unlocked. The lesson keeps one: the best at first, then whichever the player opens.
+fn tutorial_guide_buildings(
+    app: &SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+    my_pid: u16,
+    map_w: u32,
+    focus: &str,
+) -> [Option<crate::app::GuideBuilding>; 2] {
+    use crate::app::GuideBuilding;
+    use sow_core::game::BuildingKind;
+    if focus != "nuclear" || map_w == 0 {
+        return [None; 2];
+    }
+    let cities: Vec<_> =
+        sow_core::building::city_anchors_from_snapshots(&snapshot.buildings, map_w)
+            .into_iter()
+            .filter(|city| city.owner_id == my_pid)
+            .collect();
+    let kept = app.sim.tutorial_observation.guide_buildings;
+    let opened = app
+        .input
+        .map_context_menu
+        .filter(|menu| menu.view == MapContextMenuView::BuildingDetails)
+        .and_then(|menu| app.owned_building_on_tile(menu.tile_idx))
+        .map(|building| building.id);
+    [BuildingKind::Tower, BuildingKind::MilitaryCamp].map(|kind| {
+        let goal = app.campaign_building_max_level(kind);
+        if goal < BuildingKind::STRATEGIC_LEVEL {
+            return None;
+        }
+        // Everything that can reach the goal, ranked: one already rising still counts.
+        let able: Vec<_> = snapshot
+            .buildings
+            .iter()
+            .filter(|building| building.owner_id == my_pid && building.kind == kind)
+            .filter_map(|building| {
+                let cap = sow_core::building::owning_city_for_coord(
+                    my_pid,
+                    building.tile_idx % map_w,
+                    building.tile_idx / map_w,
+                    &cities,
+                    &app.sim.config,
+                )?
+                .active_level;
+                (cap >= goal).then_some((cap, building))
+            })
+            .collect();
+        let rising = |id: u64| {
+            able.iter()
+                .any(|(_, building)| building.id == id && building.under_construction)
+        };
+        let is_able = |id: u64| able.iter().any(|(_, building)| building.id == id);
+        let kept = kept
+            .into_iter()
+            .flatten()
+            .find(|kept| kept.kind == kind && is_able(kept.id));
+        // The player's own pick keeps the lesson while its order runs.
+        if kept.is_some_and(|kept| kept.opened && rising(kept.id)) {
+            return kept;
+        }
+        opened
+            .filter(|id| is_able(*id))
+            .map(|id| GuideBuilding {
+                kind,
+                id,
+                opened: true,
+            })
+            .or(kept)
+            .or_else(|| {
+                able.iter()
+                    .max_by_key(|(cap, building)| {
+                        (
+                            *cap,
+                            building.reserved_level(),
+                            !building.under_construction,
+                            std::cmp::Reverse(building.id),
+                        )
+                    })
+                    .map(|(_, building)| GuideBuilding {
+                        kind,
+                        id: building.id,
+                        opened: false,
+                    })
+            })
+    })
+}
+
 fn tutorial_collect_building_anchors(
     snapshot: &sow_core::protocol::SimSnapshot,
     cities: &[sow_core::building::CityAnchor],
     my_pid: u16,
     map_w: u32,
     under_construction: bool,
+    guide_buildings: [Option<crate::app::GuideBuilding>; 2],
     cfg: &sow_core::game_config::GameConfig,
 ) -> Vec<(sow_core::game::BuildingKind, u32, u64, u8, u8, bool)> {
     if map_w == 0 {
@@ -4769,7 +4898,12 @@ fn tutorial_collect_building_anchors(
     let mut best: [Option<Candidate<'_>>; sow_core::game::BuildingKind::ALL.len()] =
         [None; sow_core::game::BuildingKind::ALL.len()];
     for building in snapshot.buildings.iter().filter(|building| {
-        building.owner_id == my_pid && building.under_construction == under_construction
+        building.owner_id == my_pid
+            && building.under_construction == under_construction
+            && guide_buildings
+                .iter()
+                .flatten()
+                .all(|kept| kept.kind != building.kind || kept.id == building.id)
     }) {
         let Some(slot) = kinds.iter().position(|kind| *kind == building.kind) else {
             continue;
@@ -5031,6 +5165,7 @@ fn tutorial_transport_destination(
 
 /// Where a new Port can go: the highest finished City with a legal Port site in its own coverage,
 /// or, when no City has one, the owned shore tile nearest the player for a new coastal City.
+/// While a sunk boat needs an escort, both are measured from the shore that boat left instead.
 /// Never conflates an existing Port's owner City with a City that can take another Port.
 fn tutorial_port_sites(
     app: &mut SowApp,
@@ -5079,7 +5214,20 @@ fn tutorial_port_sites(
                 && building.active_level() > 0
         })
         .collect::<Vec<_>>();
-    cities.sort_by_key(|city| (std::cmp::Reverse(city.active_level()), city.id));
+    let escort_shore = app
+        .sim
+        .tutorial_observation
+        .boat_sunk
+        .filter(|_| map_w > 0)
+        .map(|(shore, _)| (shore % map_w, shore / map_w));
+    cities.sort_by_key(|city| {
+        let distance = escort_shore.map_or(0, |(x, y)| {
+            let dx = u64::from((city.tile_idx % map_w).abs_diff(x));
+            let dy = u64::from((city.tile_idx / map_w).abs_diff(y));
+            dx * dx + dy * dy
+        });
+        (distance, std::cmp::Reverse(city.active_level()), city.id)
+    });
     let has_city = !cities.is_empty();
     let port_city = cities.into_iter().find(|city| {
         if map_w == 0 {
@@ -5105,9 +5253,7 @@ fn tutorial_port_sites(
                 }
                 let idx = y as u32 * map_w + x as u32;
                 if owners.get(idx as usize).copied() != Some(my_pid)
-                    || !sow_core::building::city_has_coastal_water_in_range(
-                        map, x as u32, y as u32, 0,
-                    )
+                    || !crate::sim::turn::is_sea_shore(map, x as u32, y as u32)
                 {
                     continue;
                 }
@@ -5149,12 +5295,16 @@ fn tutorial_port_sites(
                         map_w > 0
                             && idx / map_w < map_h
                             && owners.get(idx as usize).copied() == Some(my_pid)
-                            && sow_core::building::is_shore_land_tile(map, idx % map_w, idx / map_w)
+                            && crate::sim::turn::is_sea_shore(map, idx % map_w, idx / map_w)
                     })
                     .min_by(|&a, &b| {
+                        let (from_x, from_y) = escort_shore
+                            .map_or((me.centroid_x, me.centroid_y), |(x, y)| {
+                                (x as f32 + 0.5, y as f32 + 0.5)
+                            });
                         let distance = |idx: u32| {
-                            ((idx % map_w) as f32 + 0.5 - me.centroid_x)
-                                .hypot((idx / map_w) as f32 + 0.5 - me.centroid_y)
+                            ((idx % map_w) as f32 + 0.5 - from_x)
+                                .hypot((idx / map_w) as f32 + 0.5 - from_y)
                         };
                         distance(a).total_cmp(&distance(b))
                     })
@@ -5169,6 +5319,94 @@ fn tutorial_port_sites(
         coast,
     ));
     (port_city, coast)
+}
+
+/// A new City is going up within reach of the sea. An upgrade of any other City is not one.
+fn tutorial_coast_city_building(
+    app: &SowApp,
+    snapshot: &sow_core::protocol::SimSnapshot,
+    my_pid: u16,
+) -> bool {
+    let Some(map) = app.sim.engine.as_ref().map(|engine| &engine.state.map) else {
+        return false;
+    };
+    let reach = sow_core::building::city_construction_radius(1, &app.sim.config);
+    map.width > 0
+        && snapshot.buildings.iter().any(|building| {
+            let (cx, cy) = (building.tile_idx % map.width, building.tile_idx / map.width);
+            building.owner_id == my_pid
+                && building.kind == sow_core::game::BuildingKind::City
+                && building.active_level() == 0
+                && (cy.saturating_sub(reach)..=(cy + reach).min(map.height - 1)).any(|y| {
+                    (cx.saturating_sub(reach)..=(cx + reach).min(map.width - 1)).any(|x| {
+                        x.abs_diff(cx).pow(2) + y.abs_diff(cy).pow(2) <= reach * reach
+                            && map.owner_id(x, y) == my_pid
+                            && crate::sim::turn::is_sea_shore(map, x, y)
+                    })
+                })
+        })
+}
+
+/// First tile outside the border on the easiest land way to the sea: free land before tribes,
+/// tribes before heroes. `None` when allies or water close every way.
+fn tutorial_sea_route_tile(
+    map: &sow_core::map::GameMap,
+    border_tiles: &sow_core::bitset::DenseBitSet,
+    my_pid: u16,
+    me: &sow_core::protocol::PlayerSnapshot,
+    players: &[sow_core::protocol::PlayerSnapshot],
+) -> Option<u32> {
+    use std::cmp::Reverse;
+    let toll = players
+        .iter()
+        .filter(|player| tutorial_owner_is_attackable(player.id, my_pid, me, players))
+        .map(|player| {
+            let tribe = player.player_type == sow_core::player::PlayerType::Bot;
+            (player.id, if tribe { 2 } else { 4 })
+        })
+        .chain(std::iter::once((0, 1)))
+        .collect::<std::collections::HashMap<u16, u32>>();
+    let step = |x: u32, y: u32| {
+        toll.get(&map.owner_id(x, y))
+            .filter(|_| map.terrain[map.ref_id(x, y)].is_land())
+            .copied()
+    };
+    let mut best = vec![u32::MAX; map.terrain.len()];
+    let mut open = std::collections::BinaryHeap::new();
+    for tile in border_tiles.ones() {
+        let (x, y) = (tile % map.width, tile / map.width);
+        if y >= map.height || map.owner_id(x, y) != my_pid {
+            continue;
+        }
+        map.for_each_neighbor(x, y, |nx, ny| {
+            let next = map.ref_id(nx, ny) as u32;
+            if let Some(cost) = step(nx, ny)
+                && best[next as usize] == u32::MAX
+            {
+                best[next as usize] = cost;
+                open.push(Reverse((cost, next, next)));
+            }
+        });
+    }
+    while let Some(Reverse((cost, tile, first))) = open.pop() {
+        if best[tile as usize] < cost {
+            continue;
+        }
+        let (x, y) = (tile % map.width, tile / map.width);
+        if crate::sim::turn::is_sea_shore(map, x, y) {
+            return Some(first);
+        }
+        map.for_each_neighbor(x, y, |nx, ny| {
+            let next = map.ref_id(nx, ny) as u32;
+            if let Some(toll) = step(nx, ny)
+                && cost + toll < best[next as usize]
+            {
+                best[next as usize] = cost + toll;
+                open.push(Reverse((cost + toll, next, first)));
+            }
+        });
+    }
+    None
 }
 
 /// Canonical per-district buildability state for tutorial guidance.
@@ -5400,7 +5638,7 @@ fn tutorial_guide_tiles(
         // elsewhere is choosing (the finale). The tribe lessons hold tribes only.
         let free_hand = matches!(
             app.sim.tutorial_observation.guide_focus.as_str(),
-            "victory" | "navigation"
+            "victory" | "navigation" | "sea"
         );
         let tribes_only = app.sim.tutorial_observation.guide_focus == "tribes";
         let observation = &mut app.sim.tutorial_observation;
@@ -5451,8 +5689,27 @@ fn tutorial_guide_tiles(
                 )
             })
             .unwrap_or_default();
-        let expand = border_actions.expand;
-        let assault = border_actions.assault.or_else(|| {
+        // Landlocked: the hand opens the way to the sea, through free land or whoever holds it.
+        let (sea_land, sea_enemy) = app
+            .sim
+            .engine
+            .as_ref()
+            .filter(|_| focus == "sea")
+            .zip(border_tiles)
+            .and_then(|(engine, border)| {
+                let map = &engine.state.map;
+                tutorial_sea_route_tile(map, border, my_pid, me, &snapshot.players)
+                    .map(|tile| (tile, map.owner_id(tile % map.width, tile / map.width)))
+            })
+            .map_or((None, None), |(tile, owner)| {
+                if owner == 0 {
+                    (Some(tile), None)
+                } else {
+                    (None, Some(tile))
+                }
+            });
+        let expand = border_actions.expand.or(sea_land);
+        let assault = border_actions.assault.or(sea_enemy).or_else(|| {
             if !ffa || focus == "victory" {
                 tutorial_maritime_target_tile(app, snapshot, my_pid, me, map_w, map_h)
             } else {
@@ -5584,7 +5841,7 @@ fn tutorial_guide_tiles(
                     }
                     let idx = (row as u32 * map_w + col as u32) as usize;
                     if owners.get(idx).copied() != Some(my_pid)
-                        || !sow_core::building::is_shore_land_tile(map, col as u32, row as u32)
+                        || !crate::sim::turn::is_sea_shore(map, col as u32, row as u32)
                     {
                         continue;
                     }
@@ -5879,6 +6136,7 @@ fn tutorial_snapshot_payload(
                 | "diplomacy"
                 | "nuclear"
                 | "victory"
+                | "sea"
         );
     let has_port = snapshot
         .buildings
@@ -6295,7 +6553,14 @@ fn tutorial_snapshot_payload(
             focus.as_str(),
             "" | "deployment" | "camera" | "pan" | "expansion" | "expansion_follow" | "victory"
         );
-    let cache_key = (snapshot.tick, my_pid, snapshot.buildings.len());
+    let guide_buildings = tutorial_guide_buildings(app, snapshot, my_pid, map_w, &focus);
+    app.sim.tutorial_observation.guide_buildings = guide_buildings;
+    let cache_key = (
+        snapshot.tick,
+        my_pid,
+        snapshot.buildings.len(),
+        guide_buildings,
+    );
     let (upgrade_buildings, upgrading_buildings, top_city_military_camps) = if need_buildings {
         if app.sim.tutorial_observation.building_anchors_cache_key != Some(cache_key) {
             let cities =
@@ -6309,6 +6574,7 @@ fn tutorial_snapshot_payload(
                 my_pid,
                 map_w,
                 false,
+                guide_buildings,
                 &app.sim.config,
             );
             let busy_entries = tutorial_collect_building_anchors(
@@ -6317,6 +6583,7 @@ fn tutorial_snapshot_payload(
                 my_pid,
                 map_w,
                 true,
+                guide_buildings,
                 &app.sim.config,
             );
             let top_city_id = ready_entries
@@ -6774,12 +7041,16 @@ fn tutorial_snapshot_payload(
                 .as_ref()
                 .map_or(0, |engine| engine.pending_era_offers(my_pid))
         );
+        facts["nuke_aimed"] = serde_json::json!(app.sim.tutorial_observation.nuke_aimed);
         facts["building_panel_open"] = serde_json::json!(
             app.input
                 .map_context_menu
                 .is_some_and(|menu| menu.view == MapContextMenuView::BuildingDetails)
         );
         facts["guide_focus"] = serde_json::json!(focus);
+        // Only the way-to-the-sea lesson computes the route.
+        facts["sea_route"] =
+            serde_json::json!(focus == "sea" && (expand_tile.is_some() || assault_tile.is_some()));
         facts["building_anchors_ready"] = serde_json::json!(need_buildings);
         facts["boat_capacity_full"] =
             serde_json::json!(me.is_some_and(|p| p.boats_in_use >= p.boat_capacity));
@@ -6853,6 +7124,8 @@ fn tutorial_snapshot_payload(
             })
             .count();
         facts["boats_in_flight"] = serde_json::json!(boats_in_flight);
+        facts["boat_sunk"] =
+            serde_json::json!(boats_in_flight == 0 && observation.boat_sunk.is_some());
         // Boats sail at one entity; it stays the lesson's target after they land.
         let boat_target = app.sim.tutorial_observation.boat_target;
         facts["boat_target_player_id"] = serde_json::json!(boat_target);
@@ -7023,6 +7296,10 @@ fn tutorial_snapshot_payload(
         facts.insert(
             "coast_city_needed".to_string(),
             serde_json::json!(u8::from(owned_coast_tile.is_some())),
+        );
+        facts.insert(
+            "coast_city_building".to_string(),
+            serde_json::json!(tutorial_coast_city_building(app, &snapshot, my_pid)),
         );
         facts.insert(
             "deployment_active".to_string(),
@@ -10024,7 +10301,21 @@ pub(crate) fn tutorial_follow_point(app: &SowApp) -> Option<(u64, [f32; 2])> {
     let (missile, warship, boat) = tutorial_mover_world_positions(app, snapshot, alpha);
     match focus {
         "navigation" => boat,
-        "fleet" | "fleet_move" => warship,
+        "fleet" | "fleet_move" => {
+            // Show where the escort is needed while the player picks a destination, then the ship.
+            let my_pid = app
+                .sim
+                .my_player_id
+                .unwrap_or(app.ui.app.hud_state.my_player_id);
+            tutorial_warship_guide_tiles(app, my_pid)
+                .0
+                .and_then(|ship_tile| tutorial_escort_tile(app, ship_tile))
+                .and_then(|tile| {
+                    tutorial_tile_world(Some(tile), app.sim.map_w, app.sim.map_h)
+                        .map(|world| (u64::MAX - u64::from(tile), world))
+                })
+                .or(warship)
+        }
         _ => missile.map(|(id, world, _)| (id, world)),
     }
 }

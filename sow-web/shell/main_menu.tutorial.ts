@@ -1632,7 +1632,9 @@ interface TutorialRuntime {
         const inputBusy = cameraInputActive(hud, placing);
         // A wrong building card must not indefinitely veto its replacement.
         const selected = hud.map_menu?.building;
-        const expected = tutorial.upgrade_buildings?.[targetStep.trigger?.kind];
+        const kind = targetStep.trigger?.kind;
+        const expected = tutorial.upgrade_buildings?.[kind] ||
+            (targetStep.trigger?.type === "building_selected" && tutorial.upgrading_buildings?.[kind]);
         if (hud.map_menu?.open && (targetStep.trigger?.type === "building_selected" ||
             (targetStep.guide?.target === "upgrade_structure" && selected && !selected.under_construction)) && expected &&
             Number(selected?.building_id) !== Number(expected.id)) {
@@ -2182,7 +2184,7 @@ interface TutorialRuntime {
             facts.busy?.[waitKind] &&
             waitCard?.open &&
             waitCard.view === "building_details" &&
-            (waitCard.building?.kind === waitKind || waitCard.building?.under_construction) &&
+            Number(waitCard.building?.building_id) === Number(facts.busy[waitKind].id) &&
             runtime.panelClosedStepId !== machineView.step.id
         ) {
             runtime.panelClosedStepId = machineView.step.id;
@@ -2767,7 +2769,22 @@ interface TutorialRuntime {
                 );
             }
             const camera = runtime.latestHud.tutorial?.camera;
-            if (model.step.guide && (!anchor || model.holding)) context.deferAction = true;
+            // A manual step never moves the camera to its target, so her line cannot wait for one.
+            const manualGuide = model.step.guide?.policy === "manual";
+            if (model.step.guide && ((!anchor && !manualGuide) || model.holding)) context.deferAction = true;
+            const pointTheWay = (away: TutorialAnchor) => {
+                context.gestureLabel = tr("tutorial.campaign_deploy_ffa_recover_hint");
+                context.gestureOverride = "hover";
+                context.forceGestureText = true;
+                context.gestureHint = "";
+                const width = camera.width / camera.scale, height = camera.height / camera.scale;
+                const insetX = Math.min(width * .2, 84), insetY = Math.min(height * .26, 110);
+                context.anchor = { ...away,
+                    x: Math.max(insetX, Math.min(width - insetX, away.x)),
+                    y: Math.max(insetY, Math.min(height - insetY, away.y)),
+                };
+            };
+            if (manualGuide && camera && anchor?.offscreen && anchor.landTarget) pointTheWay(anchor);
             if (anchor?.waiting && guideFrame && guideFrame.phase !== "settled") context.deferAction = true;
             const motionActive = camera?.motion_active === true;
             if (motionActive && runtime.cameraFocusSentStepId) {
@@ -2794,24 +2811,17 @@ interface TutorialRuntime {
                 guidePolicy(model.step, anchor) !== "manual") {
                 const native = Boolean(anchor.mover);
                 const unsettled = !guideFrame || guideFrame.phase !== "settled";
-                const recovering = unsettled && guideFrame?.visited && guideFrame.lostAt > 0 &&
-                    Date.now() - guideFrame.lostAt >= 250 && !camera?.user_interacting;
+                // A building shown once is not chased: off screen, the hand points the way.
+                const recovering = !camera?.user_interacting && guideFrame?.visited && (unsettled
+                    ? guideFrame.lostAt > 0 && Date.now() - guideFrame.lostAt >= 250
+                    : anchor.offscreen && anchor.buildingId != null);
                 if (unsettled || anchor.offscreen || (context.deferFocus && !native)) {
                     context.deferFocus = true;
                     context.deferAction = model.holding || !recovering;
                     if (recovering) {
-                        context.gestureLabel = tr("tutorial.campaign_deploy_ffa_recover_hint");
-                        context.gestureOverride = "hover";
-                        context.forceGestureText = true;
+                        pointTheWay(anchor);
                         context.recovering = true;
-                        context.gestureHint = "";
                         context.hintOverride = "";
-                        const width = camera.width / camera.scale, height = camera.height / camera.scale;
-                        const insetX = Math.min(width * .2, 84), insetY = Math.min(height * .26, 110);
-                        context.anchor = { ...anchor,
-                            x: Math.max(insetX, Math.min(width - insetX, anchor.x)),
-                            y: Math.max(insetY, Math.min(height - insetY, anchor.y)),
-                        };
                     }
                 }
             }

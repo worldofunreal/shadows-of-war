@@ -1411,7 +1411,7 @@ impl SowApp {
         }
     }
 
-    /// Snap to a nearby foundation; keep the requested tile when none is found.
+    /// Snap to a nearby foundation; the preview stays put when there is none.
     pub(crate) fn move_building_preview(&mut self, col: i32, row: i32) {
         let Some(placement) = self
             .ui
@@ -1430,7 +1430,6 @@ impl SowApp {
             col.clamp(0, map_w as i32 - 1),
             row.clamp(0, map_h as i32 - 1),
         );
-        let requested_tile = row as u32 * map_w + col as u32;
         let bounds = if self
             .input
             .building_drag
@@ -1476,7 +1475,9 @@ impl SowApp {
                 )
             }
         });
-        let tile_idx = tile.unwrap_or(requested_tile);
+        let Some(tile_idx) = tile else {
+            return;
+        };
         if let Some(placement) = self.ui.app.hud_state.building_placement.as_mut() {
             placement.tile_idx = tile_idx;
             if crate::web_canvas::has_mobile_pointer() {
@@ -1517,20 +1518,6 @@ impl SowApp {
         };
         let (dx, dy) = direction.offset();
         self.input.building_drag = None;
-        if !crate::web_canvas::has_mobile_pointer() {
-            let (width, height) = (self.sim.map_w, self.sim.map_h);
-            if height == 0 {
-                return;
-            }
-            let x = (i64::from(placement.tile_idx % width) + i64::from(dx))
-                .clamp(0, i64::from(width - 1)) as u32;
-            let y = (i64::from(placement.tile_idx / width) + i64::from(dy))
-                .clamp(0, i64::from(height - 1)) as u32;
-            if let Some(preview) = self.ui.app.hud_state.building_placement.as_mut() {
-                preview.tile_idx = y * width + x;
-            }
-            return;
-        }
         let my_id = self.sim.my_player_id.unwrap_or(0);
         let Some(engine) = self.sim.engine.as_mut() else {
             return;
@@ -2461,6 +2448,11 @@ impl SowApp {
             }
             return;
         }
+        // A district with no legal tile in its City never opens the preview.
+        if city_id.is_some() && site.is_none() {
+            self.add_map_feedback(crate::ui::UiText::new("hud.build_no_space"));
+            return;
+        }
         let tile = site.unwrap_or(requested_tile);
         let was_building_mode = self.ui.app.hud_state.building_placement.is_some();
         self.input.key_pan_up = false;
@@ -3118,6 +3110,12 @@ impl SowApp {
             self.sfx
                 .play_nuke_armed(crate::app::audio::nuke_kind_level(armed));
             self.close_map_context_menu();
+            // No pointer rests on a touch map: the lesson's bomb starts aimed at its target.
+            self.sim.tutorial_observation.nuke_aimed = false;
+            self.sim.tutorial_observation.nuke_aim_start = (self.ui.tutorial_active
+                && crate::web_canvas::has_mobile_pointer())
+            .then(|| crate::web_menu::tutorial_strike_world(self))
+            .flatten();
         }
     }
 }

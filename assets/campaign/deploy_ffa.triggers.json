@@ -26,7 +26,6 @@
     "all_hero_bots": true,
     "bot_iq": 60,
     "nuke_cost": 5000,
-    "victory_territory_percent": 25,
     "council_enabled": true,
     "bound_factions": [
       {
@@ -1815,7 +1814,7 @@
       "pause_game": false,
       "next": "br_city_lv2",
       "objective": "diplomacy",
-      "hold_after_complete_ms": 2600
+      "hold_after_complete_ms": 1500
     },
     {
       "id": "deploy_ffa_ally_menu",
@@ -1926,7 +1925,7 @@
         "faction_id": "requested_ally",
         "kind": "alliance",
         "answer": "accept",
-        "after_ms": 3000
+        "after_ms": 2000
       }
     },
     {
@@ -1958,7 +1957,7 @@
       "pause_game": false,
       "next": "br_off_ally_open",
       "objective": "diplomacy",
-      "hold_after_complete_ms": 2600
+      "hold_after_complete_ms": 1500
     },
     {
       "id": "deploy_ffa_resource_request_intro",
@@ -2331,7 +2330,7 @@
       "skip_when": {
         "all": [
           {
-            "fact": "city_building",
+            "fact": "coast_city_building",
             "truthy": false
           },
           {
@@ -2499,7 +2498,7 @@
       "marker": {
         "target": "player"
       },
-      "next": "br_has_port",
+      "next": "br_warship_lost",
       "objective": "naval",
       "hold_after_complete_ms": 1100,
       "skip_when": {
@@ -2593,7 +2592,7 @@
         "fact": "has_warship",
         "truthy": false
       },
-      "unavailable_next": "br_has_port"
+      "unavailable_next": "br_warship_lost"
     },
     {
       "id": "deploy_ffa_warship_move",
@@ -3070,7 +3069,13 @@
         "side": "left"
       },
       "next": "deploy_ffa_atom_select",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "focus": "strike_neighbor",
+      "camera": {
+        "shot": "link",
+        "to": "nuke_target",
+        "seconds": 2
+      }
     },
     {
       "id": "deploy_ffa_atom_select",
@@ -3100,6 +3105,7 @@
       "grant_gold_on_enter": 8000,
       "next": "deploy_ffa_atom_launch",
       "objective": "nuclear",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 6
@@ -3583,7 +3589,13 @@
         "side": "left"
       },
       "next": "deploy_ffa_hydrogen_select",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "focus": "strike_neighbor",
+      "camera": {
+        "shot": "link",
+        "to": "nuke_target",
+        "seconds": 2
+      }
     },
     {
       "id": "deploy_ffa_hydrogen_select",
@@ -3612,6 +3624,7 @@
       "pause_game": true,
       "next": "deploy_ffa_hydrogen_launch",
       "objective": "nuclear",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 7
@@ -3872,12 +3885,12 @@
       "trigger": {
         "type": "ui",
         "scope": "step",
-        "action": "hud_council_attack_passive",
+        "action": "hud_council_attack_balanced",
         "value": 1
       },
       "guide": {
         "kind": "ui",
-        "target": "hud_council_attack_passive",
+        "target": "hud_council_attack_balanced",
         "gesture": "tap"
       },
       "show_progress": true,
@@ -4109,7 +4122,13 @@
         "side": "left"
       },
       "next": "deploy_ffa_mirv_select",
-      "objective": "nuclear"
+      "objective": "nuclear",
+      "focus": "strike_neighbor",
+      "camera": {
+        "shot": "link",
+        "to": "nuke_target",
+        "seconds": 2
+      }
     },
     {
       "id": "deploy_ffa_mirv_select",
@@ -4138,6 +4157,7 @@
       "pause_game": true,
       "next": "deploy_ffa_mirv_launch",
       "objective": "nuclear",
+      "focus": "strike_neighbor",
       "unlocks": {
         "buildings": {
           "MilitaryCamp": 8
@@ -4259,7 +4279,7 @@
         "fact": "no_landing_site",
         "truthy": true
       },
-      "unavailable_next": "br_city_era4"
+      "unavailable_next": "br_naval_learned"
     },
     {
       "id": "deploy_ffa_cross_landed",
@@ -4290,10 +4310,18 @@
       "objective": "navigation",
       "hold_after_complete_ms": 1500,
       "skip_when": {
-        "fact": "no_landing_site",
-        "truthy": true
+        "any": [
+          {
+            "fact": "no_landing_site",
+            "truthy": true
+          },
+          {
+            "fact": "boat_sunk",
+            "truthy": true
+          }
+        ]
       },
-      "unavailable_next": "br_city_era4"
+      "unavailable_next": "br_boat_lost"
     },
     {
       "id": "deploy_ffa_cross_menu_intro",
@@ -4356,7 +4384,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_cross_finish_intro",
-      "else": "br_city_era4",
+      "else": "br_naval_learned",
       "objective": "navigation"
     },
     {
@@ -4405,9 +4433,240 @@
         "target": "assault",
         "gesture": "tap"
       },
+      "next": "br_boat_lost",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600,
+      "skip_when": {
+        "all": [
+          {
+            "fact": "boat_sunk",
+            "truthy": true
+          },
+          {
+            "fact": "boat_target_alive",
+            "truthy": true
+          },
+          {
+            "fact": "boat_target_bordering",
+            "truthy": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "br_boat_lost",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "boat_sunk",
+            "truthy": true
+          },
+          {
+            "fact": "boat_target_alive",
+            "truthy": true
+          }
+        ]
+      },
+      "then": "br_boat_sunk_before",
+      "else": "br_naval_learned",
+      "objective": "navigation"
+    },
+    {
+      "id": "br_boat_sunk_before",
+      "type": "branch",
+      "when": {
+        "fact": "completed_steps",
+        "includes": "deploy_ffa_boat_sunk"
+      },
+      "then": "deploy_ffa_boat_sunk_again",
+      "else": "deploy_ffa_boat_sunk",
+      "objective": "navigation"
+    },
+    {
+      "id": "deploy_ffa_boat_sunk",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_boat_sunk_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_boat_sunk_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "total",
+        "unit": "TransportShip",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_shocked",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "next": "br_has_port",
+      "objective": "navigation",
+      "hold_after_complete_ms": 2000
+    },
+    {
+      "id": "deploy_ffa_boat_sunk_again",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_boat_sunk_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_boat_sunk_again_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "total",
+        "unit": "TransportShip",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_scheming",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "auto"
+      },
+      "pause_game": false,
       "next": "br_city_era4",
       "objective": "navigation",
-      "hold_after_complete_ms": 600
+      "hold_after_complete_ms": 2000
+    },
+    {
+      "id": "br_warship_lost",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "completed_steps",
+            "includes": "deploy_ffa_boat_sunk"
+          },
+          {
+            "not": {
+              "fact": "completed_steps",
+              "includes": "br_escort_back"
+            }
+          },
+          {
+            "fact": "has_warship",
+            "truthy": false
+          }
+        ]
+      },
+      "then": "br_escort_back",
+      "else": "br_has_port",
+      "objective": "naval"
+    },
+    {
+      "id": "br_naval_done",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "completed_steps",
+            "includes": "deploy_ffa_boat_sunk"
+          },
+          {
+            "not": {
+              "fact": "completed_steps",
+              "includes": "br_escort_back"
+            }
+          }
+        ]
+      },
+      "then": "br_escort_back",
+      "else": "br_city_era4",
+      "objective": "naval"
+    },
+    {
+      "id": "br_escort_back",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "has_warship",
+            "truthy": true
+          },
+          {
+            "fact": "warship_patrol_orders",
+            "gte": 1
+          }
+        ]
+      },
+      "then": "deploy_ffa_cross_again",
+      "else": "br_city_era4",
+      "objective": "naval"
+    },
+    {
+      "id": "deploy_ffa_cross_again",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_cross_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_cross_hint",
+      "trigger": {
+        "type": "fleet",
+        "scope": "step",
+        "unit": "TransportShip",
+        "value": 1
+      },
+      "show_progress": true,
+      "host": {
+        "sprite": "six_sky_scheming",
+        "enter": "swap_pop",
+        "idle": "breathe",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "landing",
+        "gesture": "tap"
+      },
+      "next": "br_boat_resume",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600,
+      "skip_when": {
+        "fact": "no_landing_site",
+        "truthy": true
+      },
+      "unavailable_next": "br_city_era4"
+    },
+    {
+      "id": "br_boat_resume",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "completed_steps",
+            "includes": "deploy_ffa_cross_finish_intro"
+          },
+          {
+            "fact": "boat_target_alive",
+            "truthy": true
+          }
+        ]
+      },
+      "then": "deploy_ffa_cross_finish",
+      "else": "deploy_ffa_cross_landed",
+      "objective": "navigation"
+    },
+    {
+      "id": "br_naval_learned",
+      "type": "branch",
+      "when": {
+        "all": [
+          {
+            "fact": "completed_steps",
+            "includes": "deploy_ffa_boat_sunk"
+          },
+          {
+            "fact": "warship_patrol_orders",
+            "gte": 1
+          }
+        ]
+      },
+      "then": "br_city_era4",
+      "else": "br_has_port",
+      "objective": "naval"
     },
     {
       "id": "deploy_ffa_automator_intro",
@@ -4480,34 +4739,6 @@
         "side": "left"
       },
       "pause_game": false,
-      "next": "deploy_ffa_automator_balanced",
-      "objective": "automator"
-    },
-    {
-      "id": "deploy_ffa_automator_balanced",
-      "type": "guide",
-      "speaker": "six_sky",
-      "title_key": "tutorial.campaign_deploy_ffa_automator_balanced_title",
-      "hint_key": "tutorial.campaign_deploy_ffa_automator_balanced_hint",
-      "trigger": {
-        "type": "ui",
-        "scope": "step",
-        "action": "hud_council_attack_balanced",
-        "value": 1
-      },
-      "guide": {
-        "kind": "ui",
-        "target": "hud_council_attack_balanced",
-        "gesture": "tap"
-      },
-      "show_progress": true,
-      "host": {
-        "sprite": "six_sky_scheming",
-        "enter": "swap_pop",
-        "idle": "breathe",
-        "side": "left"
-      },
-      "pause_game": false,
       "next": "deploy_ffa_automator_close",
       "objective": "automator"
     },
@@ -4574,7 +4805,7 @@
       "trigger": {
         "type": "territory",
         "scope": "total",
-        "value": 25
+        "value": 12
       },
       "show_progress": true,
       "host": {
@@ -4847,8 +5078,42 @@
         "truthy": true
       },
       "then": "deploy_ffa_boat_intro",
-      "else": "br_city_era4",
+      "else": "deploy_ffa_sea_reach",
       "objective": "navigation"
+    },
+    {
+      "id": "deploy_ffa_sea_reach",
+      "type": "objective",
+      "speaker": "six_sky",
+      "title_key": "tutorial.campaign_deploy_ffa_sea_reach_title",
+      "hint_key": "tutorial.campaign_deploy_ffa_sea_reach_hint",
+      "trigger": {
+        "type": "shore",
+        "scope": "total",
+        "value": 1
+      },
+      "show_progress": false,
+      "host": {
+        "sprite": "six_sky_scheming",
+        "enter": "swap_pop",
+        "idle": "point_bob",
+        "side": "auto"
+      },
+      "pause_game": false,
+      "guide": {
+        "kind": "world",
+        "target": "assault",
+        "gesture": "tap"
+      },
+      "focus": "sea",
+      "next": "deploy_ffa_boat_intro",
+      "objective": "navigation",
+      "hold_after_complete_ms": 600,
+      "skip_when": {
+        "fact": "sea_blocked",
+        "truthy": true
+      },
+      "unavailable_next": "br_city_era4"
     },
     {
       "id": "br_coastal_site",
@@ -4858,7 +5123,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_naval_intro",
-      "else": "br_city_lv6",
+      "else": "br_naval_done",
       "objective": "naval"
     },
     {
@@ -4869,7 +5134,7 @@
         "truthy": true
       },
       "then": "br_coast_city_building",
-      "else": "br_city_lv6",
+      "else": "br_naval_done",
       "objective": "naval"
     },
     {
@@ -5045,7 +5310,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_warship_orders_intro",
-      "else": "br_has_port",
+      "else": "br_warship_lost",
       "objective": "naval"
     },
     {
@@ -5056,7 +5321,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_warship_arrive",
-      "else": "br_has_port",
+      "else": "br_warship_lost",
       "objective": "naval"
     },
     {
@@ -5067,7 +5332,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_warship_patrol",
-      "else": "br_has_port",
+      "else": "br_warship_lost",
       "objective": "naval"
     },
     {
@@ -5077,15 +5342,15 @@
         "fact": "has_warship",
         "truthy": true
       },
-      "then": "br_city_lv6",
-      "else": "br_has_port",
+      "then": "br_naval_done",
+      "else": "br_warship_lost",
       "objective": "naval"
     },
     {
       "id": "br_coast_city_building",
       "type": "branch",
       "when": {
-        "fact": "city_building",
+        "fact": "coast_city_building",
         "truthy": true
       },
       "then": "deploy_ffa_coast_city_ready",
@@ -5232,7 +5497,7 @@
         "truthy": true
       },
       "then": "deploy_ffa_port_place",
-      "else": "br_city_lv6",
+      "else": "br_naval_done",
       "objective": "naval"
     },
     {
@@ -6228,7 +6493,7 @@
         "fact": "city_level",
         "gte": 6
       },
-      "then": "br_has_port",
+      "then": "br_city_lv6",
       "else": "deploy_ffa_nuclear_era_intro",
       "objective": "nuclear"
     },
@@ -6241,7 +6506,7 @@
       },
       "then": "deploy_ffa_city_era6",
       "else": "deploy_ffa_city_select_era6",
-      "objective": "naval"
+      "objective": "nuclear"
     },
     {
       "id": "deploy_ffa_city_select_era6",
@@ -6273,7 +6538,7 @@
         "target": "player"
       },
       "next": "deploy_ffa_city_era6",
-      "objective": "naval",
+      "objective": "nuclear",
       "unlocks": {
         "buildings": {
           "City": 6
@@ -6310,8 +6575,8 @@
       "marker": {
         "target": "player"
       },
-      "next": "br_has_port",
-      "objective": "naval",
+      "next": "br_city_lv6",
+      "objective": "nuclear",
       "unlocks": {
         "buildings": {
           "City": 6
@@ -6733,6 +6998,46 @@
       "x": 3100,
       "y": 2310
     },
+    "br_boat_lost": {
+      "x": 3380,
+      "y": 2400
+    },
+    "br_boat_sunk_before": {
+      "x": 3660,
+      "y": 2400
+    },
+    "deploy_ffa_boat_sunk": {
+      "x": 3940,
+      "y": 2310
+    },
+    "deploy_ffa_boat_sunk_again": {
+      "x": 3940,
+      "y": 2480
+    },
+    "br_warship_lost": {
+      "x": 3780,
+      "y": 4210
+    },
+    "br_naval_done": {
+      "x": 5330,
+      "y": 4060
+    },
+    "br_escort_back": {
+      "x": 5330,
+      "y": 4210
+    },
+    "deploy_ffa_cross_again": {
+      "x": 4250,
+      "y": 2310
+    },
+    "br_boat_resume": {
+      "x": 4560,
+      "y": 2310
+    },
+    "br_naval_learned": {
+      "x": -260,
+      "y": 3900
+    },
     "deploy_ffa_cross_finish": {
       "x": 3380,
       "y": 2310
@@ -6979,10 +7284,6 @@
     },
     "deploy_ffa_automator_config": {
       "x": 1920,
-      "y": 5560
-    },
-    "deploy_ffa_automator_balanced": {
-      "x": 2230,
       "y": 5560
     },
     "deploy_ffa_automator_close": {
@@ -7468,6 +7769,10 @@
     "deploy_ffa_camp_max_intro": {
       "x": 370,
       "y": 3310
+    },
+    "deploy_ffa_sea_reach": {
+      "x": 1300,
+      "y": 2435
     }
   }
 }

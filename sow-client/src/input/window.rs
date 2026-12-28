@@ -171,6 +171,7 @@ impl SowApp {
                 self.input.last_mouse_x = x;
                 self.input.last_mouse_y = y;
                 self.input.hover_pointer = HoverPointer::Mouse;
+                self.sim.tutorial_observation.nuke_aim_start = None;
             }
             HoverPointer::Touch => {
                 let Some((x, y)) = single_touch_position(&self.input.active_touches) else {
@@ -180,6 +181,7 @@ impl SowApp {
                 self.input.last_mouse_x = x;
                 self.input.last_mouse_y = y;
                 self.input.hover_pointer = HoverPointer::Touch;
+                self.sim.tutorial_observation.nuke_aim_start = None;
             }
         }
     }
@@ -482,6 +484,7 @@ impl SowApp {
                 }
             } else {
                 let was_building_drag = self.input.building_drag.is_some();
+                let aiming = is_touch && self.ui.app.hud_state.selected_nuke_kind.is_some();
                 let Some(start) = self.finish_pointer_gesture() else {
                     if self.input.active_touches.is_empty() {
                         self.input.dragging = false;
@@ -507,6 +510,9 @@ impl SowApp {
                     let elapsed_ms = start.started_at.elapsed().as_millis();
                     if is_quick_tap(elapsed_ms, distance_sq) {
                         self.handle_map_click(start.x, start.y);
+                    } else if aiming {
+                        // Holding with a bomb in hand aims it; the map menu stays closed.
+                        self.sim.tutorial_observation.nuke_aimed = true;
                     } else if self.input.active_touches.is_empty() {
                         self.open_map_context_menu(start.x, start.y);
                     }
@@ -641,6 +647,8 @@ impl SowApp {
                     self.record_tutorial_camera_drag_if_moved(x, y);
                     self.input.map_pointer_start = None;
                     crossed_drag_threshold = true;
+                    self.sim.tutorial_observation.nuke_aimed |=
+                        self.ui.app.hud_state.selected_nuke_kind.is_some();
                 }
             }
             if (crossed_drag_threshold || self.input.map_pointer_start.is_none())

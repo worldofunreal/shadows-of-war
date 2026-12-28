@@ -265,7 +265,7 @@ export function createSaveProgress(deps: Dependencies) {
             const rect = target.getBoundingClientRect();
             place(rect, coach);
             const next = coach.querySelector("button")!;
-            showMenuCue("settings", "settings_account", next, "", "presenting", target, coach);
+            showMenuCue("settings", "settings_account", next, "", "presenting", { focus: target, panel: coach });
             if (entering) next.focus({ preventScroll: true });
         }
         frame = window.requestAnimationFrame(follow);

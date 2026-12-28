@@ -1,4 +1,4 @@
-import { guidePolicy, guideZoom } from "./rules.ts";
+import { guideFocus, guidePolicy, guideZoom } from "./rules.ts";
 import type { CampaignRecord, CampaignStep } from "./types.ts";
 import type { TutorialAnchor } from "./tutorial-guides.ts";
 
@@ -13,6 +13,10 @@ export interface GuideFrame {
     attempts: number;
     completedMoves: number;
 }
+
+// Objectives already shown: attack hands, and the Tower or Camp of the bomb lessons.
+// The camera takes the player there once, never back.
+const shownOnce = new Set<string>();
 
 export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: CampaignRecord) {
     const { camera = {}, facts } = hud.tutorial;
@@ -48,7 +52,8 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     let strike = Math.max(floor, Math.min(floor * 2.2, .75));
     // At a clamped edge, zooming in moves the City clear of the HUD. Elsewhere
     // leave room for the rival's nameplate. The tap target takes priority.
-    const city = target === "nuke_target_city" && step.trigger?.type === "nuke"
+    const city = step.camera?.to === "nuke_target" ||
+        (target === "nuke_target_city" && step.trigger?.type === "nuke")
         ? hud.tutorial.nuke_target_city : null;
     if (city?.edge_distance) {
         const [dx, dy] = city.plate_distance || [0, 0];
@@ -76,9 +81,18 @@ export function guideSubject(step: CampaignStep, anchor: TutorialAnchor, hud: Ca
     const identity = anchor.subjectId ?? (building && !hud.building_placement
         ? anchor.worldX + "," + anchor.worldY
         : step.trigger?.target || step.marker?.target || target);
-    const key = [hud.tutorial.campaign_session_id, step.id, policy, anchor.mover || target, identity, anchor.guideState,
-        hud.building_placement?.kind].join(":");
-    return { key, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
+    const attack = Boolean(anchor.conquestWhileWaiting || anchor.landTarget ||
+        ["assault", "expand", "target_action"].includes(String(target)));
+    // Who is attacked, not which tile: the frontier tile changes with every conquest.
+    const enemy = anchor.landTarget === "expand" || target === "expand" ? "free"
+        : (!anchor.landTarget && (step.trigger?.target || step.marker?.target)) || hud.tutorial.assault_owner;
+    const key = attack
+        ? [hud.tutorial.campaign_session_id, step.id, "attack", enemy].join(":")
+        : [hud.tutorial.campaign_session_id, step.id, policy, anchor.mover || target, identity, anchor.guideState,
+            hud.building_placement?.kind].join(":");
+    const once = attack || (["upgrade_building", "upgrade_structure"].includes(String(target)) &&
+        ["Tower", "MilitaryCamp"].includes(String(step.trigger?.kind)) && guideFocus(step) === "nuclear");
+    return { key, attack, once, policy, building, ship, expand, visible, centered, readable, tracked, zoom,
         onScreen: !anchor.offscreen && x >= 0 && y >= 0 && x <= width && y <= height };
 }
 
@@ -94,6 +108,8 @@ export function advanceFrame(
     busy: boolean, moving: boolean,
 ): boolean {
     if (frame.phase === "invalidated") return false;
+    // The player took over after the move was sent: it counts as shown.
+    if (subject.once && busy && frame.attempts) shownOnce.add(frame.key);
     if (busy) {
         frame.phase = "interrupted";
         frame.releaseAt = frame.lostAt = 0;
@@ -107,6 +123,14 @@ export function advanceFrame(
         return false;
     }
     if (frame.phase === "moving" && frame.attempts) frame.completedMoves++;
+    if (subject.once && (shownOnce.has(frame.key) || frame.completedMoves > 0 ||
+        (subject.visible && (subject.attack || subject.readable)))) {
+        shownOnce.add(frame.key);
+        frame.lostAt = frame.sentAt = frame.settleAt = 0;
+        frame.phase = "settled";
+        frame.visited = true;
+        return false;
+    }
     const retained = frame.visited && !frame.lostAt && (subject.policy !== "track" || subject.tracked);
     // A dispatch alone cannot relax the arrival zone. After two complete movements the
     // camera is as close as the map edge lets it get: accept the target anywhere on screen,

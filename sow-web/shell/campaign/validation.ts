@@ -121,7 +121,6 @@ export function validate(
                         "bot_iq",
                         "player_starting_troops",
                         "player_starting_gold",
-                        "victory_territory_percent",
                         "bound_factions",
                     ].includes(key),
             )
@@ -183,20 +182,11 @@ export function validate(
         )
             issue(null, "settings.player_starting_gold", "Choose 0–20000000 tutorial player gold.");
         if (
-            settings.victory_territory_percent != null &&
-            (typeof settings.victory_territory_percent !== "number" ||
-                !Number.isFinite(settings.victory_territory_percent) ||
-                settings.victory_territory_percent < 1 ||
-                settings.victory_territory_percent > 100)
-        )
-            issue(null, "settings.victory_territory_percent", "Choose 1–100 territory victory percent.");
-        if (
             definition.episode_id !== "deploy_ffa" &&
             (settings.all_hero_bots != null ||
                 settings.bot_iq != null ||
                 settings.player_starting_troops != null ||
-                settings.player_starting_gold != null ||
-                settings.victory_territory_percent != null)
+                settings.player_starting_gold != null)
         )
             issue(null, "settings", "FFA practice settings are only available in deploy_ffa.");
         const expectedDeploymentPractice = definition.episode_id === "deploy_ffa" ? "ffa" : null;

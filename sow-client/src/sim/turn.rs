@@ -360,6 +360,18 @@ fn tutorial_nuke_target_player_id(engine: &SowEngine, my_id: u16) -> Option<u16>
         .map(|player| player.id)
 }
 
+/// Land on the open sea. A lake shore has nowhere to land and no fleet to fight.
+pub(crate) fn is_sea_shore(map: &sow_core::map::GameMap, x: u32, y: u32) -> bool {
+    let mut sea = false;
+    if sow_core::building::is_shore_land_tile(map, x, y) {
+        map.for_each_neighbor(x, y, |nx, ny| {
+            let tile = map.terrain[map.ref_id(nx, ny)];
+            sea |= tile.is_water() && tile.is_ocean();
+        });
+    }
+    sea
+}
+
 impl TutorialObservation {
     pub(crate) fn select_tutorial_nuke_target(&mut self, engine: &SowEngine, my_id: u16) {
         self.nuke_target_player_id = tutorial_nuke_target_player_id(engine, my_id);
@@ -418,6 +430,10 @@ impl TutorialObservation {
                 .entry(kind.to_string())
                 .or_default();
             *count = count.saturating_add(1);
+            if fleet.unit_type == sow_core::game::UnitType::TransportShip {
+                self.boat_origin = Some(fleet.src_tile);
+                self.boat_sunk = None;
+            }
             if fleet.unit_type == sow_core::game::UnitType::TransportShip
                 && fleet.target_owner != 0
                 && fleet.target_owner != my_id
@@ -622,7 +638,7 @@ impl TutorialObservation {
             {
                 continue;
             }
-            self.has_shore |= map.terrain[tile as usize].is_shoreline();
+            self.has_shore |= is_sea_shore(map, x, y);
             // Match the simulation's land adjacency, including diagonal neighbors.
             map.for_each_neighbor(x, y, |nx, ny| {
                 let owner = map.owner_id(nx, ny);
@@ -649,6 +665,20 @@ impl TutorialObservation {
             if matches!(event, GameEvent::TransportShipLanded { owner_id, .. } if *owner_id == my_id)
             {
                 self.transport_landings = self.transport_landings.saturating_add(1);
+                self.boat_sunk = None;
+            }
+            if let GameEvent::NavalImpact {
+                target_owner,
+                target_type: sow_core::game::UnitType::TransportShip,
+                tile,
+                sunk,
+                captured,
+                ..
+            } = event
+                && *target_owner == my_id
+                && (*sunk || *captured)
+            {
+                self.boat_sunk = Some((self.boat_origin.unwrap_or(*tile), *tile));
             }
             // A rejected resource request is recorded from the event itself, whoever answered:
             // the player turning down an ally's ask or an ally turning down the player's.

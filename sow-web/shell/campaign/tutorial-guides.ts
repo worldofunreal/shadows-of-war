@@ -1,5 +1,5 @@
 import { revealGuidedControl } from "./guide-scroll.ts";
-import { stepDimsOutside, BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
+import { goalPercent, stepDimsOutside, BUILDING_METRIC_KINDS, BUILDING_PANEL_TARGETS, BUILDING_PICK_TARGETS, guideFocus } from "./rules.ts";
 import type {
     CampaignDefinition,
     CampaignMachine,
@@ -46,10 +46,6 @@ export type TutorialRenderContext = CampaignRecord & {
         target?: number;
         direction?: string;
         label?: string;
-    };
-    territoryProgress?: {
-        current: number;
-        target: number;
     };
     statusOnly?: boolean;
     statusLabel?: string;
@@ -204,6 +200,9 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
         const player = targetPlayer(step, hud),
             tutorial = (hud && hud.tutorial) || {},
             camera = tutorial.camera || {};
+        // A bomb lesson is framed where its aim starts, so choosing the bomb moves nothing.
+        const strike = step.marker?.target === "nuke_target" && mapGuideAnchor(tutorial.nuke_target_city);
+        if (player && strike) return { ...strike, subjectId: player.id };
         // Reuse the client's projected nameplate when targeting the active marker so tabletop tilt
         // and elevation never report an on-screen hero as offscreen.
         const plate = tutorial.target_nameplate;
@@ -412,7 +411,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
     }
 
     // Shared conquest hand for `deploy_ffa_dominate` and long `structure_level` waits:
-    // points only at an onscreen enemy or free land target, never yanking the camera.
+    // an onscreen enemy or free land target first, then the border target off screen.
     function conquestGuideAnchor(
         tutorial: CampaignRecord,
         hud: CampaignRecord | null | undefined,
@@ -1075,12 +1074,6 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             context.gestureHint = context.hintOverride;
         }
         if (context.anchor?.conquestWhileWaiting === true) {
-            const targetPct = Number(runtime.definition?.settings?.victory_territory_percent) || 25;
-            const curPct = Math.max(0, Math.min(100, Number(context.facts.territory_percent || 0)));
-            context.territoryProgress = {
-                current: curPct,
-                target: targetPct,
-            };
             // Each wait takes the next variant; the phase follows the real construction progress.
             if (waitLines.stepId !== step?.id) waitLines = { stepId: step?.id, count: waitLines.count + 1 };
             const busy = tutorial.upgrading_buildings?.[step?.trigger?.kind || "City"];
@@ -1096,15 +1089,14 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             const verb = context.anchor.landTarget === "expand" ? "expand" : "attack";
             const tap = context.zoomMode === "pinch" ? "tap" : "click";
             context.gestureLabel = tr(`tutorial.hand_${tap}_${verb}`);
-            const pctText = `${curPct.toFixed(1).replace(/\.0$/, "")}% / ${Math.ceil(targetPct)}%`;
-            context.guideMetric = {
-                kind: "distance",
-                mode: "progress",
-                current: curPct,
-                target: targetPct,
-                text: pctText,
-                label: pctText,
-            };
+            // Land taken here already counts for the final goal: same total, same percent.
+            const goal = Number(runtime.definition?.steps.find((s: CampaignStep) =>
+                s.trigger?.type === "territory" && s.trigger.scope === "total" && !s.trigger.comparison)?.trigger?.value);
+            if (goal > 0) {
+                const current = Number(context.facts.territory_percent || 0);
+                const text = goalPercent(current, goal);
+                context.guideMetric = { kind: "distance", mode: "progress", current, target: goal, text, label: text };
+            }
         }
         const waitHintKeys = Array.isArray(step?.wait_hint_keys)
             ? step.wait_hint_keys.filter((key: unknown) => typeof key === "string" && key.length > 0)
@@ -1358,7 +1350,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return mapGuideAnchor(tutorial.assault);
             if (enemy?.is_allied || enemy?.is_me || enemy?.is_alive === false) return null;
         }
-        if (guide.target === "assault" && triggerType === "attack" && !step.trigger.target && !tutorial.assault) {
+        if (guide.target === "assault" && ["attack", "shore"].includes(triggerType) &&
+            !step.trigger.target && !tutorial.assault) {
             // Until there is an enemy on the border, point only to free land.
             const land = mapGuideAnchor(tutorial.expand);
             return land && {
@@ -1368,8 +1361,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             };
         }
         if (guide.target === "assault" && triggerType === "territory") {
-            // Conquest finale: point only at what the current view can act on, never offscreen.
-            return conquestGuideAnchor(tutorial, hud);
+            // Conquest finale: with nothing to hit on screen the hand points the way; the camera stays put.
+            return conquestGuideAnchor(tutorial, hud, true);
         }
         if (guide.kind === "world" && guide.target === "landing") {
             if (guide.radial === true) {
@@ -1426,7 +1419,8 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
             if (spot) {
                 const here = tr(zoomMode() === "pinch" ? "tutorial.hand_tap" : "tutorial.hand_click");
                 return { ...spot, spot: true,
-                    instruction: deploySpotRotation.nextIndex > 1 ? tr("tutorial.hand_or_here") : here };
+                    instruction: tutorial.warship_spots.length > 1 && deploySpotRotation.nextIndex > 1
+                        ? tr("tutorial.hand_or_here") : here };
             }
         }
         if (guide.kind === "world" && ["warship", "warship_destination"].includes(guide.target))
@@ -1453,12 +1447,15 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                 return { ...anchor, mover: activeNuke ? "missile" : undefined, instruction: tr(step.title_key), keepLabel: true };
             }
             const ownerId = tutorial.nuke_target_city?.owner_id;
+            // Touch has no resting pointer: teach the aim first, then the tap.
+            const aiming = zoomMode() === "pinch" && tutorial.facts?.nuke_aimed !== true;
             return {
                 ...anchor,
                 // Key by rival owner rather than tile_idx so centroid shifts in live play never invalidate guideFrame.
                 ...(ownerId != null ? { subjectId: "nuke:" + ownerId } : {}),
-                gesture: "tap",
-                instruction: tr(zoomMode() === "pinch" ? "tutorial.hand_tap_nuke" : "tutorial.hand_click_nuke"),
+                gesture: aiming ? "drag" : "tap",
+                instruction: tr(aiming ? "tutorial.hand_aim_nuke"
+                    : zoomMode() === "pinch" ? "tutorial.hand_tap_nuke" : "tutorial.hand_click_nuke"),
             };
         }
         const placingStructure = guide.target === "build_site" ||
@@ -1690,7 +1687,7 @@ export function createTutorialGuides(dependencies: TutorialGuideDependencies) {
                         return busy && { ...busy, waiting: true, instruction: tr(step.hint_key || step.title_key) };
                     }
                     if (busyEntry) {
-                        // Already under construction: reuse the conquest hand and territory bar
+                        // Already under construction: reuse the conquest hand
                         // instead of slapping "Click to upgrade" over the construction bar.
                         const conquest = conquestGuideAnchor(tutorial, hud, true);
                         return conquest ? { ...conquest, conquestWhileWaiting: true } : null;

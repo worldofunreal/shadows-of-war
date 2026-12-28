@@ -41,6 +41,8 @@ Use a graph of small actions rather than long dialogue. Put only major story bea
 
 Manual lessons keep the Council disabled and give credit for confirmed actions, such as an accepted attack or a completed resource transfer. A required faction objective can be retried if its target disappears before the action.
 
+Every player action holds 0.35 s before the next line, 1.5 s when there is something to watch (attacks, expansion, ships, upgrades, Upgrade All). A step's `hold_after_complete_ms` overrides it; `0` removes it. `holdAfter` in `sow-web/shell/campaign/runtime.ts` owns the rule.
+
 ## Hero reactions
 
 Tutorial map heroes (Ghost or Nation, never Tribes) answer the player with the normal game's emotes, only when `config.tutorial` is on. `ai_emote_tutorial_react` in `sow-core/src/intent/nation/emote_personality.rs` sends each beat once per player and hero, publicly (every viewer sees the bubble), with no dice roll: first border contact and an alliance request send Greet, the player's attack sends Threat, an attack that has taken a tenth of the hero's peak land sends Help (the sad face), and a sealed alliance sends Celebrate. `TutorialBeat` in `sow-core/src/engine/mod.rs` lists the beats; a new one needs a case there and a call at the event.
