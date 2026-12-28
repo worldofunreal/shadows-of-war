@@ -23,7 +23,7 @@ COMMANDS:
    a, android           Build the Android AAB and publish it to Google Play alpha
    poki                 Build the self-contained Poki upload folder (no upload/deploy)
    crazygames           Build the self-contained CrazyGames upload folder (no upload/deploy)
-   jest                 Build dist/jest.zip from what ./sow p last published (no deploy)
+   jest                 Build what ./sow p last published, upload it to Jest and activate it
    art-preview [profile] Generate art quality/size previews without credentials or publishing
    help, -h, --help     Show this help message
 
@@ -41,7 +41,7 @@ EXAMPLES:
    ./sow ptr            # Same pipeline as ./sow p, for ptr.shadowsofwar.io (keeps .version; pass -v to bump)
    ./sow poki           # Build dist/poki for local review and Poki Inspector
    ./sow crazygames     # Build dist/crazygames for private CrazyGames QA
-   ./sow jest           # Jest bundle + upload zip (upload via console/MCP, never auto)
+   ./sow jest           # Jest bundle of the published source, uploaded and set active
    ./sow art-preview ability_icon # Compare distribution quality for all ability icons
   ./sow a              # Android AAB + Play alpha upload (each upload restarts Play review)
 EOF
@@ -170,6 +170,18 @@ keep_published_source() {
     ln -sfn "${ROOT}/dist" "${kept}/dist" &&
     ln -sfn "${ROOT}/.git" "${kept}/.git" &&
     cp "${ROOT}/dist/.source/.sow-snapshot" "${kept}/.sow-snapshot"
+}
+
+upload_jest() {
+  local version="$1" zip="$2"
+  echo "Uploading Jest ${version}..."
+  curl --fail-with-body -sS -X POST \
+    "https://jest.com/api/management/games/${SOW_JEST_GAME_ID}/upload-build" \
+    -H "x-build-version: ${version}" \
+    -H @- \
+    -F "file=@${zip}" -F "isActive=true" \
+    <<<"x-game-upload-token: ${SOW_JEST_UPLOAD_TOKEN}" &&
+    printf '\n✅ Jest %s uploaded and set active\n' "${version}"
 }
 
 production_summary() {
@@ -346,6 +358,12 @@ case "${CMD}" in
       export CARGO_TARGET_DIR="${ROOT}/target/deploy-source"
     fi
     run_dist jest "$@"
+    # Only the published copy goes live: a build of the checkout stays local.
+    if [[ -f .sow-snapshot && "${PWD}" == "${ROOT}/dist/.released" ]]; then
+      upload_jest "$(cat .version)" "${ROOT}/dist/jest.zip"
+    else
+      echo "No published source kept: dist/jest.zip was not uploaded."
+    fi
     ;;
   poki)
     load_dist_env

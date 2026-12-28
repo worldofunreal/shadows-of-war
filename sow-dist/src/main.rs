@@ -6476,7 +6476,7 @@ fn cmd_jest(paths: &Paths) -> Result<()> {
     let maps_cache_bust = map_assets_cache_bust(&web.join("maps"))?;
     package_jest(&web, &paths.dist_jest, paths, &version, &maps_cache_bust)?;
     write_jest_zip(paths)?;
-    println!("✅ Jest {version} ready: upload dist/jest.zip as a new console Version");
+    println!("✅ Jest {version} ready: dist/jest.zip");
     Ok(())
 }
 
