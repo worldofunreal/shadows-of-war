@@ -1141,6 +1141,7 @@ export function renderProfileHeader(opts: {
     avatarFallbackUrl?: string;
     activeRankedQueue?: "Ranked1v1" | "RankedFFA";
     hideBreadcrumbPill?: boolean;
+    showcaseLeaderId?: string | null;
 }): string {
     const data = opts.data;
     const title = opts.own
@@ -1168,15 +1169,16 @@ export function renderProfileHeader(opts: {
               "</button></div>"
             : "<div class='sow-profile__status' data-profile-status aria-live='polite' hidden></div>";
 
-    const showcaseLeaderId = profileShowcaseLeaderId(data);
+    const showcaseLeaderId =
+        opts.showcaseLeaderId !== undefined ? opts.showcaseLeaderId : profileShowcaseLeaderId(data);
     const preferred = showcaseLeaderId ? leaderById(showcaseLeaderId) : null;
     const preferredName = preferred ? leaderDisplayName(preferred) : "";
     const avatarUrl = preferred
         ? assetUrl("gameplay/avatars/" + leaderArtSlug(preferred) + ".webp")
         : opts.avatarFallbackUrl || leaderAvatarUrl();
 
-    const heroDesktop = profileHeroBackdropUrl(showcaseLeaderId);
-    const heroPortrait = profileHeroPortraitUrl(showcaseLeaderId);
+    const heroDesktop = showcaseLeaderId ? profileHeroBackdropUrl(showcaseLeaderId) : "";
+    const heroPortrait = showcaseLeaderId ? profileHeroPortraitUrl(showcaseLeaderId) : "";
     const topActionsHtml = opts.extraTopActions || "";
     const showBreadcrumbPill = !opts.own && !opts.hideBreadcrumbPill;
     const showHeadingTop = showBreadcrumbPill || Boolean(topActionsHtml);
@@ -1193,13 +1195,14 @@ export function renderProfileHeader(opts: {
           topActionsHtml +
           "</div></div>"
         : "";
+    const heroStyle = heroDesktop
+        ? `style="--sow-hero:url('${esc(heroDesktop)}');--sow-hero-portrait:url('${esc(heroPortrait)}')"`
+        : "style='--sow-hero:none;--sow-hero-portrait:none'";
 
     return (
-        "<section class='sow-profile__heading' data-profile-heading data-profile-cover aria-labelledby='sow-profile-title' style=\"--sow-hero:url('" +
-        esc(heroDesktop) +
-        "');--sow-hero-portrait:url('" +
-        esc(heroPortrait) +
-        "')\">" +
+        "<section class='sow-profile__heading' data-profile-heading data-profile-cover aria-labelledby='sow-profile-title' " +
+        heroStyle +
+        ">" +
         "<div class='sow-profile__hero-stage'>" +
         "<div class='sow-profile__cover-overlay' aria-hidden='true'></div>" +
         headingTopHtml +

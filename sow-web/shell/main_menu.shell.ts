@@ -22,7 +22,6 @@ import { syncWikiPhase } from "./sow-wiki-dialog.ts";
 import { syncDropdownScope } from "./sow-dropdown.ts";
 import {
     levelFromXp,
-    profileShowcaseLeaderId,
     xpForLevel,
 } from "./sow-profile-helpers.ts";
 export { xpForLevel, levelFromXp };
@@ -161,10 +160,12 @@ import {
     openProfile,
     popProfileNav,
     profileApi,
+    profileDisplayLeaderId,
     refreshProfileAchievements,
     renderProfile,
     renderProfileDetail,
     resetAchievementFlatLimit,
+    syncOwnProfilePreferredLeader,
     syncProfileDom,
     syncProfilePreload,
 } from "./main_menu.profile.ts";
@@ -1687,9 +1688,14 @@ function updateHeroBackdrop(screen: string): void {
     let desktop: string;
     let mobile: string;
     if (screen === "profile") {
-        const showcaseId = profileShowcaseLeaderId(menuUi.profileData);
-        desktop = profileHeroImage(showcaseId);
-        mobile = profileHeroPortraitImage(showcaseId);
+        const own = Boolean(menuUi.state && menuUi.state.account_id === menuUi.profileAccountId);
+        const showcaseId = profileDisplayLeaderId(menuUi.profileData, own);
+        if (showcaseId) {
+            desktop = profileHeroImage(showcaseId);
+            mobile = profileHeroPortraitImage(showcaseId);
+        } else {
+            ({ desktop, mobile } = selectedHeroBackdrop());
+        }
     } else if (screen === "campaign") {
         const { band, column } = campaignBackdropArt();
         desktop = column;
@@ -5448,7 +5454,10 @@ root.addEventListener("click", function (event) {
             MenuSfx.heroBrowse(leader && leader.available === false ? "locked" : "available", target);
         }
         const persistSelection = !!leaderId && leader.available !== false;
-        if (persistSelection) stageLeaderSelection(false, leaderId);
+        if (persistSelection) {
+            stageLeaderSelection(false, leaderId);
+            syncOwnProfilePreferredLeader(leaderId);
+        }
         menuUi.tempSelectedLeader = leaderId;
         menuUi.tempSelectedRandom = false;
         if (!updateHeroesPreview()) render();
@@ -6075,6 +6084,7 @@ root.addEventListener("click", function (event) {
     if (command === "set_leader") {
         if (send("set_leader", { leader_id: target.dataset.leaderId })) {
             MenuSfx.heroEquip();
+            syncOwnProfilePreferredLeader(target.dataset.leaderId || null);
             menuUi.heroesOpen = false;
         }
         return;

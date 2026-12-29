@@ -3778,7 +3778,10 @@ async fn handle_leader_selection(
         )
         .await
     {
-        Ok(account) => (StatusCode::OK, Json(account.without_auth_secret())).into_response(),
+        Ok(account) => {
+            state.public_profile_cache.lock().unwrap().remove(&account_id);
+            (StatusCode::OK, Json(account.without_auth_secret())).into_response()
+        }
         Err(error) => {
             let message = error.to_string();
             let status = if message.starts_with("unknown")

@@ -659,13 +659,23 @@ export function leaderById(id: unknown): MenuLeader {
         menuUi.state && Array.isArray(menuUi.state.leaders) ? menuUi.state.leaders : [];
     const normalize = function (value: unknown) {
         return String(value || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/\u0142/gi, "l")
             .replace(/[^a-z0-9]/gi, "")
             .toLowerCase();
     };
     const wanted = normalize(id);
-    const found = leaders.find(function (leader) {
-        return normalize(leader.id) === wanted;
-    });
+    const found = wanted
+        ? leaders.find(function (leader) {
+              return (
+                  normalize(leader.id) === wanted ||
+                  normalize(leader.slug) === wanted ||
+                  normalize(leader.art_slug) === wanted ||
+                  normalize(leader.name) === wanted
+              );
+          })
+        : undefined;
     if (found) return found;
     return (
         leaders[0] || {
@@ -683,17 +693,22 @@ export function leaderArtSlug(leader: MenuLeader | string | null | undefined): s
     if (typeof leader === "string") {
         const normalize = function (value: unknown) {
             return String(value || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .replace(/\u0142/gi, "l")
                 .replace(/[^a-z0-9]/gi, "")
                 .toLowerCase();
         };
         const wanted = normalize(leader);
         const leaders: MenuLeader[] =
             menuUi.state && Array.isArray(menuUi.state.leaders) ? menuUi.state.leaders : [];
-        const found = leaders.find(function (candidate) {
-            return [candidate.id, candidate.slug, candidate.art_slug].some(
-                (value) => normalize(value) === wanted,
-            );
-        });
+        const found = wanted
+            ? leaders.find(function (candidate) {
+                  return [candidate.id, candidate.slug, candidate.art_slug, candidate.name].some(
+                      (value) => normalize(value) === wanted,
+                  );
+              })
+            : undefined;
         return String((found && (found.art_slug || found.slug)) || leader);
     }
     return String((leader && (leader.art_slug || leader.slug)) || "");

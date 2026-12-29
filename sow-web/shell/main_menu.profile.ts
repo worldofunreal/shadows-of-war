@@ -14,6 +14,7 @@ import {
     asset,
     avatarImage,
     currencyAsset,
+    currentLeaderSelection,
     currentScreen,
     esc,
     leaderArtSlug,
@@ -279,9 +280,41 @@ function profileSnapshotError() {
     return entry ? entry.error : "";
 }
 
+export function profileDisplayLeaderId(data: ProfileData | null, own: boolean): string | null {
+    const fromHistory = data ? profileShowcaseLeaderId({ leaders: data.leaders }) : null;
+    if (fromHistory) return fromHistory;
+    if (own) {
+        const sel = currentLeaderSelection();
+        if (!sel.prefer_random_leader && sel.selected_leader) return sel.selected_leader;
+        if (data?.preferred_leader) return data.preferred_leader;
+        return menuUi.state?.selected_leader || null;
+    }
+    return data?.preferred_leader || null;
+}
+
+export function syncOwnProfilePreferredLeader(leaderId: string | null): void {
+    const ownId = menuUi.profileOwnId || menuUi.state?.account_id || null;
+    if (!ownId || !leaderId) return;
+    const entry = profileCache[ownId];
+    if (!entry?.data) return;
+    entry.data.preferred_leader = leaderId;
+    if (menuUi.profileAccountId === ownId) {
+        menuUi.profileData = entry.data;
+    }
+}
+
 function applyProfileSnapshot(id: string, data: ProfileData) {
     const entry = profileCacheEntry(id);
     if (!entry) return;
+    if (menuUi.state?.account_id === id && !data.preferred_leader) {
+        const sel = currentLeaderSelection();
+        data = Object.assign({}, data, {
+            preferred_leader:
+                (!sel.prefer_random_leader && sel.selected_leader) ||
+                menuUi.state?.selected_leader ||
+                null,
+        });
+    }
     const recent = Array.isArray(data.recent_matches)
         ? data.recent_matches.slice()
         : [];
@@ -1069,8 +1102,9 @@ export function renderProfile() {
         loading: menuUi.profileSnapshotLoading,
         snapshotError: profileSnapshotError(),
         extraTopActions: buildHeaderActions(own),
-        avatarFallbackUrl: avatarImage(),
+        avatarFallbackUrl: own ? avatarImage() : undefined,
         activeRankedQueue: menuUi.profileOverviewQueue,
+        showcaseLeaderId: profileDisplayLeaderId(data, own),
     });
     const tabsNav = renderProfileTabs({
         activeTab: menuUi.profileTab,
@@ -1144,7 +1178,8 @@ export function syncProfileDom() {
                   : "";
     if (level)
         level.textContent = data && data.level != null ? String(data.level) : "-";
-    const showcaseLeaderId = profileShowcaseLeaderId(data);
+    const own = Boolean(menuUi.state && menuUi.state.account_id === menuUi.profileAccountId);
+    const showcaseLeaderId = profileDisplayLeaderId(data, own);
     const preferredLeader = showcaseLeaderId ? leaderById(showcaseLeaderId) : null;
     const preferredChip = panel.querySelector<HTMLElement>("[data-profile-preferred]");
     if (preferredChip) {
@@ -1156,12 +1191,14 @@ export function syncProfileDom() {
     if (avatar) {
         const avatarUrl = preferredLeader
             ? asset("gameplay/avatars/" + leaderArtSlug(preferredLeader) + ".webp")
-            : avatarImage();
+            : own
+              ? avatarImage()
+              : asset("gameplay/avatars/random.webp");
         if (avatar.src !== avatarUrl) setAvatarImage(avatar, avatarUrl);
     }
-    const hero = profileHeroImage(showcaseLeaderId);
-    const heroPortrait = profileHeroPortraitImage(showcaseLeaderId);
-    if (root) {
+    const hero = showcaseLeaderId ? profileHeroImage(showcaseLeaderId) : "";
+    const heroPortrait = showcaseLeaderId ? profileHeroPortraitImage(showcaseLeaderId) : "";
+    if (root && hero && heroPortrait) {
         if (root.style.getPropertyValue("--sow-hero")) root.style.removeProperty("--sow-hero");
         const heroValue = 'url("' + hero + '")';
         const portraitValue = 'url("' + heroPortrait + '")';
@@ -1175,8 +1212,8 @@ export function syncProfileDom() {
     }
     const cover = panel.querySelector<HTMLElement>("[data-profile-cover]");
     if (cover) {
-        cover.style.setProperty("--sow-hero", 'url("' + hero + '")');
-        cover.style.setProperty("--sow-hero-portrait", 'url("' + heroPortrait + '")');
+        cover.style.setProperty("--sow-hero", hero ? 'url("' + hero + '")' : "none");
+        cover.style.setProperty("--sow-hero-portrait", heroPortrait ? 'url("' + heroPortrait + '")' : "none");
     }
     const laddersContainer = panel.querySelector("[data-profile-ladders]");
     if (laddersContainer) {
