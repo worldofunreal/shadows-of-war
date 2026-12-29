@@ -373,7 +373,7 @@ impl ArtPipeline {
                 || profile
                     .crop
                     .as_deref()
-                    .is_some_and(|crop| crop != "center_square")
+                    .is_some_and(|crop| !["center_square", "trim_alpha"].contains(&crop))
                 || (profile.lossless && profile.format != "webp" && profile.format != "png")
             {
                 bail!(
@@ -516,6 +516,10 @@ impl ArtPipeline {
                 .args(["-filter", profile.resample.as_str()]);
             if let Some((width, height)) = exact_size {
                 let geometry = format!("{width}x{height}!");
+                magick.args(["-resize", geometry.as_str()]);
+            } else if let Some("trim_alpha") = profile.crop.as_deref() {
+                magick.args(["-trim", "+repage"]);
+                let geometry = format!("{}x{}>", profile.max_width, profile.max_height);
                 magick.args(["-resize", geometry.as_str()]);
             } else if let Some("center_square") = profile.crop.as_deref() {
                 let side = profile.max_width.min(profile.max_height);
@@ -1164,6 +1168,8 @@ fn collect_art_preview_assets(root: &Path) -> Result<Vec<ArtPreviewAsset>> {
                 Some((512, 512)),
             );
             push_preview_asset(&mut assets, path.to_path_buf(), "poki_thumbnail", None);
+        } else if relative == "brand/sow-logo.png" {
+            push_preview_asset(&mut assets, path.to_path_buf(), "brand_wordmark", None);
         } else if relative == "loader/sow-splash-desktop.webp" {
             push_preview_asset(&mut assets, path.to_path_buf(), "fullbleed_wide", None);
         } else if relative == "loader/sow-splash-mobile.webp" {
@@ -1784,6 +1790,8 @@ fn stage_runtime_assets(root: &Path, out: &Path, pipeline: &ArtPipeline) -> Resu
                 (format!("{rel_dir}/{}.webp", file_stem(&file)), None)
             } else if dir == "brand" && name == "app-icon.webp" {
                 (format!("{rel_dir}/app-icon.png"), Some("app_icon"))
+            } else if dir == "brand" && name == "sow-logo.png" {
+                (format!("{rel_dir}/sow-long.webp"), Some("brand_wordmark"))
             } else {
                 (format!("{rel_dir}/{name}"), None)
             };
@@ -4035,10 +4043,10 @@ fn copy_shell(paths: &Paths, out: &Path, target: WebTarget) -> Result<()> {
             out.join("icon-192.png"),
         )?;
     }
-    if paths.assets_shell.join("brand/sow-long.svg").is_file() {
+    if paths.assets_shell.join("brand/sow-long.webp").is_file() {
         fs::copy(
-            paths.assets_shell.join("brand/sow-long.svg"),
-            out.join("sow-long.svg"),
+            paths.assets_shell.join("brand/sow-long.webp"),
+            out.join("sow-long.webp"),
         )?;
     }
     if paths.assets_shell.join("brand/tower.svg").is_file() {

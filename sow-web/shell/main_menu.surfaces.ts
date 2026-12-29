@@ -676,7 +676,7 @@ export function renderAuthModal() {
         "<div class='sow-menu__overlay' data-menu-overlay='auth' data-auth-overlay><section class='sow-menu__modal sow-auth' role='dialog' aria-modal='true' aria-label='" +
         esc(SOW_t("auth.account")) +
         "'>" +
-        "<div class='sow-auth__glow sow-auth__glow--cyan'></div><div class='sow-auth__head'><div class='sow-auth__logos'><img class='sow-auth__game-logo' src='/sow-long.svg' alt='" +
+        "<div class='sow-auth__glow sow-auth__glow--cyan'></div><div class='sow-auth__head'><div class='sow-auth__logos'><img class='sow-auth__game-logo' src='/sow-long.webp' alt='" +
         esc(SOW_t("menu.brand")) +
         "'></div><button class='sow-menu__icon-button' type='button' data-command='close_auth' aria-label='" +
         esc(SOW_t("auth.close")) +

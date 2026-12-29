@@ -67,8 +67,8 @@ files = ["sow_gems_500.webp", "sow_gems_1200.webp", "sow_gems_2600.webp"]
 path = "assets/art/brand/"
 source = "original"
 license = "AGPL-3.0-or-later"
-files = ["sow.svg", "tower.svg", "sow-long.svg", "app-icon.webp"]
-notes = "Replace app-icon.webp as the high-resolution master. sow-dist generates the PWA and Android PNG density variants; the old PNG copies in assets/site/icons and Android mipmap folders are retired."
+files = ["sow.svg", "tower.svg", "sow-logo.png", "app-icon.webp"]
+notes = "sow-logo.png is the wordmark master; sow-dist trims transparent margins and publishes a compact WebP. Replace app-icon.webp as the high-resolution app-icon master. sow-dist generates the PWA and Android PNG density variants; the old PNG copies in assets/site/icons and Android mipmap folders are retired."
 
 [loader]
 path = "assets/art/loader/"

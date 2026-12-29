@@ -10,7 +10,7 @@
  *
  * What we DO cache here:
  *   - index.html (network-first, fallback to cache offline)
- *   - The four loader webp graphics + sow.svg (precached on install)
+ *   - sow.svg, the wordmark and tower SVG (runtime cached)
  *
  * Compiled as a classic script by sow-dist (write_sw); `__BUILD_TS__` is
  * replaced with the release build timestamp in the compiled output.
@@ -61,7 +61,7 @@ function isHtmlEntry(pathname: string): boolean {
 
 function isStaticUiAsset(pathname: string): boolean {
     return (
-        pathname.endsWith("/sow.svg") || pathname.endsWith("/sow-long.svg") || pathname.endsWith("/tower.svg")
+        pathname.endsWith("/sow.svg") || pathname.endsWith("/sow-long.webp") || pathname.endsWith("/tower.svg")
     );
 }
 

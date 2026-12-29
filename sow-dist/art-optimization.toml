@@ -157,6 +157,19 @@ lossless = false
 max_bytes = 280000
 recipe_version = 2
 
+[profiles.brand_wordmark]
+format = "webp"
+max_width = 512
+max_height = 320
+quality = 90
+alpha = "preserve"
+alpha_quality = 95
+resample = "lanczos"
+lossless = false
+crop = "trim_alpha"
+max_bytes = 180000
+recipe_version = 1
+
 [profiles.site_still_tall]
 format = "webp"
 max_width = 720
